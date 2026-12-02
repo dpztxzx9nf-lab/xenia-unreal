@@ -1,8 +1,8 @@
-# packaged (installed Desktop build) test runs only, no compile/package. -Only picks a subset: menu,camp,cave,base,raid,duel
+# packaged (installed build in C:\Projects\Xenia) test runs only, no compile/package. -Only picks a subset: menu,camp,cave,base,raid,duel
 param([string[]]$Only = @('menu','camp','cave','base','raid','duel'))
 $u='C:\Users\Golf\engine-test\unreal'; $f="$u\fastiter"; . "$f\paths.ps1"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
-$d="C:\Users\Golf\Desktop\Xenia-Unreal-Slice"; . "$u\verify_idle.ps1"
+$d="C:\Projects\Xenia"; . "$u\verify_idle.ps1"
 $runs = [ordered]@{
   menu = @('-XeniaMenuTour', 22, @(1,6,12,18))
   camp = @('-XeniaCampTest', 120, @(20,40,60,90))

@@ -1,6 +1,6 @@
 # Xenia Unreal slice (2026-12-02)
 Laptop project: C:\Users\Golf\engine-test\unreal\Xenia (UE 5.8.4). Pre-slice Source/Config backups: ..\Source-lagtest-backup, ..\Config-lagtest-backup
-Brock's build: C:\Users\Golf\Desktop\Xenia-Unreal-Slice\Xenia.exe (Shipping) + Desktop shortcut "Play Xenia (Unreal slice)"
+Brock's build: C:\Projects\Xenia\Xenia.exe (Shipping), Start Menu shortcut "Xenia". Never install or write to the Desktop.
 Pipeline (laptop, C:\Users\Golf\engine-test\unreal): rebuild.ps1 [-Zip src.zip] -> slice_package.ps1 -Config Development|Shipping [-Out dir] -> play_test.ps1 -Args2 -XeniaDemo (screenshots in shots\) -> measure_slice.ps1 (slice_results.json)
 Flags: -XeniaDemo (scripted bot), -XeniaLagTest (100-sample injected-W lag test)
 Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fps avg (2.95 ms), 1% low 234 fps, input lag 4.19 ms avg (3.54-5.20). Shipping size 618 MB, Development 969 MB.
@@ -27,7 +27,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   Flanker EQS flank + pounce / pounce; else wander. Custom EQS generator (nav-projected rings, ignores camp rock tops)
   and scoring test (cover = hidden + range band, flank = angle off the player's facing, flee = distance + hidden).
 - Camps (AXeniaCamp): Burrow (6400,3300), Shelf (-5600,-4300), Dune (1500,-6800). Alpha (2600 HP x co-op scale, head-only
-  crits at 60% bonus, telegraphed ground slam, acid volleys) + 3 members solo / 5 co-op (grows if cousin joins while
+  crits at 60% bonus, telegraphed ground slam, acid volleys) + 3 members solo / 5 co-op (grows if second player joins while
   asleep). Alert by proximity 2600, gunfire within 3200, or being hurt. Alpha death -> pack flees 6-8 s (+50% damage taken).
   Cleared -> cache, refill after 150 s.
 - Loot: server rolls per player (co-op: instanced, owner-only relevant, +1 luck). Members 18%, Alpha Rare+, cache Uncommon+,
@@ -89,7 +89,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - "Pink circle" beside the player in the shipbase shot = Spitter acid-splash Burst core (60 cm unlit sphere). Not a lamp bug; shrunk to 26 cm / 0.18 s.
 - Piece HP (XeniaBase::MaxHP), damage only from Rattlers, beam repair 1 Fe / 20 HP, REPAIR ALL, broken piece destroyed; core down = stores looted, core back at 30%.
 - Raids (AXeniaBase::TickRaid): warning 30 s, 2-3 waves from radius PlotHalf+9 cells, raiders siege the blocking piece toward the core; ignore players beyond 15 m. Ends when all dead, stragglers quiet 35 s (<=8 left), or 180 s. Pair (RaidHumans()>=2): x1.6 count, 3 waves, mini Alpha, x1.5 payout + better drop. Bug fixed: pair check was counting loot drops.
-- Death bag (AXeniaBag): with a base, mined ore + picked-up guns are carried (Carry[], CarryGuns) and auto-bank on the plot (TickDeposit). Death drops a bag (300 s, marker, owner gets contents even if a cousin picks it up). Solo respawn at base.
+- Death bag (AXeniaBag): with a base, mined ore + picked-up guns are carried (Carry[], CarryGuns) and auto-bank on the plot (TickDeposit). Death drops a bag (300 s, marker, owner gets contents even if a second player picks it up). Solo respawn at base.
 - Test: `basetest.ps1 -Seconds 330 -Tag raid -Args2 "-XeniaRaidTest"` (raiders ignore the player, then beam repair + repair all, then carry/die/recover/deposit). Co-op: `net.ps1 -Seconds 300 -Tag praid -HostArgs "-XeniaBaseTest -XeniaRaidTest"`.
 - Editor results: solo 9/10/11 raiders, held, broke 13 pieces, repair 40 Fe; pair 16/wave scale 1.35, payout +210 FE 60 CO 36 EM 18 VO each; bag dropped 40 FE 12 CO 1 gun, recovered, deposited (+40 Fe).
 
@@ -99,4 +99,4 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Bag saved on quit: owner's save keeps BagOre/BagGuns/BagLoc/BagLeft (updated every 2 s); restored by TickLocal once the base actor exists; server destroys a departed client's bag (it's on their PC).
 - Balance: first raid x0.7 raiders and 2 waves below tier 3. Burst core sphere capped at 45 cm (all "pink/flat disc" artifacts: spitter acid, rattler death, ore crack).
 - Join: ProjectVersion 0.3.0 (Config/DefaultGame.ini) -> mismatched builds fail with a clear message; IpNetDriver InitialConnectTimeout=20; plain-English errors (OnNetFail); join box accepts a pasted invite message; Tailscale (100.64/10) address shown; firewall rule "Xenia game" check (netsh show) + ALLOW XENIA (elevated .bat); hosting banner with addresses while alone.
-- Handoff: ship5.ps1 builds Desktop install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.
+- Handoff: ship5.ps1 builds the C:\Projects\Xenia install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.

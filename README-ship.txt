@@ -1,9 +1,9 @@
 XENIA v0.3 - Unreal Engine 5.8 build (two-player playtest)
 
-Playing with your cousin for the first time? Read "How to play with Brock.txt".
+Playing with a friend for the first time? Read "HOW-TO-PLAY-TOGETHER.txt".
 After the session: "Feedback checklist.txt".
 
-Launch: double-click "Play Xenia" on the Desktop (or Xenia.exe in this folder).
+Launch: Start menu > Xenia (or Xenia.exe in this folder, C:\Projects\Xenia on the host PC).
 You land on the main menu. Everything is mouse-driven; Esc goes back.
 
 FIRST SESSION (new)
@@ -16,10 +16,10 @@ FIRST SESSION (new)
 
 MAIN MENU
   PLAY SOLO       one player. Rattler packs are tuned for one.
-  INVITE COUSIN   two players. Host a co-op game (or a 1v1) or join one.
+  INVITE FRIEND   two players. Host a co-op game (or a 1v1) or join one.
                   Co-op adds more and tougher Rattlers.
   1v1 DUEL        first to 5. Duel KESTREL (a bot) on your own, or host a duel
-                  for your cousin (KESTREL fills in until your cousin joins).
+                  for a friend (KESTREL fills in until your friend joins).
   LOADOUT         VX-9 Rifle / Breaker Scattergun / Longshot DMR, plus a perk:
                   Tough, Runner, Prospector, Medic. Saved automatically.
   CHARACTER       name, body (Quinn/Manny), suit and accent colours.
@@ -114,7 +114,7 @@ DEATH BAG
   on the M map too). Walk over it to get everything back, then walk onto your
   plot to bank it. If the timer runs out (it blinks in the last 30 s), the bag
   and what was in it are gone. Your banked stockpile, base and Armory are
-  always safe. In co-op your cousin can pick up your bag and it goes straight
+  always safe. In co-op the second player can pick up your bag and it goes straight
   back to you. Solo, you respawn at your base. Quitting is safe: a bag on
   the ground is saved and comes back where it was next time you play, with
   its timer paused while you were away. Duels have no bags.
@@ -131,7 +131,7 @@ RATTLER NIGHTS (RAIDS)
   HOLD the base (kill them all, or outlast them) and everyone gets an ore
   payout and a gun drop at the core; it gets bigger with every raid you hold.
   If the core goes down, the horde loots the stores in your buildings.
-  Scaled for 1 or 2: with your cousin, waves are bigger and tougher, there is
+  Scaled for 1 or 2: with the second player, waves are bigger and tougher, there is
   always a third wave with a mini Alpha, and the payout is 1.5x EACH plus a
   better gun drop.
   REPAIR: point the mining beam (right click or E) at a damaged piece to fix it
@@ -140,17 +140,17 @@ RATTLER NIGHTS (RAIDS)
 
 1v1 DUELS
   Duels are always STANDARD WEAPONS ONLY: looted guns are switched off in a
-  1v1, so a duel with your cousin is always even. Your loot is untouched and
+  1v1, so a duel with a friend is always even. Your loot is untouched and
   comes back in solo and co-op.
 
-PLAYING WITH YOUR COUSIN (easier in v0.3)
+PLAYING WITH A FRIEND (easier in v0.3)
   Both of you need this same v0.3 build (the version is under the XENIA title;
   different versions can't join each other and say so).
-  Host: Invite Cousin. First time only: ALLOW XENIA and click Yes when Windows
+  Host: Invite Friend. First time only: ALLOW XENIA and click Yes when Windows
         asks (or run "Allow Xenia through firewall" in this folder). Then
         COPY INVITE, send it, and click HOST CO-OP. While you wait alone, the
         top of the screen shows your addresses.
-  Join: Invite Cousin > paste the address, or the whole invite message, into
+  Join: Invite Friend > paste the address, or the whole invite message, into
         JOIN > JOIN GAME. If it can't connect it gives up after 20 s and the
         main menu says exactly what to check.
   Same Wi-Fi: use the SAME WI-FI address (192.168... / 10...).

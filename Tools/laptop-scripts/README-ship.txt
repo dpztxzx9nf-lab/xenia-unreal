@@ -1,0 +1,179 @@
+XENIA v0.3 - Unreal Engine 5.8 build (two-player playtest)
+
+Playing with a friend for the first time? Read "HOW-TO-PLAY-TOGETHER.txt".
+After the session: "Feedback checklist.txt".
+
+Launch: Start menu > Xenia (or Xenia.exe in this folder, C:\Projects\Xenia on the host PC).
+You land on the main menu. Everything is mouse-driven; Esc goes back.
+
+FIRST SESSION (new)
+  The OBJECTIVE box (top left) walks you through it: mine 40 ore, clear a
+  Rattler camp (+12 Cobaltine), claim a plot (+30 Ferrite), build 4 walls and
+  a turret, then survive your first Rattler night (it comes about 2 minutes
+  after the defenses are up, and the first night is a gentle one).
+  H shows the controls card at any time (it also opens by itself the very
+  first time); Esc shows it next to the menu.
+
+MAIN MENU
+  PLAY SOLO       one player. Rattler packs are tuned for one.
+  INVITE FRIEND   two players. Host a co-op game (or a 1v1) or join one.
+                  Co-op adds more and tougher Rattlers.
+  1v1 DUEL        first to 5. Duel KESTREL (a bot) on your own, or host a duel
+                  for a friend (KESTREL fills in until your friend joins).
+  LOADOUT         VX-9 Rifle / Breaker Scattergun / Longshot DMR, plus a perk:
+                  Tough, Runner, Prospector, Medic. Saved automatically.
+  CHARACTER       name, body (Quinn/Manny), suit and accent colours.
+  MAP             the map of Xenia, built from the real terrain.
+
+RATTLER CAMPS AND LOOT
+  Three camps: Burrow, Shelf and Dune. They are the red diamonds on the MAP
+  screen and on the M map in a match (grey once cleared, with how many are left).
+  Each camp has a pack and an ALPHA (big, black and red, with a boss bar):
+    - Biters rush you; some circle round to flank you.
+    - Spitters (violet) hide behind rocks, peek out and lob acid.
+    - The Alpha slams the ground (watch the glowing red ring and back off)
+      and spits acid volleys. Its weak spot is its raised head.
+  Kill the Alpha and the pack panics and runs for a few seconds; runners
+  take extra damage. Gunfire nearby wakes a camp up.
+  Loot: guns drop under a light pillar coloured by rarity -
+    Common (white), Uncommon (green), Rare (blue), Epic (purple), Legendary (orange).
+    Three makers: Halvorsen (hard-hitting, slower), Scrapwright (fast, messy),
+    Choirworks (precise, big crits). Each gun has one perk: Leech (heals),
+    Overcharge (every 5th shot hits harder), Steady (less kick), Swift (faster
+    while you carry it), Hunter (extra damage to Alphas).
+    Alphas always drop Rare or better; a cleared camp leaves a cache. Walk over
+    a gun to take it. Anything better than what you carry is equipped at once;
+    the rest goes into your Armory (LOADOUT > ARMORY, or Esc > LOADOUT & ARMORY
+    mid-match). Click a stock weapon to go back to it.
+  Co-op: each of you gets your own drop with its own roll (and better odds),
+  so there is never a fight over loot. Packs get bigger and tougher with two.
+  A cleared camp fills up again after a few minutes.
+
+CAVES AND ORE BY DEPTH
+  Three caves you can walk into. Their entrances are the arch markers on the
+  MAP screen and on the M map in a match:
+    - Glimmer Hollow  the closest cave, about 14 m down, one chamber.
+    - Ember Warren    a chamber 17 m down with a CRACKED FLOOR. Mine
+                      through it with the beam to drop into a deeper pocket
+                      (30 m). To get back up, jump into the hot updraft vent.
+    - The Throat      the longest tunnel, 27 m down, with a big
+                      chamber and the toughest nest (it has an Alpha).
+  Each cave has a Rattler nest in its chamber. Underground the sky fades, your
+  helmet lamp switches on, and crystals light the walls. The banner at the top
+  shows the cave name, how deep you are and which ore grows there.
+  The deeper you go, the rarer the ore:
+    Ferrite    (surface)   worth 1      Cobaltine (4-13 m)  worth 3
+    Emberite   (13-23 m)   worth 8      Voidstone (23 m+)   worth 20
+  Once you have a base, what you mine (and guns you pick up) is CARRIED until
+  you walk back onto your plot, where it banks itself into your stockpile.
+  Before you claim a plot, mined ore banks straight away. MAP shows your
+  stockpile per ore and its total value; the base and the forge spend the
+  stockpile plus whatever you are carrying (see below).
+  Cave nests only wake up if they can see or hear you underground; surface
+  camps don't hunt you in the caves.
+
+CLAIMS, BASES AND CRAFTING
+  Claim a plot: in Solo or Co-op, the green crosses on the M map are good
+  flat spots (six, spread around the map, away from camps and caves). Walk to one, press B and click.
+  That places your BASE CORE (20 Ferrite) and claims a 9 x 9 grid around it.
+  The base is saved; it is still there next time (it lives in the host's save).
+  Build: B toggles build mode. Mouse wheel (or Q) picks a
+  piece, R rotates, left click places, X removes the piece you look at (half
+  the ore back, plus anything it had stored). Green outline = OK, red = the
+  reason is shown on screen. Pieces snap to the grid:
+    Floor 4 Fe     Wall 6 Fe     Door 12 Fe (opens when anyone walks up)
+    Turret 30 Fe + 6 Co   shoots Rattlers that come near the base
+    Workbench 25 Fe      the forge: craft guns, rounds and gear
+    Drill 30 Fe          digs Ferrite (Cobaltine too from level 4)
+    Refinery 60 Fe + 20 Co (core tier 2)   makes Cobaltine, then Emberite
+    Tandem Rig (core tier 3, PAIR BUILD)   makes Emberite and Voidstone
+  Producers keep working while you are away: walk past one to collect what it
+  stored (it flies into your stockpile). Each one fills up after about an
+  hour, so check in. While nobody is playing they still work at half speed
+  for up to 4 hours; you get a "WHILE YOU WERE AWAY" banner when you come back.
+  F (at the base) opens the BASE menu:
+    BASE   raise the core tier (bigger plot, more pieces, new buildings) and
+           upgrade producers. Every upgrade costs a few minutes of that
+           building's own output, so the next one is never far off; the
+           "NEXT:" line on screen always says what to do next.
+    FORGE  (stand near a Workbench) forge a gun: Uncommon, Rare or Epic
+           (Relic needs core tier 4), any of the three types.
+    ROUNDS & GEAR   Charged Rounds: craft packs, LOAD one for +20% damage
+           for 4 minutes.
+           Suit Plating (+HP), Beam Focus (faster mining beam), Gun Tuning
+           (+damage). Gear levels are kept; switched off in 1v1 duels.
+  Co-op: the base is shared - both of you can build, upgrade and collect.
+  Some things are PAIR ONLY and need both of you on the plot: the Tandem Rig
+  and core tiers 4 and 5 (which also unlock Relic guns). Solo tops out at tier 3.
+
+DEATH BAG
+  The CARRYING row (bottom right, orange) is what you have on you but haven't
+  banked yet. If you die, it drops in a BAG where you fell: a sack under a tall
+  orange light pillar. A "YOUR BAG" marker shows the distance and a 5:00
+  countdown (it sticks to the screen edge when the bag is behind you; bags are
+  on the M map too). Walk over it to get everything back, then walk onto your
+  plot to bank it. If the timer runs out (it blinks in the last 30 s), the bag
+  and what was in it are gone. Your banked stockpile, base and Armory are
+  always safe. In co-op the second player can pick up your bag and it goes straight
+  back to you. Solo, you respawn at your base. Quitting is safe: a bag on
+  the ground is saved and comes back where it was next time you play, with
+  its timer paused while you were away. Duels have no bags.
+
+RATTLER NIGHTS (RAIDS)
+  Once you have a base, a Rattler horde comes for it every 8-10 minutes (the
+  first one about 7 minutes in). "Rattler night in" counts down on screen in
+  the last 2 minutes; then the sky turns red and violet, a 30 s warning shows,
+  and 2-3 waves attack from one or two sides (red dots on the M map).
+  Raiders go for the core and chew through whatever is in the way: walls,
+  doors, turrets and buildings all have HP (bars show on damaged pieces), and
+  a broken piece is gone. Turrets shoot them; walls hold them off. Raiders
+  that spot you nearby come for you instead.
+  HOLD the base (kill them all, or outlast them) and everyone gets an ore
+  payout and a gun drop at the core; it gets bigger with every raid you hold.
+  If the core goes down, the horde loots the stores in your buildings.
+  Scaled for 1 or 2: with the second player, waves are bigger and tougher, there is
+  always a third wave with a mini Alpha, and the payout is 1.5x EACH plus a
+  better gun drop.
+  REPAIR: point the mining beam (right click or E) at a damaged piece to fix it
+  (1 Ferrite per 20 HP), or press REPAIR ALL in the F base menu. Raising the
+  core tier also heals everything.
+
+1v1 DUELS
+  Duels are always STANDARD WEAPONS ONLY: looted guns are switched off in a
+  1v1, so a duel with a friend is always even. Your loot is untouched and
+  comes back in solo and co-op.
+
+PLAYING WITH A FRIEND (easier in v0.3)
+  Both of you need this same v0.3 build (the version is under the XENIA title;
+  different versions can't join each other and say so).
+  Host: Invite Friend. First time only: ALLOW XENIA and click Yes when Windows
+        asks (or run "Allow Xenia through firewall" in this folder). Then
+        COPY INVITE, send it, and click HOST CO-OP. While you wait alone, the
+        top of the screen shows your addresses.
+  Join: Invite Friend > paste the address, or the whole invite message, into
+        JOIN > JOIN GAME. If it can't connect it gives up after 20 s and the
+        main menu says exactly what to check.
+  Same Wi-Fi: use the SAME WI-FI address (192.168... / 10...).
+  Different houses: both run the free Tailscale app (tailscale.com) on the same
+        tailnet and use the TAILSCALE address (100.x.x.x) - no router setup.
+        (Or forward UDP 7777 on the host's router and use the INTERNET address.)
+  The base lives in the host's save, so keep the same host each time.
+  Your internet address is hidden on screen by default (stream-safe).
+
+Controls
+  WASD        move
+  Mouse       aim / look
+  Space       jump
+  Left Shift  sprint
+  Left click  shoot (also mines ore; places a piece in build mode)
+  Right click or E   mining beam (mines ore much faster, weak vs Rattlers;
+              repairs your damaged base pieces)
+  B           build mode (the first click claims your plot)
+  H           controls card
+  Wheel / Q   pick a piece in build mode;  R rotate;  X remove
+  F           base menu (on your plot): base, repair all, forge, rounds & gear
+  M           live map
+  Esc         menu (resume, main menu, quit)
+
+Hit markers: white = hit, gold = weak-spot (head) crit, red X = kill.
+The top-right corner shows fps and frame time; the kill feed sits under it.

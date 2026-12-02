@@ -1,5 +1,5 @@
 @echo off
-rem Xenia v0.3 - lets your cousin connect when you HOST. Only the host needs this (once).
+rem Xenia v0.3 - lets the second player connect when you HOST. Only the host needs this (once).
 rem Windows will ask "Do you want to allow this app to make changes?" - click Yes.
 net session >nul 2>&1
 if %errorlevel% neq 0 (
