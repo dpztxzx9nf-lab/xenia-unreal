@@ -1,4 +1,5 @@
 #include "XeniaTypes.h"
+#include "XeniaCaveData.h"
 
 namespace Xenia
 {
@@ -125,8 +126,25 @@ FXeniaGun RollGun(FRandomStream& R, int32 MinRarity, int32 Luck)
 int32 GunScore(const FXeniaGun& G) { return G.Rarity * 100 + (G.Seed % 50); }
 
 // ---------------------------------------------------------------- camps
-static const TCHAR* Camps[NumCamps] = { TEXT("Burrow Camp"), TEXT("Shelf Camp"), TEXT("Dune Camp") };
-static const FVector2D CampSpots[NumCamps] = { {6400.f, 3300.f}, {-5600.f, -4300.f}, {1500.f, -6800.f} };
+static const TCHAR* Camps[NumCamps] = { TEXT("Burrow Camp"), TEXT("Shelf Camp"), TEXT("Dune Camp"), TEXT("Hollow Nest"), TEXT("Warren Nest"), TEXT("Throat Nest") };
+static const FVector2D CampSpots[NumSurfaceCamps] = { {6400.f, 3300.f}, {-5600.f, -4300.f}, {1500.f, -6800.f} };
 const TCHAR* CampName(int32 I) { return Camps[FMath::Clamp(I, 0, NumCamps - 1)]; }
-FVector2D CampSpot(int32 I) { return CampSpots[FMath::Clamp(I, 0, NumCamps - 1)]; }
+FVector CaveNestSpot(int32 I) { return XeniaCaveData::Caves[FMath::Clamp(I - NumSurfaceCamps, 0, XeniaCaveData::NumCaves - 1)].Nest; }
+FVector2D CampSpot(int32 I) { return CampInCave(I) ? FVector2D(CaveNestSpot(I)) : CampSpots[FMath::Clamp(I, 0, NumSurfaceCamps - 1)]; }
+
+// ---------------------------------------------------------------- ore tiers
+static const TCHAR* OreNames[NumOreTiers] = { TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone") };
+static const TCHAR* OreShorts[NumOreTiers] = { TEXT("FE"), TEXT("CO"), TEXT("EM"), TEXT("VO") };
+static const TCHAR* OreDepths[NumOreTiers] = { TEXT("surface"), TEXT("shallow caves"), TEXT("deep caves"), TEXT("the deepest pockets") };
+const TCHAR* OreName(int32 T) { return OreNames[FMath::Clamp(T, 0, NumOreTiers - 1)]; }
+const TCHAR* OreShort(int32 T) { return OreShorts[FMath::Clamp(T, 0, NumOreTiers - 1)]; }
+const TCHAR* OreDepthLabel(int32 T) { return OreDepths[FMath::Clamp(T, 0, NumOreTiers - 1)]; }
+FLinearColor OreColor(int32 T)
+{
+	static const FLinearColor C[NumOreTiers] = { {0.1f, 0.9f, 1.f}, {0.15f, 0.35f, 1.f}, {1.f, 0.42f, 0.05f}, {0.7f, 0.15f, 1.f} };
+	return C[FMath::Clamp(T, 0, NumOreTiers - 1)];
+}
+int32 OreValue(int32 T) { static const int32 V[NumOreTiers] = { 1, 3, 8, 20 }; return V[FMath::Clamp(T, 0, NumOreTiers - 1)]; }
+float OreNodeHealth(int32 T) { static const float V[NumOreTiers] = { 300.f, 420.f, 560.f, 750.f }; return V[FMath::Clamp(T, 0, NumOreTiers - 1)]; }
+int32 OreTierForDepth(float DepthCm) { return DepthCm < 400.f ? 0 : DepthCm < 1300.f ? 1 : DepthCm < 2300.f ? 2 : 3; }
 }

@@ -18,6 +18,8 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	UPROPERTY(Replicated) FLinearColor Tint = FLinearColor(0.1f, 0.9f, 1.0f);
 	UPROPERTY(Replicated) int32 Seed = 0;
+	UPROPERTY(Replicated) uint8 Tier = 0;   // Xenia::OreName: deeper = rarer
+	bool IsDepleted() const { return bDepleted; }
 private:
 	UPROPERTY(Replicated) float Health = 300.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Depleted) bool bDepleted = false;

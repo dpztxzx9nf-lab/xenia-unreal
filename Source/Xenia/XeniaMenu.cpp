@@ -4,6 +4,7 @@
 #include "XeniaTypes.h"
 #include "XeniaGameState.h"
 #include "XeniaOreNode.h"
+#include "XeniaCaveData.h"
 #include "XeniaCamp.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
@@ -176,7 +177,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 {
 	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
 	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
-	const FString Profile = FString::Printf(TEXT("%s   |   %s   |   %s   |   ARMORY %d   |   CAMPS CLEARED %d"), *L.Name, L.bLootGun ? *Xenia::GunName(L.Gun) : Xenia::Weapon(L.Weapon).Name, Xenia::PerkName(L.Perk), UXeniaSave::Get()->Armory.Num(), UXeniaSave::Get()->CampsCleared);
+	const FString Profile = FString::Printf(TEXT("%s   |   %s   |   %s   |   ARMORY %d   |   CAMPS CLEARED %d   |   ORE STOCKPILE %d"), *L.Name, L.bLootGun ? *Xenia::GunName(L.Gun) : Xenia::Weapon(L.Weapon).Name, Xenia::PerkName(L.Perk), UXeniaSave::Get()->Armory.Num(), UXeniaSave::Get()->CampsCleared, UXeniaSave::Get()->StockpileValue());
 	FString& Notice = UXeniaSave::PendingNotice();
 	const FString NoticeNow = Notice; Notice.Reset();
 	return SNew(SOverlay)
@@ -483,6 +484,17 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 		Marks->AddSlot().Position(P - FVector2D(0, 24)).Size(FVector2D(200, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[ SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(6, 2)).HAlign(HAlign_Center)[ Label(bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(i)) : FString(Xenia::CampName(i)).ToUpper(), 11, C) ] ];
 	}
+	// cave entrances
+	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
+	{
+		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[c];
+		const FVector2D P = Xenia::MapUV(Cv.Mouth) * Sz;
+		const FLinearColor CC = Xenia::OreColor(c == 0 ? 1 : 3);
+		Marks->AddSlot().Position(P).Size(FVector2D(20, 14)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[ SNew(SBorder).BorderImage(White()).BorderBackgroundColor(CC).Padding(FMargin(3, 3, 3, 0))[ SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.02f, 0.02f, 0.03f)) ] ];
+		Marks->AddSlot().Position(P + FVector2D(0, 20)).Size(FVector2D(220, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[ SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(6, 2)).HAlign(HAlign_Center)[ Label(FString::Printf(TEXT("%s (CAVE)"), *FString(Cv.Name).ToUpper()), 11, CC) ] ];
+	}
 	const FVector2D Home = Xenia::MapUV(FVector::ZeroVector) * Sz;
 	Marks->AddSlot().Position(Home + FVector2D(0, 30)).Size(FVector2D(160, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ Label(TEXT("YOU LAND HERE"), 12, Orange) ];
 	Marks->AddSlot().Position(Home).Size(FVector2D(14, 14)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ SNew(SImage).Image(White()).ColorAndOpacity(Orange) ];
@@ -504,7 +516,21 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("RATTLER CAMPS"), 17, Red) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("Burrow, Shelf and Dune camps. Each has an Alpha: kill it and the pack breaks and runs. Alphas drop Rare or better guns; a cleared camp leaves a loot cache and refills in a few minutes."), 13, Dim, false, true) ]
 	];
-	List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Label(TEXT("Small diamonds are ore nodes, red diamonds are camps. In a match press M for the live map."), 13, Cyan, false, true) ];
+	{
+		const UXeniaSave* Sv = UXeniaSave::Get();
+		FString Tiers;
+		for (int32 t = 0; t < Xenia::NumOreTiers; ++t)
+			Tiers += FString::Printf(TEXT("%s%s (%s, worth %d) - %d banked"), t ? TEXT("\n") : TEXT(""), Xenia::OreName(t), Xenia::OreDepthLabel(t), Xenia::OreValue(t), Sv->Stockpile.IsValidIndex(t) ? Sv->Stockpile[t] : 0);
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("CAVES & ORE BY DEPTH"), 17, Xenia::OreColor(3)) ]
+			+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("Glimmer Hollow, Ember Warren and The Throat. The deeper you go the rarer the ore. Rattler broods nest inside; in Ember Warren, mine through the cracked floor to a deep pocket and jump into the updraft to get back up."), 13, Dim, false, true) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[ Label(Tiers, 13, Txt, false, true) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)[ Label(FString::Printf(TEXT("Stockpile value %d - this pays for the base and crafting (coming next)."), Sv->StockpileValue()), 13, Orange, false, true) ]
+		];
+	}
+	List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Label(TEXT("Small diamonds are ore nodes, red diamonds are camps and nests, dark arches are cave entrances. In a match press M for the live map."), 13, Cyan, false, true) ];
 	return Panel(TEXT("MAP OF XENIA"),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()

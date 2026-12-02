@@ -1,4 +1,4 @@
-import math, random, os, unreal
+import math, random, os, json, unreal
 
 def log(m): unreal.log("XSLICE " + str(m))
 random.seed(7)
@@ -46,7 +46,7 @@ def find_mesh(name):
     return None
 
 meshes = {}
-for n in ['SM_Terrain', 'SM_Crystal', 'SM_Carapace', 'SM_RattlerHead', 'SM_LegSeg'] + ['SM_Rock%d' % i for i in range(5)] + ['SM_Mesa%d' % i for i in range(3)] + ['SM_Spire%d' % i for i in range(2)]:
+for n in ['SM_Terrain', 'SM_Cave0', 'SM_Cave1', 'SM_Cave2', 'SM_Crystal', 'SM_Carapace', 'SM_RattlerHead', 'SM_LegSeg'] + ['SM_Rock%d' % i for i in range(5)] + ['SM_Mesa%d' % i for i in range(3)] + ['SM_Spire%d' % i for i in range(2)]:
     m = find_mesh(n)
     meshes[n] = m
     if m:
@@ -135,33 +135,44 @@ MEL.connect_material_property(const(rk, 0.2, -300, 300), '', unreal.MaterialProp
 MEL.recompile_material(rk); rock_mat = rk
 
 # --- terrain: stylized sand + cracked flats, triplanar cliff rock on slopes
-tm = new_material('M_XTerrain')
-cu = custom(tm, r'''
-float3 p = WP / 100.0;
-float3 n = normalize(N);
-float s  = dot(Texture2DSample(SandTex, SandTexSampler, p.xy/7.0).rgb, float3(0.3,0.59,0.11));
-float s2 = dot(Texture2DSample(SandTex, SandTexSampler, p.xy/41.0 + 0.31).rgb, float3(0.3,0.59,0.11));
-float c  = dot(Texture2DSample(CrackTex, CrackTexSampler, p.xy/8.0).rgb, float3(0.3,0.59,0.11));
-float macro = smoothstep(0.42, 0.58, Texture2DSample(CrackTex, CrackTexSampler, p.xy/230.0 + 0.7).r);
-float3 sandCol  = lerp(float3(0.62, 0.30, 0.15), float3(0.86, 0.52, 0.28), saturate((s - 0.3) * 1.8 + (s2 - 0.45)));
-float3 crackCol = lerp(float3(0.30, 0.12, 0.10), float3(0.62, 0.30, 0.20), saturate((c - 0.2) * 1.7));
-float3 ground = lerp(sandCol, crackCol, macro * 0.85);
-float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
-float3 rt = Texture2DSample(RockTex, RockTexSampler, p.yz/6.0).rgb*w.x + Texture2DSample(RockTex, RockTexSampler, p.xz/6.0).rgb*w.y + Texture2DSample(RockTex, RockTexSampler, p.xy/6.0).rgb*w.z;
-float rl = dot(rt, float3(0.3,0.59,0.11));
-float3 rockCol = lerp(float3(0.20, 0.08, 0.09), float3(0.58, 0.30, 0.26), saturate((rl - 0.25) * 2.0)) * lerp(0.93, 1.04, 0.5 + 0.5*sin(p.z*0.55 + s2*3.0));
-float k = smoothstep(0.78, 0.6, n.z);
-return lerp(ground, rockCol, k);
-''', ['SandTex', 'CrackTex', 'RockTex', 'WP', 'N'])
-MEL.connect_material_expressions(texobj(tm, tex('T_aerial_sand_diff'), -700, -300), '', cu, 'SandTex')
-MEL.connect_material_expressions(texobj(tm, tex('T_cracked_red_ground_diff'), -700, -150), '', cu, 'CrackTex')
-MEL.connect_material_expressions(texobj(tm, tex('T_cliff_side_diff'), -700, 0), '', cu, 'RockTex')
-MEL.connect_material_expressions(MEL.create_material_expression(tm, unreal.MaterialExpressionWorldPosition, -700, 150), '', cu, 'WP')
-MEL.connect_material_expressions(MEL.create_material_expression(tm, unreal.MaterialExpressionVertexNormalWS, -700, 250), '', cu, 'N')
-MEL.connect_material_property(cu, '', unreal.MaterialProperty.MP_BASE_COLOR)
-MEL.connect_material_property(const(tm, 0.95, -300, 200), '', unreal.MaterialProperty.MP_ROUGHNESS)
-MEL.connect_material_property(const(tm, 0.15, -300, 300), '', unreal.MaterialProperty.MP_SPECULAR)
-MEL.recompile_material(tm); terrain_mat = tm
+def ground_mat(name, cave=False):
+    tm = new_material(name)
+    cu = custom(tm, (r'''
+    float3 p = WP / 100.0;
+    float3 n = normalize(N);
+    float s  = dot(Texture2DSample(SandTex, SandTexSampler, p.xy/7.0).rgb, float3(0.3,0.59,0.11));
+    float s2 = dot(Texture2DSample(SandTex, SandTexSampler, p.xy/41.0 + 0.31).rgb, float3(0.3,0.59,0.11));
+    float c  = dot(Texture2DSample(CrackTex, CrackTexSampler, p.xy/8.0).rgb, float3(0.3,0.59,0.11));
+    float macro = smoothstep(0.42, 0.58, Texture2DSample(CrackTex, CrackTexSampler, p.xy/230.0 + 0.7).r);
+    float3 sandCol  = lerp(float3(0.62, 0.30, 0.15), float3(0.86, 0.52, 0.28), saturate((s - 0.3) * 1.8 + (s2 - 0.45)));
+    float3 crackCol = lerp(float3(0.30, 0.12, 0.10), float3(0.62, 0.30, 0.20), saturate((c - 0.2) * 1.7));
+    float3 ground = lerp(sandCol, crackCol, macro * 0.85);
+    float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
+    float3 rt = Texture2DSample(RockTex, RockTexSampler, p.yz/6.0).rgb*w.x + Texture2DSample(RockTex, RockTexSampler, p.xz/6.0).rgb*w.y + Texture2DSample(RockTex, RockTexSampler, p.xy/6.0).rgb*w.z;
+    float rl = dot(rt, float3(0.3,0.59,0.11));
+    float3 rockCol = lerp(float3(0.20, 0.08, 0.09), float3(0.58, 0.30, 0.26), saturate((rl - 0.25) * 2.0)) * lerp(0.93, 1.04, 0.5 + 0.5*sin(p.z*0.55 + s2*3.0));
+    float k = smoothstep(0.78, 0.6, n.z);
+    return lerp(ground, rockCol, k) * TINT;
+    ''').replace('TINT', 'float3(0.8, 0.78, 0.9)' if cave else '1.0'), ['SandTex', 'CrackTex', 'RockTex', 'WP', 'N'])
+    MEL.connect_material_expressions(texobj(tm, tex('T_aerial_sand_diff'), -700, -300), '', cu, 'SandTex')
+    MEL.connect_material_expressions(texobj(tm, tex('T_cracked_red_ground_diff'), -700, -150), '', cu, 'CrackTex')
+    MEL.connect_material_expressions(texobj(tm, tex('T_cliff_side_diff'), -700, 0), '', cu, 'RockTex')
+    MEL.connect_material_expressions(MEL.create_material_expression(tm, unreal.MaterialExpressionWorldPosition, -700, 150), '', cu, 'WP')
+    MEL.connect_material_expressions(MEL.create_material_expression(tm, unreal.MaterialExpressionVertexNormalWS, -700, 250), '', cu, 'N')
+    MEL.connect_material_property(cu, '', unreal.MaterialProperty.MP_BASE_COLOR)
+    MEL.connect_material_property(const(tm, 0.95, -300, 200), '', unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.connect_material_property(const(tm, 0.15, -300, 300), '', unreal.MaterialProperty.MP_SPECULAR)
+
+    if cave:
+        # caves: no sky. Material AO only darkens sky/ambient light, so crystals and lamps still light the walls
+        ao = custom(tm, r'return lerp(1.0, 0.03, smoothstep(150.0, 900.0, -WP.z));', ['WP'], -300, 420, unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+        MEL.connect_material_expressions(MEL.create_material_expression(tm, unreal.MaterialExpressionWorldPosition, -700, 420), '', ao, 'WP')
+        MEL.connect_material_property(ao, '', unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+    MEL.recompile_material(tm)
+    return tm
+terrain_mat = ground_mat('M_XTerrain')
+cave_mat = ground_mat('M_XCave', True)
+
 
 # --- ink outline post-process: resolution-scaled, depth (inverse-depth laplacian) + normal edges
 o = new_material('M_XOutline')
@@ -213,7 +224,7 @@ mat_plant = mi('MI_Plant', color_mat, {'Color': (0.02, 0.32, 0.30)})
 mat_bulb  = mi('MI_Bulb',  glow_mat, {'Color': (0.15, 1.2, 0.9)})
 mat_planet = mi('MI_Planet', color_mat, {'Color': (0.42, 0.30, 0.62)})
 mat_moon  = mi('MI_Moon', color_mat, {'Color': (0.75, 0.62, 0.55)})
-for a in (color_mat, glow_mat, outline_mat, rock_mat, terrain_mat):
+for a in (color_mat, glow_mat, outline_mat, rock_mat, terrain_mat, cave_mat):
     EAL.save_loaded_asset(a)
 
 # ---------------- level
@@ -237,6 +248,13 @@ def smesh(mesh, loc, scale, mat=None, rot=R(0,0,0), label=None, shadow=True):
     return a
 
 terrain = smesh(meshes['SM_Terrain'], V(0,0,0), V(UNIT,UNIT,UNIT), terrain_mat, label='Terrain')
+# caves: same transform as the terrain (generated in the same frame), tagged so the game can tell it is underground
+CAVES = json.load(open(os.path.join(SRC, 'caves.json')))
+for k in range(3):
+    if meshes.get('SM_Cave%d' % k):
+        cv = smesh(meshes['SM_Cave%d' % k], V(0,0,0), V(UNIT,UNIT,UNIT), cave_mat, label='Cave%d' % k)
+        cv.set_editor_property('tags', ['XeniaCave'])
+        log("cave %d placed bounds=%s" % (k, cv.get_actor_bounds(False)))
 
 def ground(x, y):
     try:
@@ -257,6 +275,9 @@ def gnd(x, y):
 ORE = [(1400,500),(1800,-900),(600,-1600),(-900,1500),(-1700,-600),(3800,2600),(-3500,3200),(4200,-3600),(-4400,-3000),(600,5200),(7000,400),(-6800,800)]
 def clear(x, y, r):
     if math.hypot(x, y) < 700 + r: return False
+    for c in CAVES:   # keep cave mouths and the trench in front of them open
+        mx, my = c['mouth'][0], c['mouth'][1]
+        if math.hypot(x - mx, y - my) < 1800 + r: return False
     return all(math.hypot(x-a, y-b) > 450 + r for a, b in ORE)
 
 def polar(rmin, rmax):
@@ -351,7 +372,7 @@ s.set_editor_property('weighted_blendables', wb)
 ppv.set_editor_property('settings', s)
 
 nav = spawn(unreal.NavMeshBoundsVolume, V(0, 0, 0))
-nav.set_actor_scale3d(V(140, 140, 40))
+nav.set_actor_scale3d(V(140, 140, 50))
 log("navbounds %s" % (nav.get_actor_bounds(False),))
 
 spawn(unreal.PlayerStart, V(0, 0, gz + 120))

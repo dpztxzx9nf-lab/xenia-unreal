@@ -2,6 +2,7 @@
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
 #include "XeniaFX.h"
+#include "XeniaTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -24,6 +25,8 @@ AXeniaOreNode::AXeniaOreNode()
 void AXeniaOreNode::BeginPlay()
 {
 	Super::BeginPlay();
+	if (HasAuthority()) { MaxHealth = Xenia::OreNodeHealth(Tier); Health = MaxHealth; }
+	else MaxHealth = Xenia::OreNodeHealth(Tier);
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
 	if (!Hub) return;
 	FRandomStream R(Seed);
@@ -34,7 +37,8 @@ void AXeniaOreNode::BeginPlay()
 	const bool bProc = Hub->Rocks.Num() > 0;
 	Rock->SetStaticMesh(bProc ? Hub->Rocks[R.RandRange(0, Hub->Rocks.Num() - 1)].Get() : Hub->Sphere.Get());
 	Rock->SetMaterial(0, RockMID);
-	Rock->SetRelativeScale3D(bProc ? FVector(1.5f, 1.5f, 1.4f) : FVector(3.2f, 2.8f, 1.7f));
+	const float RS = Tier > 0 ? 0.72f : 1.f;   // cave nodes are smaller (tunnels are tight)
+	Rock->SetRelativeScale3D((bProc ? FVector(1.5f, 1.5f, 1.4f) : FVector(3.2f, 2.8f, 1.7f)) * RS);
 	Rock->SetRelativeLocation(FVector(0, 0, bProc ? 25 : 40));
 	Rock->SetRelativeRotation(FRotator(0, R.FRandRange(0, 360), 0));
 	CrystalMat = AXeniaFX::Glow(this, Tint, 1.4f);
@@ -76,6 +80,7 @@ void AXeniaOreNode::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaOreNode, Tint);
 	DOREPLIFETIME(AXeniaOreNode, Seed);
+	DOREPLIFETIME(AXeniaOreNode, Tier);
 	DOREPLIFETIME(AXeniaOreNode, Health);
 	DOREPLIFETIME(AXeniaOreNode, bDepleted);
 }
@@ -97,7 +102,7 @@ float AXeniaOreNode::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 		MulticastCrack();
 		OnRep_Depleted();
 	}
-	if (Gain > 0 && P) P->AddOre(Gain);
+	if (Gain > 0 && P) P->AddOre(Gain, Tier);
 	return Amount;
 }
 

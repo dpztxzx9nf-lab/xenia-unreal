@@ -4,7 +4,7 @@
 #include "XeniaTypes.h"
 #include "XeniaCharacter.generated.h"
 
-class USpringArmComponent; class UCameraComponent; class UStaticMeshComponent; class UPointLightComponent; class UAudioComponent;
+class USpringArmComponent; class UCameraComponent; class UStaticMeshComponent; class UPointLightComponent; class UAudioComponent; class USpotLightComponent;
 
 // The player (and the duel bot). Networked: the owning client predicts its own shots and
 // recoil, the server applies damage, ore and deaths and tells everyone else what happened.
@@ -28,12 +28,14 @@ public:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Beam;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> MuzzleLight;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UAudioComponent> BeamAudio;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> Lamp;   // helmet lamp, comes on underground
 
 	// --- replicated state
 	UPROPERTY(Replicated) float Health = 100.f;
 	UPROPERTY(Replicated) float MaxHealth = 100.f;
 	UPROPERTY(ReplicatedUsing = OnRep_Dead) bool bDead = false;
-	UPROPERTY(ReplicatedUsing = OnRep_Ore) int32 Ore = 0;
+	UPROPERTY(ReplicatedUsing = OnRep_Ore) int32 Ore = 0;   // value of everything mined this match
+	UPROPERTY(Replicated) int32 OreCount[4] = { 0, 0, 0, 0 };   // units per tier (Xenia::OreName)
 	UPROPERTY(Replicated) int32 Kills = 0;     // Rattlers in PvE, players in a duel
 	UPROPERTY(Replicated) int32 Deaths = 0;
 	UPROPERTY(ReplicatedUsing = OnRep_Loadout) FXeniaLoadout Loadout;
@@ -43,7 +45,8 @@ public:
 
 	// --- local feedback (HUD)
 	float HurtFlash = 0.f, OrePop = 0.f, HitMarker = 0.f, CritMarker = 0.f, KillMarker = 0.f;
-	int32 LastOreGain = 0;
+	int32 LastOreGain = 0, LastOreTier = 0;
+	float CaveT = 0.f;   // 0 outside .. 1 deep in a cave (local estimate, drives lamp/ambience)
 	FVector LastHurtFrom = FVector::ZeroVector; float HurtDirT = 0.f;
 
 	bool bAiming() const { return bFiring || bBeam || AimHold > 0.f; }
@@ -58,7 +61,7 @@ public:
 	FString DisplayName() const { return Loadout.Name.IsEmpty() ? TEXT("Prospector") : Loadout.Name; }
 
 	// server-side helpers
-	void AddOre(int32 N);
+	void AddOre(int32 N, int32 Tier = 0);
 	void AddKill() { ++Kills; }
 	void SetLoadoutServer(const FXeniaLoadout& L);
 	void SendSavedLoadout();   // owning client -> server
@@ -77,6 +80,7 @@ public:
 	UFUNCTION(Client, Unreliable) void ClientHurt(float Amount, FVector_NetQuantize From);
 	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G);
 	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
+	UFUNCTION(Client, Reliable) void ClientBankOre(uint8 Tier, int32 N);
 	FString LootToast; FLinearColor LootColor = FLinearColor::White; float LootToastT = 0.f;
 	void SetPreviewPose();
 
@@ -123,6 +127,8 @@ private:
 	float StepDist = 0.f, HurtSndT = 0.f;
 	int32 ShotIndex = 0; float SinceShot = 10.f, KickPitch = 0.f, KickYaw = 0.f, Spread = 0.f, CamPunch = 0.f, HurtShake = 0.f;
 	int32 AppliedBody = -1;
+	float CaveScanT = 0.f, CaveTarget = 0.f;
+	void TickCave(float Dt, bool bLocal);
 	bool bRemoteSprint = false, bRemoteAim = false, bSentSprint = false, bSentAim = false;
 	float LastServerShot = -10.f;
 	FXeniaWeapon CurWeapon = Xenia::Weapon(0);

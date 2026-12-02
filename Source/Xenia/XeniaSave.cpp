@@ -29,6 +29,15 @@ UXeniaSave* UXeniaSave::Get()
 	return Cached;
 }
 
-void UXeniaSave::Store() { UGameplayStatics::SaveGameToSlot(Get(), XeniaSlotName, 0); }
+static bool GDirty = false; static float GDirtyT = 0.f;
+void UXeniaSave::Store() { UGameplayStatics::SaveGameToSlot(Get(), XeniaSlotName, 0); GDirty = false; }
+void UXeniaSave::MarkDirty() { if (!GDirty) { GDirty = true; GDirtyT = 2.f; } }
+void UXeniaSave::FlushIfDirty(float Dt) { if (GDirty && (GDirtyT -= Dt) <= 0.f) Store(); }
+int32 UXeniaSave::StockpileValue() const
+{
+	int32 V = 0;
+	for (int32 i = 0; i < Stockpile.Num() && i < Xenia::NumOreTiers; ++i) V += Stockpile[i] * Xenia::OreValue(i);
+	return V;
+}
 
 FString& UXeniaSave::PendingNotice() { static FString S; return S; }

@@ -18,6 +18,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "XeniaCave.h"
 #include "Components/InputComponent.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -68,6 +70,17 @@ AXeniaCharacter::AXeniaCharacter()
 	Cam->bUsePawnControlRotation = false;
 	Cam->FieldOfView = 90.f;
 
+	Lamp = CreateDefaultSubobject<USpotLightComponent>(TEXT("Lamp"));
+	Lamp->SetupAttachment(RootComponent);
+	Lamp->SetRelativeLocation(FVector(25, 0, 72));
+	Lamp->SetIntensity(0.f);
+	Lamp->SetAttenuationRadius(2600.f);
+	Lamp->SetInnerConeAngle(12.f);
+	Lamp->SetOuterConeAngle(30.f);
+	Lamp->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
+	Lamp->SetCastShadows(false);
+	Lamp->SetVisibility(false);
+
 	GetMesh()->SetRelativeLocation(FVector(0, 0, -96));
 	GetMesh()->SetRelativeRotation(FRotator(0, -90, 0));
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
@@ -106,6 +119,7 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaCharacter, MaxHealth);
 	DOREPLIFETIME(AXeniaCharacter, bDead);
 	DOREPLIFETIME(AXeniaCharacter, Ore);
+	DOREPLIFETIME(AXeniaCharacter, OreCount);
 	DOREPLIFETIME(AXeniaCharacter, Kills);
 	DOREPLIFETIME(AXeniaCharacter, Deaths);
 	DOREPLIFETIME(AXeniaCharacter, Loadout);
@@ -507,7 +521,7 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	BeamEnd = End; bBeamOn = true;
 	if (bHit && Hit.GetActor())
 	{
-		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>();
+		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>() || Hit.GetActor()->IsA<AXeniaDigPlug>();   // the beam is a mining tool
 		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) : 20.f;
 		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
 	}
@@ -516,15 +530,57 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
 void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; }
 
-void AXeniaCharacter::AddOre(int32 N)
+void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 {
+	Tier = FMath::Clamp(Tier, 0, Xenia::NumOreTiers - 1);
 	if (Loadout.Perk == 2 && N >= 3) N += 1;
-	Ore += N; LastOreGain = N; OrePop = 1.2f;
+	OreCount[Tier] += N;
+	Ore += N * Xenia::OreValue(Tier);
+	LastOreGain = N; LastOreTier = Tier; OrePop = 1.2f;
+	if (!bIsBot && IsPlayerControlled()) ClientBankOre((uint8)Tier, N);
 }
 
-void AXeniaCharacter::OnRep_Ore(int32 OldOre)
+void AXeniaCharacter::OnRep_Ore(int32 OldOre) {}
+
+// owning client: the popup, and the ore goes straight into the persistent stockpile (base / crafting currency)
+void AXeniaCharacter::ClientBankOre_Implementation(uint8 Tier, int32 N)
 {
-	if (Ore > OldOre) { LastOreGain = Ore - OldOre; OrePop = 1.2f; }
+	const int32 T = FMath::Clamp<int32>(Tier, 0, Xenia::NumOreTiers - 1);
+	LastOreGain = N; LastOreTier = T; OrePop = 1.2f;
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
+	S->Stockpile[T] += N;
+	S->OreValueBanked += N * Xenia::OreValue(T);
+	if (T > S->DeepestTier) S->DeepestTier = T;
+	UXeniaSave::MarkDirty();
+	UE_LOG(LogTemp, Log, TEXT("XeniaOre bank tier=%s n=%d stockpile=%d,%d,%d,%d value=%d"), Xenia::OreName(T), N, S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->OreValueBanked);
+}
+
+void AXeniaCharacter::TickCave(float Dt, bool bLocal)
+{
+	CaveScanT -= Dt;
+	if (CaveScanT <= 0.f)
+	{
+		CaveScanT = 0.25f;
+		CaveTarget = bDead ? 0.f : XeniaCaves::CaveFactor(GetWorld(), GetActorLocation() + FVector(0, 0, 60));
+	}
+	CaveT = FMath::FInterpConstantTo(CaveT, CaveTarget, Dt, 0.9f);
+	const bool bOn = CaveT > 0.02f && !bDead;
+	if (Lamp->IsVisible() != bOn) Lamp->SetVisibility(bOn);
+	if (bOn)
+	{
+		Lamp->SetWorldRotation(bLocal ? AimRotation() : GetBaseAimRotation());
+		Lamp->SetIntensity(60000.f * FMath::SmoothStep(0.f, 1.f, CaveT));
+		const bool bShadow = bLocal && IsPlayerControlled();
+		if (Lamp->CastShadows != bShadow) Lamp->SetCastShadows(bShadow);
+	}
+	if (bLocal && IsPlayerControlled())
+	{
+		Cam->PostProcessSettings.bOverride_AutoExposureBias = true;
+		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 1.1f * CaveT;
+		Cam->PostProcessBlendWeight = 1.f;
+		XeniaCaves::ApplyAmbience(GetWorld(), CaveT);
+	}
 }
 
 float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
@@ -629,6 +685,7 @@ void AXeniaCharacter::Tick(float Dt)
 			if (Regen <= 0.f) Health = FMath::Min(MaxHealth, Health + (Loadout.Perk == 3 ? 24.f : 12.f) * Dt);
 		}
 	}
+	TickCave(Dt, IsLocallyControlled());
 	if (bDead) { Beam->SetVisibility(false); return; }
 
 	const bool bLocal = IsLocallyControlled();
