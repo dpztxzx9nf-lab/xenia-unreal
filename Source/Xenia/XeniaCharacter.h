@@ -17,6 +17,7 @@ public:
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Boom;
+	UPROPERTY() TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Cam;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Gun;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Beam;
@@ -62,5 +63,5 @@ private:
 	FVector SpawnLoc = FVector::ZeroVector;
 	float LastHitLog = 0.f;
 	float StepDist = 0.f;
-	int32 ShotIndex = 0; float SinceShot = 10.f, KickPitch = 0.f, KickYaw = 0.f, Spread = 0.f, CamPunch = 0.f;
+	int32 ShotIndex = 0; float SinceShot = 10.f, KickPitch = 0.f, KickYaw = 0.f, Spread = 0.f, CamPunch = 0.f, HurtShake = 0.f;
 };

@@ -2,6 +2,7 @@
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaOreNode.h"
+#include "NavigationInvokerComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/SkeletalMesh.h"
 #include "Camera/CameraComponent.h"
@@ -25,6 +26,8 @@ static const FLinearColor BeamCol(1.0f, 0.55f, 0.1f);
 
 AXeniaCharacter::AXeniaCharacter()
 {
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(4000.f, 6000.f);
 	PrimaryActorTick.bCanEverTick = true;
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
 	bUseControllerRotationYaw = false;
@@ -59,10 +62,12 @@ AXeniaCharacter::AXeniaCharacter()
 	GetMesh()->SetRelativeRotation(FRotator(0, -90, 0));
 
 	Gun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Gun"));
+	Gun->SetCanEverAffectNavigation(false);
 	Gun->SetupAttachment(GetMesh(), TEXT("HandGrip_R"));
 	Gun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Beam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Beam"));
+	Beam->SetCanEverAffectNavigation(false);
 	Beam->SetupAttachment(RootComponent);
 	Beam->SetUsingAbsoluteLocation(true);
 	Beam->SetUsingAbsoluteRotation(true);
@@ -230,7 +235,8 @@ void AXeniaCharacter::FireShot()
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->ShotSounds), M, 0.45f, 0.05f);
 	if (bHit)
 	{
-		AXeniaFX::Burst(GetWorld(), Hit.ImpactPoint, TracerCol, 22.f, 0.12f, 3);
+		const bool bFlesh = Hit.GetActor() && Hit.GetActor()->IsA<APawn>();
+		AXeniaFX::Burst(GetWorld(), Hit.ImpactPoint, bFlesh ? FLinearColor(1.f, 0.45f, 0.08f) : TracerCol, bFlesh ? 34.f : 22.f, bFlesh ? 0.16f : 0.12f, bFlesh ? 5 : 3);
 		if (AActor* A = Hit.GetActor())
 		{
 						if (GetWorld()->GetTimeSeconds() - LastHitLog > 0.5f) { LastHitLog = GetWorld()->GetTimeSeconds(); UE_LOG(LogTemp, Log, TEXT("XeniaShotHit %s"), *A->GetName()); }
@@ -274,6 +280,7 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	Health = FMath::Max(0.f, Health - Amount);
 	HurtFlash = 0.35f;
 	Regen = 4.f;
+	HurtShake = 0.25f;
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->PlayerHurt, GetActorLocation(), 0.8f);
 	if (Health <= 0.f)
 	{
@@ -373,7 +380,9 @@ void AXeniaCharacter::Tick(float Dt)
 		if (FMath::Abs(KickPitch) < 0.01f) { KickPitch = 0.f; KickYaw = 0.f; }
 	}
 	CamPunch = FMath::Max(0.f, CamPunch - Dt * 14.f);
-	Cam->SetRelativeLocation(FVector(-6.f * CamPunch, 0, 0));
+	HurtShake = FMath::Max(0.f, HurtShake - Dt);
+	const float Sh = HurtShake * 24.f;
+	Cam->SetRelativeLocation(FVector(-6.f * CamPunch, FMath::FRandRange(-Sh, Sh), FMath::FRandRange(-Sh, Sh)));
 	CritMarker = FMath::Max(0.f, CritMarker - Dt);
 	KillMarker = FMath::Max(0.f, KillMarker - Dt);
 

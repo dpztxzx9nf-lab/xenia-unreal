@@ -23,6 +23,7 @@ private:
 	void Chase(class AXeniaCharacter* P, float Dist, float Dt);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Visual;
+	UPROPERTY() TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Hips;
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Tail;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BodyMat;

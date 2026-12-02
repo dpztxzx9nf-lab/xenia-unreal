@@ -5,6 +5,7 @@
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
+#include "NavigationInvokerComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -18,6 +19,9 @@ static const FLinearColor RattlerGlow(0.55f, 1.0f, 0.12f);
 
 AXeniaRattler::AXeniaRattler()
 {
+	// navmesh is generated only around invokers (cheap: a few tiles instead of the whole map)
+	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
+	NavInvoker->SetGenerationRadii(3000.f, 4500.f);
 	PrimaryActorTick.bCanEverTick = true;
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 40.f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -43,6 +47,7 @@ AXeniaRattler::AXeniaRattler()
 UStaticMeshComponent* AXeniaRattler::Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Scale, const FRotator& Rot, UMaterialInterface* Mat)
 {
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, Name);
+	C->SetCanEverAffectNavigation(false);
 	C->SetupAttachment(Parent);
 	C->SetStaticMesh(InMesh);
 	C->SetRelativeLocation(Loc);

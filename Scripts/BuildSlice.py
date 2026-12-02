@@ -289,11 +289,11 @@ for i in range(60):  # alien bulb plants with glowing tips
     b.static_mesh_component.set_collision_profile_name('NoCollision')
 
 # sky bodies: a ringed gas giant and a small moon
-pl = smesh(SPH, V(-520000, 380000, 260000), V(2600, 2600, 2600), mat_planet, R(0,0,0), 'Planet', shadow=False)
+pl = smesh(SPH, V(520000, 300000, 210000), V(2600, 2600, 2600), mat_planet, R(0,0,0), 'Planet', shadow=False)
 pl.static_mesh_component.set_collision_profile_name('NoCollision')
-ring = smesh(CYL, V(-520000, 380000, 260000), V(5200, 5200, 6), mat_moon, R(14, 30, -18), 'PlanetRing', shadow=False)
+ring = smesh(CYL, V(520000, 300000, 210000), V(5200, 5200, 6), mat_moon, R(14, 30, -18), 'PlanetRing', shadow=False)
 ring.static_mesh_component.set_collision_profile_name('NoCollision')
-mn = smesh(SPH, V(300000, -420000, 330000), V(600, 600, 600), mat_moon, R(0,0,0), 'Moon', shadow=False)
+mn = smesh(SPH, V(380000, -260000, 300000), V(600, 600, 600), mat_moon, R(0,0,0), 'Moon', shadow=False)
 mn.static_mesh_component.set_collision_profile_name('NoCollision')
 
 for (x, y, sx, sy) in [(14500,0,2,300),(-14500,0,2,300),(0,14500,300,2),(0,-14500,300,2)]:
@@ -321,8 +321,8 @@ skc.set_editor_property('intensity', 0.9)
 skc.set_editor_property('light_color', unreal.Color(220, 210, 255, 255))
 fog = spawn(unreal.ExponentialHeightFog, V(0,0,0))
 fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-fc.set_editor_property('fog_density', 0.0035)
-fc.set_editor_property('fog_height_falloff', 0.35)
+fc.set_editor_property('fog_density', 0.009)
+fc.set_editor_property('fog_height_falloff', 0.22)
 fc.set_editor_property('fog_inscattering_luminance', unreal.LinearColor(0.26, 0.18, 0.34, 1))
 fc.set_editor_property('directional_inscattering_luminance', unreal.LinearColor(0.55, 0.35, 0.2, 1))
 fc.set_editor_property('directional_inscattering_exponent', 8.0)

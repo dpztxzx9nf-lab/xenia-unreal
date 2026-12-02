@@ -107,7 +107,7 @@ void AXeniaGameMode::Tick(float Dt)
 		if (NavCheckT <= 0.f)
 		{
 			// verification aid: is the runtime navmesh up and can it route across the map?
-			FVector A, B; GroundAt(FVector2D(0, 0), A); GroundAt(FVector2D(6000, 3000), B);
+			FVector A, B; GroundAt(FVector2D(0, 0), A); GroundAt(FVector2D(2500, 1500), B);
 			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(this, A + FVector(0, 0, 50), B + FVector(0, 0, 50));
 			UE_LOG(LogXenia, Log, TEXT("XeniaNavCheck valid=%d partial=%d points=%d length=%.0f"), Path && Path->IsValid() ? 1 : 0,
 				Path && Path->IsPartial() ? 1 : 0, Path ? Path->PathPoints.Num() : 0, Path && Path->IsValid() ? Path->GetPathLength() : 0.f);

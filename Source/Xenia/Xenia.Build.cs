@@ -7,7 +7,7 @@ public class Xenia : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "InputCore", "AIModule", "NavigationSystem", "RenderCore"
+			"Core", "CoreUObject", "Engine", "InputCore", "AIModule", "NavigationSystem", "NavigationSystem", "RenderCore"
 		});
 	}
 }

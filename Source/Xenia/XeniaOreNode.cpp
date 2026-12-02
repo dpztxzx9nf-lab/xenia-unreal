@@ -39,6 +39,7 @@ void AXeniaOreNode::BeginPlay()
 	for (int32 i = 0; i < 8; ++i)
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("Crystal%d"), i));
+		C->SetCanEverAffectNavigation(false); // crystals shrink/regrow; keep them from dirtying the navmesh
 		C->SetupAttachment(Root);
 		C->SetStaticMesh(CM);
 		C->SetMaterial(0, CrystalMat);
