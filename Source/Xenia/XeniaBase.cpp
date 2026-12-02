@@ -983,11 +983,18 @@ void AXeniaBase::OnCoreDown()
 // close. Hold (kill them all, or outlast 3 minutes) for a payout; let the core drop and they loot the buildings' stores.
 static float RaidNow(const UWorld* W) { const AGameStateBase* GS = W->GetGameState(); return GS ? GS->GetServerWorldTimeSeconds() : W->GetTimeSeconds(); }
 
+int32 AXeniaBase::RaidHumans() const
+{
+	int32 N = 0;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bIsBot && It->IsPlayerControlled()) ++N;
+	return N;
+}
+
 void AXeniaBase::StartRaidWarning(float Seconds)
 {
 	if (!HasAuthority() || !bClaimed || RaidState != 0) return;
 	RaidState = 1; RaidAt = RaidNow(GetWorld()) + Seconds; RaidWave = 0; bRaidLost = false; Raiders.Reset();
-	const int32 H = FMath::Max(1, AXeniaLootDrop::LiveCount(GetWorld()));
+	const int32 H = FMath::Max(1, RaidHumans());
 	RaidWaves = CoreTier >= 3 || H >= 2 ? 3 : 2;
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
 	{
@@ -1022,6 +1029,9 @@ void AXeniaBase::TickRaid(float Dt)
 	if (RaidWave < RaidWaves && WaveT <= 0.f && (RaidWave == 0 || Raiders.Num() <= 3 || WaveT < -25.f)) { SpawnWave(); WaveT = 0.f; }
 	if (bRaidLost) { EndRaid(false); return; }
 	if (RaidWave >= RaidWaves && Raiders.Num() == 0) { EndRaid(true); return; }
+	// last few stragglers that stop making progress (no kills for 35 s) give up and slink off
+	if (Raiders.Num() != QuietN) { QuietN = Raiders.Num(); QuietT = 0.f; } else QuietT += Dt;
+	if (RaidWave >= RaidWaves && Raiders.Num() <= 8 && QuietT > 35.f) { UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid stragglers fled n=%d"), Raiders.Num()); EndRaid(true); return; }
 	if (Now >= RaidAt) EndRaid(true);   // they gave up: held
 }
 
@@ -1030,7 +1040,7 @@ void AXeniaBase::SpawnWave()
 	AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (!GM) return;
 	++RaidWave;
-	const int32 H = FMath::Max(1, AXeniaLootDrop::LiveCount(GetWorld()));
+	const int32 H = FMath::Max(1, RaidHumans());
 	const bool bPair = H >= 2;
 	// scaled for 1 or 2 players: more of them for a pair (and the co-op toughness scale on top)
 	int32 N = FMath::RoundToInt((3.f + 1.5f * CoreTier + 0.5f * FMath::Min(RaidNum, 6) + RaidWave) * (bPair ? 1.6f : 1.f));
@@ -1072,7 +1082,7 @@ void AXeniaBase::CoreDownRaid() { if (RaidState == 2) bRaidLost = true; }
 
 void AXeniaBase::EndRaid(bool bHeld)
 {
-	const int32 H = FMath::Max(1, AXeniaLootDrop::LiveCount(GetWorld()));
+	const int32 H = FMath::Max(1, RaidHumans());
 	const bool bPair = H >= 2;
 	FString Res;
 	if (bHeld)

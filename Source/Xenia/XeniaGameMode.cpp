@@ -810,7 +810,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
-	if (!P || !B || P->bDead || BaseT < 4.f || BaseStepT > 0.f || BaseStep >= 1000) return;
+	if (!P || !B || P->bDead || BaseT < 4.f || BaseStepT > 0.f || (BaseStep >= 1000 && BaseStep < 2000)) return;
 	BaseStepT = 0.6f;
 	FString Msg;
 	auto Log = [&](const TCHAR* What, bool bOk) { UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest step=%d t=%.0f %s ok=%d msg=\"%s\" bank=%d,%d,%d,%d"), BaseStep, BaseT, What, bOk ? 1 : 0, *Msg, P->Bank[0], P->Bank[1], P->Bank[2], P->Bank[3]); };
