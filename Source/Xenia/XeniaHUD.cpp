@@ -10,6 +10,7 @@
 #include "XeniaCave.h"
 #include "XeniaCaveData.h"
 #include "XeniaBase.h"
+#include "XeniaFeel.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -35,8 +36,8 @@ void AXeniaHUD::DrawHUD()
 	HelpT += Dt;
 	const double Ms = Dt * 1000.0;
 	SmoothMs = SmoothMs <= 0.0 ? Ms : FMath::Lerp(SmoothMs, Ms, 0.05);
-	UFont* Big = GEngine->GetLargeFont();
-	UFont* Med = GEngine->GetMediumFont();
+	UFont* Big = XeniaFeel::HudFont(GEngine->GetLargeFont());
+	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
 	AXeniaCharacter* P = Cast<AXeniaCharacter>(GetOwningPawn());
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
@@ -50,6 +51,7 @@ void AXeniaHUD::DrawHUD()
 
 	if (!P) return;
 	const bool bDuel = GS && GS->Mode == EXeniaMode::Duel;
+	if (GS && GS->bRange) DrawCentered(TEXT("TEST RANGE  -  targets at 10 / 25 / 50 / 80 m   -   Esc > MAIN MENU to leave"), 20 * S, Med, S * 1.0f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 
 	DrawNameTags(P, S, bDuel);
@@ -69,8 +71,17 @@ void AXeniaHUD::DrawHUD()
 	DrawHurtArrow(P, S);
 
 	// crosshair
-	const float CX = W * 0.5f, CY = H * 0.5f, G = (7 + P->SpreadDeg() * 9.f + P->Weapon().Spread * 4.f) * S, L = 9 * S;
+	const float CX = W * 0.5f, CY = H * 0.5f, G = (FMath::Lerp(7.f, 3.f, P->AdsT) + (P->SpreadDeg() * 9.f + P->Weapon().Spread * 4.f) * P->AdsSpreadMul()) * S, L = FMath::Lerp(9.f, 7.f, P->AdsT) * S;
 	const FLinearColor CC(1, 1, 1, 0.9f);
+	// scoped (the Longshot and other 2x+ optics): dark frame and fine cross lines
+	if (P->IsScopedNow())
+	{
+		const float R = H * 0.42f, A = FMath::Clamp((P->AdsT - 0.5f) * 2.f, 0.f, 1.f);
+		DrawRect(FLinearColor(0, 0, 0, 0.92f * A), 0, 0, CX - R, H); DrawRect(FLinearColor(0, 0, 0, 0.92f * A), CX + R, 0, W - CX - R, H);
+		DrawRect(FLinearColor(0, 0, 0, 0.5f * A), CX - R, 0, 2 * R, CY - R); DrawRect(FLinearColor(0, 0, 0, 0.5f * A), CX - R, CY + R, 2 * R, H - CY - R);
+		DrawLine(CX - R, CY, CX - 14 * S, CY, FLinearColor(0, 0, 0, 0.85f * A), 1.5f * S); DrawLine(CX + 14 * S, CY, CX + R, CY, FLinearColor(0, 0, 0, 0.85f * A), 1.5f * S);
+		DrawLine(CX, CY + 14 * S, CX, CY + R, FLinearColor(0, 0, 0, 0.85f * A), 1.5f * S);
+	}
 	if (P->HitMarker > 0.f || P->KillMarker > 0.f)
 	{
 		const FLinearColor HC = P->KillMarker > 0.f ? FLinearColor(1, 0.15f, 0.1f) : (P->CritMarker > 0.f ? FLinearColor(1, 0.85f, 0.1f) : FLinearColor(1, 1, 1));
@@ -90,6 +101,36 @@ void AXeniaHUD::DrawHUD()
 	DrawText(FString::Printf(TEXT("HP %d"), FMath::CeilToInt(P->Health)), FLinearColor::White, BX + 8 * S, BY - 30 * S, Med, S * 1.3f);
 	DrawText(FString::Printf(TEXT("%s  |  %s"), *P->WeaponLabel(), Xenia::PerkName(P->Loadout.Perk)), P->WeaponColor(), BX + 8 * S, BY + 30 * S, Med, S * 1.05f);
 	if (P->EmberT > 0.f) DrawText(FString::Printf(TEXT("CHARGED ROUNDS  %d:%02d"), int32(P->EmberT) / 60, int32(P->EmberT) % 60), FLinearColor(1.f, 0.6f, 0.2f), BX + 8 * S, BY - 58 * S, Med, S * 1.05f);
+
+	// ammo: magazine / reserve, right of the health bar
+	{
+		const int32 MagNow = P->ShownMag(), MagMax = P->MagSize();
+		const bool bInf = P->InfiniteRounds();
+		const bool bLow = MagNow <= FMath::Max(1, MagMax / 4);
+		const FLinearColor MC = MagNow == 0 ? FLinearColor(1.f, 0.25f, 0.2f) : (bLow ? FLinearColor(1.f, 0.7f, 0.25f) : FLinearColor::White);
+		const float AX = BX + BW + 34 * S, AY = BY - 30 * S;
+		const FString MagS = FString::Printf(TEXT("%d"), MagNow);
+		float MW, MH; GetTextSize(MagS, MW, MH, Big, S * 1.7f);
+		DrawText(MagS, MC, AX, AY - 6 * S, Big, S * 1.7f);
+		DrawText(bInf ? FString(TEXT("/  INF")) : FString::Printf(TEXT("/  %d"), P->Rounds), P->Rounds > 0 || bInf ? FLinearColor(0.8f, 0.85f, 0.9f) : FLinearColor(1.f, 0.3f, 0.25f), AX + MW + 10 * S, AY + 14 * S, Med, S * 1.15f);
+		// one pip per round (or a bar for big magazines)
+		const float PipY = AY + MH + 2 * S, PipW = 190 * S;
+		if (MagMax <= 12) for (int32 i = 0; i < MagMax; ++i) DrawRect(i < MagNow ? MC : FLinearColor(1, 1, 1, 0.15f), AX + i * (PipW / MagMax), PipY, PipW / MagMax - 3 * S, 6 * S);
+		else { DrawRect(FLinearColor(1, 1, 1, 0.15f), AX, PipY, PipW, 6 * S); DrawRect(MC, AX, PipY, PipW * MagNow / FMath::Max(1, MagMax), 6 * S); }
+		const float Beam = P->BeamWear;
+		DrawText(FString::Printf(TEXT("BEAM  %d%%"), FMath::RoundToInt(Beam)), Beam <= 0.f ? FLinearColor(1.f, 0.3f, 0.25f) : (Beam < 25.f ? FLinearColor(1.f, 0.7f, 0.25f) : FLinearColor(1.f, 0.6f, 0.25f, 0.8f)), AX, PipY + 12 * S, Med, S * 0.85f);
+		// under the crosshair: the reload bar, or what to press
+		if (P->LocalReloadT > 0.f || P->bReloading)
+		{
+			const float F2 = P->LocalReloadDur > 0.f ? 1.f - P->LocalReloadT / P->LocalReloadDur : 0.5f;
+			DrawRect(FLinearColor(0, 0, 0, 0.55f), CX - 70 * S, CY + 46 * S, 140 * S, 8 * S);
+			DrawRect(FLinearColor(1.f, 0.85f, 0.35f, 0.95f), CX - 70 * S, CY + 46 * S, 140 * S * FMath::Clamp(F2, 0.f, 1.f), 8 * S);
+			DrawCentered(TEXT("RELOADING"), CY + 58 * S, Med, S * 0.9f, FLinearColor(1.f, 0.85f, 0.35f, 0.95f));
+		}
+		else if (MagNow == 0 && !P->bBuild)
+			DrawCentered(P->Rounds > 0 || bInf ? FString::Printf(TEXT("%s  RELOAD"), *XeniaSettings::KeyLabel(XeniaSettings::Reload).ToUpper()) : FString(TEXT("NO ROUNDS  -  loot Rattlers or craft an ammo box")), CY + 46 * S, Med, S * 1.0f, FLinearColor(1.f, 0.35f, 0.25f, 0.95f));
+		else if (bLow && !P->bBuild) DrawCentered(TEXT("LOW"), CY + 46 * S, Med, S * 0.85f, FLinearColor(1.f, 0.7f, 0.25f, 0.8f));
+	}
 
 	// ore + kills (bottom-right)
 	if (!bDuel)
@@ -147,7 +188,7 @@ void AXeniaHUD::DrawHUD()
 		DrawCentered(Where, 90 * S, Med, S * 1.15f, DC);
 		for (TActorIterator<AXeniaDigPlug> It(GetWorld()); It; ++It)
 			if (!It->bBroken && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 900.f)
-				DrawCentered(TEXT("CRACKED FLOOR  -  mine it (Right click / E) to dig deeper"), H * 0.62f, Med, S * 1.1f, Xenia::OreColor(2));
+				DrawCentered(FString::Printf(TEXT("CRACKED FLOOR  -  mine it (mining beam, %s) to dig deeper"), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.62f, Med, S * 1.1f, Xenia::OreColor(2));
 		if (Ci >= 0 && XeniaCaveData::Caves[Ci].bPlug && FVector::Dist2D(XeniaCaveData::Caves[Ci].Updraft, P->GetActorLocation()) < 600.f && P->GetActorLocation().Z < XeniaCaveData::Caves[Ci].Updraft.Z + 400.f)
 			DrawCentered(TEXT("UPDRAFT  -  jump in to ride it back up"), H * 0.62f, Med, S * 1.1f, FLinearColor(0.5f, 0.9f, 1.f));
 	}
@@ -220,7 +261,7 @@ void AXeniaHUD::DrawHUD()
 		FString Line, Hint;
 		switch (P->Tut)
 		{
-		case 0: Line = FString::Printf(TEXT("Mine ore  %d / %d"), FMath::Min(P->TutMined, (int32)AXeniaCharacter::TutMineGoal), (int32)AXeniaCharacter::TutMineGoal); Hint = FString::Printf(TEXT("Hold right click (or %s) on glowing rocks"), *XeniaSettings::KeyLabel(XeniaSettings::Beam)); break;
+		case 0: Line = FString::Printf(TEXT("Mine ore  %d / %d"), FMath::Min(P->TutMined, (int32)AXeniaCharacter::TutMineGoal), (int32)AXeniaCharacter::TutMineGoal); Hint = FString::Printf(TEXT("Hold %s (mining beam) on glowing rocks"), *XeniaSettings::KeyLabel(XeniaSettings::Beam)); break;
 		case 1: Line = TEXT("Clear a Rattler camp"); Hint = TEXT("Red diamonds on the map (M). Kill the pack and its Alpha"); break;
 		case 2: Line = TEXT("Claim a plot"); Hint = FString::Printf(TEXT("Go to a green cross on the map (M), press %s, then click"), *XeniaSettings::KeyLabel(XeniaSettings::Build)); break;
 		case 3:
@@ -262,7 +303,7 @@ void AXeniaHUD::DrawHUD()
 
 void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S, bool bDuel)
 {
-	UFont* Med = GEngine->GetMediumFont();
+	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 	{
 		if (*It == P || It->bDead) continue;
@@ -301,7 +342,7 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 	UTexture2D* Tex = PC ? PC->GetMapTexture() : nullptr;
 	if (!Tex) return;
 	const float Sz = 760 * S, X0 = Canvas->ClipX * 0.5f - Sz * 0.5f, Y0 = Canvas->ClipY * 0.5f - Sz * 0.5f;
-	UFont* Med = GEngine->GetMediumFont();
+	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
 	DrawRect(FLinearColor(0, 0, 0, 0.55f), 0, 0, Canvas->ClipX, Canvas->ClipY);
 	DrawTexture(Tex, X0, Y0, Sz, Sz, 0, 0, 1, 1, FLinearColor::White);
 	auto ToScreen = [&](const FVector& Wp) { const FVector2D U = Xenia::MapUV(Wp); return FVector2D(X0 + U.X * Sz, Y0 + U.Y * Sz); };
@@ -396,7 +437,7 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 {
 	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	if (!B) return;
-	UFont* Med = GEngine->GetMediumFont(); UFont* Big = GEngine->GetLargeFont();
+	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont()); UFont* Big = XeniaFeel::HudFont(GEngine->GetLargeFont());
 	const float W = Canvas->ClipX, H = Canvas->ClipY;
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();

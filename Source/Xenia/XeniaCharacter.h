@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "XeniaTypes.h"
+#include "XeniaSettings.h"
 #include "XeniaCharacter.generated.h"
 
 class USpringArmComponent; class UCameraComponent; class UStaticMeshComponent; class UPointLightComponent; class UAudioComponent; class USpotLightComponent;
@@ -12,6 +13,7 @@ UCLASS()
 class XENIA_API AXeniaCharacter : public ACharacter
 {
 	GENERATED_BODY()
+	friend class AXeniaV06Test;   // the automated v0.6 checks drive input handlers directly
 public:
 	AXeniaCharacter();
 	virtual void BeginPlay() override;
@@ -65,6 +67,48 @@ public:
 	float DepositT = 0.f;
 	UPROPERTY(Replicated) float EmberT = 0.f;                // Charged Rounds active (seconds left)
 
+	// --- ammo and tools (v0.6). The server owns every number here; the owner's PC only predicts the magazine.
+	UPROPERTY(Replicated) int32 Mag = -1;           // rounds in the magazine (owner only; -1 until the first gun is seated)
+	UPROPERTY(Replicated) int32 Rounds = Xenia::StartRounds;   // reserve rounds (owner only)
+	UPROPERTY(Replicated) float BeamWear = 100.f;   // mining beam condition 0..100 (owner only)
+	UPROPERTY(Replicated) int32 ShotsTaken = 0;     // fire requests the server has processed (owner only; lines up the prediction)
+	UPROPERTY(Replicated) bool bReloading = false;  // everyone (the reload pose)
+	int32 MagSize() const { return FMath::Max(1, Weapon().Mag); }
+	int32 ShownMag() const;                        // what the HUD shows: the server's count minus shots still in flight
+	bool InfiniteRounds() const;                   // duels and the test range
+	void LootRounds(int32 N, const TCHAR* Why);    // server: rounds picked up (Rattlers, camps)
+	void ReseatMag();                              // server: the gun changed; old rounds go back to the reserve
+	void SetAmmoState(int32 InRounds, int32 InMag, float InWear);   // server: from the save / the account record
+	int32 SeatedGun = INT32_MIN;
+	void TickAmmoServer(float Dt);
+	float ReloadLeft = 0.f, ReloadDur = 0.f;       // server
+	float LocalReloadT = 0.f, LocalReloadDur = 0.f; // owner (HUD bar and the gun pose)
+	int32 ShotsSent = 0; float SincePendingT = 0.f; // owner
+	int32 RejectedShots = 0;                       // server: fire requests turned down (empty mag / reloading)
+	float DryT = 0.f;
+	UFUNCTION(Server, Reliable) void ServerReload();
+	UFUNCTION(Client, Unreliable) void ClientRounds(int32 N, const FString& Why);
+	void StartReload();                            // any machine: asks the server (and predicts the bar)
+	bool StartReloadServer();
+	bool CanShootNow() const { return bIsBot || (!bReloading && LocalReloadT <= 0.f && ShownMag() > 0); }
+	void TestRawFire();                            // automated test only: send a fire request whatever the local magazine says
+	void SaveAmmoLocal();                          // host / solo: keep rounds and beam condition in the profile
+
+	// --- aim down sights (local; the server only hears it for movement speed)
+	bool bAds = false, bAdsHeld = false;
+	float AdsT = 0.f;                              // 0 hip .. 1 fully aimed (smooth blend)
+	void SetAds(bool b) { bAds = b && !bDead && !bBuild; }
+	float AdsSpreadMul() const { return FMath::Lerp(1.f, 0.4f, AdsT); }
+	float AimFov() const;                          // target camera FOV right now
+	bool IsScopedNow() const { return AdsT > 0.5f && Xenia::IsScoped(Weapon()); }
+	float SensH() const; float SensV() const;      // current look sensitivity (hip / ADS / scope)
+	// game feel
+	float HitStopT = 0.f, ShakeT = 0.f, ShakeAmp = 0.f, ReloadPose = 0.f;
+	TWeakObjectPtr<AActor> HitStopVictim;
+	FVector2D PadMove = FVector2D::ZeroVector, PadLook = FVector2D::ZeroVector; float PadAccelT = 0.f;
+	void TickPad(float Dt);
+	void TickFeel(float Dt);
+
 	// --- economy (server)
 	bool CanAfford(const int32 C[4]) const { for (int32 t = 0; t < 4; ++t) if (Bank[t] + Carry[t] < C[t]) return false; return true; }
 	void Funds(int32 Out[4]) const { for (int32 t = 0; t < 4; ++t) Out[t] = Bank[t] + Carry[t]; }
@@ -99,7 +143,7 @@ public:
 	float CaveT = 0.f;   // 0 outside .. 1 deep in a cave (local estimate, drives lamp/ambience)
 	FVector LastHurtFrom = FVector::ZeroVector; float HurtDirT = 0.f;
 
-	bool bAiming() const { return bFiring || bBeam || AimHold > 0.f; }
+	bool bAiming() const { return bFiring || bBeam || bAds || AimHold > 0.f; }
 	float SpreadDeg() const { return Spread; }
 	const FXeniaWeapon& Weapon() const { return CurWeapon; }
 	int32 WeaponType() const { return Loadout.bLootGun ? Loadout.Gun.Type : Loadout.Weapon; }
@@ -126,7 +170,7 @@ public:
 	// local cosmetic preview (menu)
 	void ApplyLook();
 
-	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill);
+	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill, FVector_NetQuantize At, AActor* Victim);
 	UFUNCTION(Client, Unreliable) void ClientHurt(float Amount, FVector_NetQuantize From);
 	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G, bool bCarry);
 	UFUNCTION(Client, Reliable) void ClientCarryOre(uint8 Tier, int32 N);
@@ -176,6 +220,12 @@ private:
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
 	void Move(float F, float R); void LookX(float V); void LookY(float V);
 	void FireDown() { if (bBuild) { PlaceNow(); return; } bFiring = true; }
+	void AdsDown() { if (XeniaSettings::AdsToggle()) SetAds(!bAds); else { bAdsHeld = true; SetAds(true); } }
+	void AdsUp() { if (!XeniaSettings::AdsToggle()) { bAdsHeld = false; SetAds(false); } }
+	void ReloadDown() { if (!bBuild) StartReload(); }
+	void PadMoveX(float V) { PadMove.X = V; } void PadMoveY(float V) { PadMove.Y = V; }
+	void PadLookX(float V) { PadLook.X = V; } void PadLookY(float V) { PadLook.Y = V; }
+	void PadInteract() { if (bBuild) RemoveDown(); else InteractDown(); }
 	void BuildNext() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + 1) % N; } }
 	void BuildPrev() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + N - 1) % N; } }
 	void BuildRotate() { if (bBuild) BuildRot = (BuildRot + 1) & 3; }
@@ -213,7 +263,7 @@ private:
 	UFUNCTION(Server, Reliable) void ServerSetBeam(bool bOn);
 	UFUNCTION(Server, Reliable) void ServerSetLoadout(const FXeniaLoadout& L);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastHurt();
-	UFUNCTION(Server, Reliable) void ServerMoveState(bool bInSprint, bool bInAim);
+	UFUNCTION(Server, Reliable) void ServerMoveState(bool bInSprint, bool bInAim, bool bInAds);
 	UFUNCTION() void OnRep_Dead();
 	UFUNCTION() void OnRep_Ore(int32 OldOre);
 	UFUNCTION() void OnRep_Loadout() { ApplyLook(); }
@@ -225,7 +275,7 @@ private:
 	int32 AppliedBody = -1;
 	float CaveScanT = 0.f, CaveTarget = 0.f;
 	void TickCave(float Dt, bool bLocal);
-	bool bRemoteSprint = false, bRemoteAim = false, bSentSprint = false, bSentAim = false;
+	bool bRemoteSprint = false, bRemoteAim = false, bSentSprint = false, bSentAim = false, bRemoteAds = false, bSentAds = false;
 	float LastServerShot = -10.f;
 	FXeniaWeapon CurWeapon = Xenia::Weapon(0);
 	int32 ServerShotCount = 0;

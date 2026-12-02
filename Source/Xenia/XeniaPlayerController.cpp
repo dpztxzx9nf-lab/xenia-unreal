@@ -1,4 +1,5 @@
 #include "XeniaPlayerController.h"
+#include "XeniaRange.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
 #include "XeniaMenu.h"
@@ -100,6 +101,7 @@ void AXeniaPlayerController::BeginPlay()
 	bTour = FParse::Param(FCommandLine::Get(), TEXT("XeniaMenuTour"));
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu, solo, hosting)
+	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
 	if (GM && GM->Mode == EXeniaMode::Menu)
 	{
 		SetupShowcase();
@@ -156,6 +158,8 @@ void AXeniaPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AXeniaPlayerController::TogglePause).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::Gamepad_Special_Right, IE_Pressed, this, &AXeniaPlayerController::TogglePause).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::Gamepad_Special_Left, IE_Pressed, this, &AXeniaPlayerController::ToggleMap);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AXeniaPlayerController::ToggleMap);
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AXeniaPlayerController::ScoresDown);
 	InputComponent->BindKey(EKeys::Tab, IE_Released, this, &AXeniaPlayerController::ScoresUp);
@@ -200,6 +204,7 @@ void AXeniaPlayerController::ClosePause()
 }
 
 void AXeniaPlayerController::PlaySolo() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo")); }
+void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo?range=1")); }
 void AXeniaPlayerController::PlayDuelBot() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=duel")); }
 void AXeniaPlayerController::HostCoop() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=coop")); }
 void AXeniaPlayerController::JoinServer()

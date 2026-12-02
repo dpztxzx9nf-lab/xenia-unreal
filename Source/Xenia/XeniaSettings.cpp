@@ -1,6 +1,7 @@
 #include "XeniaSettings.h"
 #include "Engine/Engine.h"
 #include "GameFramework/GameUserSettings.h"
+#include "GameFramework/InputSettings.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDevice.h"
 #include "Misc/ConfigCacheIni.h"
@@ -8,26 +9,54 @@
 namespace
 {
 	const TCHAR* Sec = TEXT("/Script/Xenia.XeniaSettings");
+	const TCHAR* SensKeys[XeniaSettings::NumSens] = { TEXT("Sens_LookH"), TEXT("Sens_LookV"), TEXT("Sens_AdsH"), TEXT("Sens_AdsV"), TEXT("Sens_ScopeH"), TEXT("Sens_ScopeV") };
 
-	struct FState
+	struct FSettingsState
 	{
 		bool bLoaded = false;
-		float Sens = 1.f, Vol = 1.f;
+		float Vol = 1.f;
+		float Sens[XeniaSettings::NumSens] = { 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
+		int32 Curve = XeniaSettings::Exponential;
+		float Inner[2] = { 0.12f, 0.10f }, Outer[2] = { 0.95f, 0.95f };
+		bool bAccel = true, bInvert = false, bRaw = false, bAdsToggle = false;
+		float Accel = 0.5f;
 		FKey Keys[XeniaSettings::NumActions];
 		uint32 Ver = 1;
 	};
-	FState& St()
+	FSettingsState& St()
 	{
-		static FState S;
+		static FSettingsState S;
 		if (!S.bLoaded)
 		{
-			S.bLoaded = true;
+			const uint32 KeepVer = S.Ver + 1;
+			S = FSettingsState();
+			S.bLoaded = true; S.Ver = KeepVer;
 			for (int32 i = 0; i < XeniaSettings::NumActions; ++i) S.Keys[i] = XeniaSettings::DefaultKey(i);
 			if (GConfig)
 			{
-				float F;
-				if (GConfig->GetFloat(Sec, TEXT("Sensitivity"), F, GGameUserSettingsIni)) S.Sens = FMath::Clamp(F, 0.2f, 3.f);
+				float F; int32 I; bool B;
 				if (GConfig->GetFloat(Sec, TEXT("Volume"), F, GGameUserSettingsIni)) S.Vol = FMath::Clamp(F, 0.f, 1.f);
+				bool bAnyNew = false;
+				for (int32 i = 0; i < XeniaSettings::NumSens; ++i)
+					if (GConfig->GetFloat(Sec, SensKeys[i], F, GGameUserSettingsIni)) { S.Sens[i] = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax); bAnyNew = true; }
+				// v0.5 and older had one mouse sensitivity slider: carry it over to look H/V once, then drop it
+				if (GConfig->GetFloat(Sec, TEXT("Sensitivity"), F, GGameUserSettingsIni))
+				{
+					if (!bAnyNew) { S.Sens[XeniaSettings::LookH] = S.Sens[XeniaSettings::LookV] = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax); for (int32 i = 0; i < 2; ++i) GConfig->SetFloat(Sec, SensKeys[i], S.Sens[i], GGameUserSettingsIni); }
+					GConfig->RemoveKey(Sec, TEXT("Sensitivity"), GGameUserSettingsIni);
+					GConfig->Flush(false, GGameUserSettingsIni);
+				}
+				if (GConfig->GetInt(Sec, TEXT("StickCurve"), I, GGameUserSettingsIni)) S.Curve = FMath::Clamp(I, 0, (int32)XeniaSettings::NumCurves - 1);
+				for (int32 k = 0; k < 2; ++k)
+				{
+					if (GConfig->GetFloat(Sec, *FString::Printf(TEXT("DeadInner_%d"), k), F, GGameUserSettingsIni)) S.Inner[k] = FMath::Clamp(F, 0.f, 0.5f);
+					if (GConfig->GetFloat(Sec, *FString::Printf(TEXT("DeadOuter_%d"), k), F, GGameUserSettingsIni)) S.Outer[k] = FMath::Clamp(F, 0.5f, 1.f);
+				}
+				if (GConfig->GetBool(Sec, TEXT("LookAccel"), B, GGameUserSettingsIni)) S.bAccel = B;
+				if (GConfig->GetFloat(Sec, TEXT("AccelStrength"), F, GGameUserSettingsIni)) S.Accel = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetBool(Sec, TEXT("InvertY"), B, GGameUserSettingsIni)) S.bInvert = B;
+				if (GConfig->GetBool(Sec, TEXT("RawMouse"), B, GGameUserSettingsIni)) S.bRaw = B;
+				if (GConfig->GetBool(Sec, TEXT("AdsToggle"), B, GGameUserSettingsIni)) S.bAdsToggle = B;
 				for (int32 i = 0; i < XeniaSettings::NumActions; ++i)
 				{
 					FString V;
@@ -46,14 +75,20 @@ namespace
 	{
 		if (GConfig) GConfig->Flush(false, GGameUserSettingsIni);
 	}
+	void PutF(const TCHAR* K, float V) { if (GConfig) GConfig->SetFloat(Sec, K, V, GGameUserSettingsIni); Save(); }
+	void PutB(const TCHAR* K, bool V) { if (GConfig) GConfig->SetBool(Sec, K, V, GGameUserSettingsIni); Save(); }
+	void PutI(const TCHAR* K, int32 V) { if (GConfig) GConfig->SetInt(Sec, K, V, GGameUserSettingsIni); Save(); }
 	UGameUserSettings* GUS() { return GEngine ? GEngine->GetGameUserSettings() : nullptr; }
+	void ApplyRaw() { if (UInputSettings* IS = GetMutableDefault<UInputSettings>()) IS->bEnableMouseSmoothing = !St().bRaw; }
+	// Reload shares R with Rotate piece on purpose: one only works in build mode, the other only outside it
+	bool SharedOk(int32 A, int32 B) { return (A == XeniaSettings::Reload && B == XeniaSettings::Rotate) || (A == XeniaSettings::Rotate && B == XeniaSettings::Reload); }
 }
 
 namespace XeniaSettings
 {
 const TCHAR* ActionName(int32 A)
 {
-	static const TCHAR* N[NumActions] = { TEXT("Jump"), TEXT("Sprint"), TEXT("Mining beam (alt)"), TEXT("Build mode"), TEXT("Base menu / interact"), TEXT("Rotate piece"), TEXT("Remove piece"), TEXT("Controls card") };
+	static const TCHAR* N[NumActions] = { TEXT("Jump"), TEXT("Sprint"), TEXT("Mining beam"), TEXT("Build mode"), TEXT("Base menu / interact"), TEXT("Rotate piece"), TEXT("Remove piece"), TEXT("Controls card"), TEXT("Reload") };
 	return N[FMath::Clamp(A, 0, (int32)NumActions - 1)];
 }
 
@@ -68,6 +103,7 @@ FKey DefaultKey(int32 A)
 	case Interact: return EKeys::F;
 	case Rotate: return EKeys::R;
 	case Remove: return EKeys::X;
+	case Reload: return EKeys::R;
 	default: return EKeys::H;
 	}
 }
@@ -84,31 +120,94 @@ bool CanBind(const FKey& K, FString& Why)
 	return true;
 }
 
-void SetKey(int32 A, const FKey& K)
+static void StoreKeys()
 {
-	A = FMath::Clamp(A, 0, (int32)NumActions - 1);
-	FState& S = St();
-	const FKey Old = S.Keys[A];
-	for (int32 i = 0; i < NumActions; ++i) if (i != A && S.Keys[i] == K) S.Keys[i] = Old;   // swap
-	S.Keys[A] = K;
-	++S.Ver;
+	FSettingsState& S = St();
 	if (GConfig)
 		for (int32 i = 0; i < NumActions; ++i) GConfig->SetString(Sec, *FString::Printf(TEXT("Key_%s"), ActionName(i)), *S.Keys[i].ToString(), GGameUserSettingsIni);
 	Save();
+}
+
+void SetKey(int32 A, const FKey& K)
+{
+	A = FMath::Clamp(A, 0, (int32)NumActions - 1);
+	FSettingsState& S = St();
+	const FKey Old = S.Keys[A];
+	for (int32 i = 0; i < NumActions; ++i) if (i != A && S.Keys[i] == K && !SharedOk(A, i)) S.Keys[i] = Old;   // swap
+	S.Keys[A] = K;
+	++S.Ver;
+	StoreKeys();
 }
 
 void ResetKeys()
 {
-	FState& S = St();
+	FSettingsState& S = St();
 	for (int32 i = 0; i < NumActions; ++i) S.Keys[i] = DefaultKey(i);
 	++S.Ver;
-	if (GConfig)
-		for (int32 i = 0; i < NumActions; ++i) GConfig->SetString(Sec, *FString::Printf(TEXT("Key_%s"), ActionName(i)), *S.Keys[i].ToString(), GGameUserSettingsIni);
-	Save();
+	StoreKeys();
 }
 
-float Sensitivity() { return St().Sens; }
-void SetSensitivity(float V) { St().Sens = FMath::Clamp(V, 0.2f, 3.f); if (GConfig) GConfig->SetFloat(Sec, TEXT("Sensitivity"), St().Sens, GGameUserSettingsIni); Save(); }
+// ---- controls
+const TCHAR* SensName(int32 W)
+{
+	static const TCHAR* N[NumSens] = { TEXT("LOOK  HORIZONTAL"), TEXT("LOOK  VERTICAL"), TEXT("AIM (ADS)  HORIZONTAL"), TEXT("AIM (ADS)  VERTICAL"), TEXT("SCOPE  HORIZONTAL"), TEXT("SCOPE  VERTICAL") };
+	return N[FMath::Clamp(W, 0, (int32)NumSens - 1)];
+}
+float Sens(int32 W) { return St().Sens[FMath::Clamp(W, 0, (int32)NumSens - 1)]; }
+void SetSens(int32 W, float V) { W = FMath::Clamp(W, 0, (int32)NumSens - 1); St().Sens[W] = FMath::Clamp(V, SensMin, SensMax); PutF(SensKeys[W], St().Sens[W]); }
+const TCHAR* CurveName(int32 C) { static const TCHAR* N[NumCurves] = { TEXT("LINEAR"), TEXT("EXPONENTIAL"), TEXT("DYNAMIC") }; return N[FMath::Clamp(C, 0, (int32)NumCurves - 1)]; }
+int32 StickCurve() { return St().Curve; }
+void SetStickCurve(int32 C) { St().Curve = FMath::Clamp(C, 0, (int32)NumCurves - 1); PutI(TEXT("StickCurve"), St().Curve); }
+float DeadInner(int32 K) { return St().Inner[FMath::Clamp(K, 0, 1)]; }
+float DeadOuter(int32 K) { return St().Outer[FMath::Clamp(K, 0, 1)]; }
+void SetDeadInner(int32 K, float V) { K = FMath::Clamp(K, 0, 1); St().Inner[K] = FMath::Clamp(V, 0.f, 0.5f); PutF(*FString::Printf(TEXT("DeadInner_%d"), K), St().Inner[K]); }
+void SetDeadOuter(int32 K, float V) { K = FMath::Clamp(K, 0, 1); St().Outer[K] = FMath::Clamp(V, 0.5f, 1.f); PutF(*FString::Printf(TEXT("DeadOuter_%d"), K), St().Outer[K]); }
+bool LookAccel() { return St().bAccel; }
+void SetLookAccel(bool b) { St().bAccel = b; PutB(TEXT("LookAccel"), b); }
+float AccelStrength() { return St().Accel; }
+void SetAccelStrength(float V) { St().Accel = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("AccelStrength"), St().Accel); }
+bool InvertY() { return St().bInvert; }
+void SetInvertY(bool b) { St().bInvert = b; PutB(TEXT("InvertY"), b); }
+bool RawMouse() { return St().bRaw; }
+void SetRawMouse(bool b) { St().bRaw = b; PutB(TEXT("RawMouse"), b); ApplyRaw(); }
+bool AdsToggle() { return St().bAdsToggle; }
+void SetAdsToggle(bool b) { St().bAdsToggle = b; ++St().Ver; PutB(TEXT("AdsToggle"), b); }
+
+void ResetControls()
+{
+	const FSettingsState D;
+	for (int32 i = 0; i < NumSens; ++i) SetSens(i, D.Sens[i]);
+	SetStickCurve(D.Curve);
+	for (int32 k = 0; k < 2; ++k) { SetDeadInner(k, D.Inner[k]); SetDeadOuter(k, D.Outer[k]); }
+	SetLookAccel(D.bAccel); SetAccelStrength(D.Accel); SetInvertY(D.bInvert); SetRawMouse(D.bRaw); SetAdsToggle(D.bAdsToggle);
+}
+
+float CurveValue(float X, int32 C)
+{
+	X = FMath::Clamp(X, 0.f, 1.f);
+	switch (C)
+	{
+	case Linear: return X;
+	case Exponential: return X * X;
+	default: return 0.4f * X + 0.6f * X * X * X;   // Dynamic: fine control near the centre, fast at the edge
+	}
+}
+
+FVector2D ShapeStick(const FVector2D& Raw, int32 K)
+{
+	const float Mag = FMath::Min(1.f, Raw.Size());
+	const float In = DeadInner(K), Out = FMath::Max(DeadOuter(K), In + 0.05f);
+	if (Mag <= In) return FVector2D::ZeroVector;
+	float M = FMath::Clamp((Mag - In) / (Out - In), 0.f, 1.f);
+	if (K == LookStick) M = CurveValue(M, StickCurve());
+	return Raw / FMath::Max(Raw.Size(), 1e-4f) * M;
+}
+
+void ReloadFromDisk()
+{
+	St().bLoaded = false;   // re-parse everything from the config cache (which mirrors GameUserSettings.ini)
+	St();
+}
 
 float Volume() { return St().Vol; }
 void SetVolume(float V)
@@ -145,5 +244,5 @@ void SetWindowMode(int32 M)
 bool VSync() { UGameUserSettings* G = GUS(); return G && G->IsVSyncEnabled(); }
 void SetVSync(bool b) { if (UGameUserSettings* G = GUS()) { G->SetVSyncEnabled(b); G->ApplySettings(false); G->SaveSettings(); } }
 
-void ApplyStartup() { SetVolume(Volume()); }
+void ApplyStartup() { SetVolume(Volume()); ApplyRaw(); }
 }

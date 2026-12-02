@@ -8,6 +8,7 @@ void AXeniaGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaGameState, DuelTarget);
 	DOREPLIFETIME(AXeniaGameState, Humans);
 	DOREPLIFETIME(AXeniaGameState, bListen);
+	DOREPLIFETIME(AXeniaGameState, bRange);
 	DOREPLIFETIME(AXeniaGameState, Banner);
 	DOREPLIFETIME(AXeniaGameState, BannerUntil);
 	DOREPLIFETIME(AXeniaGameState, Feed);

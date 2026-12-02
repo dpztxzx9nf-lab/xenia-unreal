@@ -230,12 +230,16 @@ float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 	Amount = FMath::Min(Amount, Health);
 	Health -= Amount;
 	HealthPct = (uint8)FMath::Clamp(FMath::CeilToInt(100.f * Health / FMath::Max(MaxHealth, 1.f)), 0, 100);
-	if (Shooter && Amount > 3.f && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f);
+	if (Shooter && Amount > 3.f && Shooter->IsPlayerControlled())
+	{
+		const FVector HitAt = Ev.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Ev).HitInfo.ImpactPoint) : GetActorLocation();
+		Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, HitAt, this);
+	}
 	if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(GetController())) AI->OnHurt(Shooter);
 	if (Camp.IsValid()) Camp->OnMemberHurt(this, Shooter);
 	if (Health <= 0.f)
 	{
-		if (Shooter) Shooter->AddKill();
+		if (Shooter) { Shooter->AddKill(); Shooter->LootRounds(Kind == ERattlerKind::Alpha ? 30 : 10, Kind == ERattlerKind::Alpha ? TEXT("Alpha") : TEXT("Rattler")); }
 		MulticastDie();
 		if (Camp.IsValid()) Camp->OnMemberDied(this, Shooter);
 		else AXeniaLootDrop::DropFor(GetWorld(), GetActorLocation(), 0, 0, 0.1f, TEXT("roamer"));

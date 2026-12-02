@@ -66,6 +66,9 @@ struct FXeniaLedger
 	UPROPERTY() TArray<FXeniaGun> CarryGuns;
 	UPROPERTY() TArray<int32> Gear;            // plating, beam, tuning levels
 	UPROPERTY() int32 Ammo = 0;                // Charged Rounds packs
+	UPROPERTY() int32 Rounds = -1;             // reserve rounds (-1: a record from before v0.6, starts with Xenia::StartRounds)
+	UPROPERTY() int32 MagRounds = -1;          // rounds in the magazine
+	UPROPERTY() float BeamWear = -1.f;         // mining beam condition 0..100 (-1: new)
 	UPROPERTY() uint8 Tut = 0;
 	UPROPERTY() int64 LastSeenUnix = 0;
 };
@@ -108,6 +111,9 @@ struct FXeniaWeapon
 	float Range;
 	// menu stat bars, 0..1
 	float BarDamage, BarRate, BarRange, BarControl;
+	int32 Mag = 30;        // magazine size
+	float Reload = 2.f;    // seconds
+	float Zoom = 1.3f;     // aim-down-sights zoom (FOV divisor); 2+ counts as a scope
 };
 
 struct FXeniaRegion
@@ -121,7 +127,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.5");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.6");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 3;
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
@@ -134,6 +140,12 @@ namespace Xenia
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
 
 	XENIA_API const FXeniaWeapon& Weapon(int32 I);
+	// ---- ammo and tools (v0.6)
+	constexpr int32 StartRounds = 120;      // reserve rounds for a brand-new player
+	constexpr int32 MaxRounds = 600;
+	constexpr int32 AmmoBoxRounds = 60;     // one crafted ammo box
+	constexpr float BeamWearPerSec = 0.6f;  // beam condition lost per second of mining (100 = new)
+	inline bool IsScoped(const FXeniaWeapon& W) { return W.Zoom >= 2.f; }
 	XENIA_API const TCHAR* PerkName(int32 I);
 	XENIA_API const TArray<TPair<FString, FString>>& Controls();   // key, what it does (H card + Esc menu)
 	XENIA_API FString ObjectiveName(int32 Step);

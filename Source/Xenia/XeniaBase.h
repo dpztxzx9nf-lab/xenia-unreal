@@ -45,6 +45,8 @@ namespace XeniaBase
 	XENIA_API void GunCost(int32 Rarity, int32 Out[4]);
 	XENIA_API int32 GunTier(int32 Rarity);              // core tier needed to forge this rarity
 	XENIA_API void AmmoCost(int32 Out[4]);
+	XENIA_API void RoundsCost(int32 Out[4]);                        // one ammo box (Xenia::AmmoBoxRounds)
+	XENIA_API void BeamRepairCost(float Wear, int32 Out[4]);         // more worn, more ore
 	XENIA_API void GearCost(int32 Kind, int32 Level, int32 Out[4]);
 	XENIA_API const TCHAR* GearName(int32 Kind);
 	XENIA_API const TCHAR* GearBlurb(int32 Kind);

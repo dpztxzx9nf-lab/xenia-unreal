@@ -30,6 +30,8 @@ public:
 	int32 HumanCount() const;
 	float RattlerScale() const;
 	bool GroundAt(const FVector2D& XY, FVector& Out) const;
+	bool bRange = false, bRangeBuilt = false, bQuietTest = false;   // the test range; -XeniaV06Test runs without Rattlers
+	void BuildRange();
 	void ReportNoise(const FVector& Loc, float Radius, AActor* Source);
 	float TestArmor() const { return (bCampTest || bCaveTest || bBaseTest) ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps
 private:

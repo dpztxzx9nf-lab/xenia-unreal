@@ -10,9 +10,9 @@
 namespace Xenia
 {
 static const FXeniaWeapon Weapons[NumWeapons] = {
-	{ TEXT("VX-9 Rifle"),        TEXT("Full-auto all-rounder. First shot is dead-on; learn the climb."), 9.f, 22.f, 1, 0.f, 1.0f, 2.0f, 20000.f, 0.55f, 0.9f, 0.75f, 0.6f },
-	{ TEXT("Breaker Scattergun"), TEXT("Eight pellets. Deletes Rattlers up close, useless far away."),    1.6f, 11.f, 8, 4.5f, 2.2f, 1.5f, 4000.f, 0.95f, 0.25f, 0.2f, 0.55f },
-	{ TEXT("Longshot DMR"),       TEXT("Slow and heavy. A weak-spot hit is 2.5x. One-tap if you're good."), 2.2f, 64.f, 1, 0.f, 2.8f, 2.5f, 30000.f, 0.85f, 0.35f, 1.0f, 0.4f },
+	{ TEXT("VX-9 Rifle"),        TEXT("Full-auto all-rounder. First shot is dead-on; learn the climb."), 9.f, 22.f, 1, 0.f, 1.0f, 2.0f, 20000.f, 0.55f, 0.9f, 0.75f, 0.6f, 30, 1.9f, 1.35f },
+	{ TEXT("Breaker Scattergun"), TEXT("Eight pellets. Deletes Rattlers up close, useless far away."),    1.6f, 11.f, 8, 4.5f, 2.2f, 1.5f, 4000.f, 0.95f, 0.25f, 0.2f, 0.55f, 6, 2.3f, 1.2f },
+	{ TEXT("Longshot DMR"),       TEXT("Slow and heavy. A weak-spot hit is 2.5x. One-tap if you're good."), 2.2f, 64.f, 1, 0.f, 2.8f, 2.5f, 30000.f, 0.85f, 0.35f, 1.0f, 0.4f, 8, 2.2f, 2.4f },
 };
 const FXeniaWeapon& Weapon(int32 I) { return Weapons[FMath::Clamp(I, 0, NumWeapons - 1)]; }
 
@@ -102,10 +102,14 @@ FXeniaWeapon GunStats(const FXeniaGun& G)
 	const float Jit = 0.96f + 0.08f * S.FRand();   // small per-gun variation
 	switch (G.Maker)
 	{
-	case 0: W.Damage *= 1.25f; W.Rate *= 0.82f; W.Kick *= 1.3f; break;                         // Halvorsen
-	case 1: W.Damage *= 0.85f; W.Rate *= 1.3f; W.Spread += 0.6f; W.Kick *= 0.8f; break;       // Scrapwright
-	default: W.CritMult += 0.6f; W.Spread *= 0.5f; W.Rate *= 0.92f; W.Kick *= 0.85f; break;   // Choirworks
+	case 0: W.Damage *= 1.25f; W.Rate *= 0.82f; W.Kick *= 1.3f; W.Mag = FMath::Max(2, FMath::RoundToInt(W.Mag * 0.8f)); W.Reload *= 1.1f; break;   // Halvorsen: heavy, small mag
+	case 1: W.Damage *= 0.85f; W.Rate *= 1.3f; W.Spread += 0.6f; W.Kick *= 0.8f; W.Mag = FMath::RoundToInt(W.Mag * 1.4f); W.Reload *= 0.9f; break; // Scrapwright: drum mags
+	default: W.CritMult += 0.6f; W.Spread *= 0.5f; W.Rate *= 0.92f; W.Kick *= 0.85f; W.Zoom += 0.3f; break;                                      // Choirworks: better optics
 	}
+	// rarer guns carry a bit more and reload a bit faster
+	const int32 Rr = FMath::Clamp<int32>(G.Rarity, 0, NumRarities - 1);
+	W.Mag = FMath::Max(2, FMath::RoundToInt(W.Mag * (1.f + 0.08f * Rr)));
+	W.Reload *= 1.f - 0.05f * Rr;
 	W.Damage *= RarityDmg[FMath::Clamp<int32>(G.Rarity, 0, NumRarities - 1)] * Jit;
 	if (G.Perk == GP_Steady) W.Kick *= FMath::Max(0.3f, 1.f - 0.4f * GunPerkStrength(G));
 	W.BarDamage = FMath::Clamp(W.BarDamage * W.Damage / Weapon(G.Type).Damage, 0.05f, 1.f);
@@ -159,16 +163,18 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 {
 	// rebuilt only when the player rebinds a key
 	static TArray<TPair<FString, FString>> C; static uint32 Ver = 0;
-	if (Ver == XeniaSettings::KeysVersion() && C.Num()) return C;
+	if (Ver == XeniaSettings::KeysVersion() && C.Num()) return C;   // (the ADS mode bumps KeysVersion too)
 	Ver = XeniaSettings::KeysVersion();
 	namespace XS = XeniaSettings;
 	C = {
 		{ TEXT("WASD"), TEXT("move") }, { TEXT("Mouse"), TEXT("aim / look") }, { XS::KeyLabel(XS::Jump), TEXT("jump") }, { XS::KeyLabel(XS::Sprint), TEXT("sprint") },
-		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { FString::Printf(TEXT("Right click / %s"), *XS::KeyLabel(XS::Beam)), TEXT("mining beam; repairs your base pieces") },
+		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click"), XS::AdsToggle() ? TEXT("aim down sights (toggle)") : TEXT("aim down sights (hold)") },
+		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Workbench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces") },
 		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your bag") }, { TEXT("Tab"), TEXT("scores") },
 		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
 		{ XS::KeyLabel(XS::Interact), TEXT("base menu on your plot: upgrades, repair all, forge") },
 		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite friend, loadout, settings, quit)") },
+		{ TEXT("Controller"), TEXT("RT shoot, LT aim, X reload, RB beam, A jump, L3 sprint, Y interact, Start menu") },
 	};
 	return C;
 }

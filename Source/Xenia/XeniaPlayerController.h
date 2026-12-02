@@ -21,6 +21,7 @@ public:
 
 	// menu actions
 	void PlaySolo();
+	void PlayRange();   // the test range (sensitivity and ADS practice)
 	void PlayDuelBot();
 	void HostCoop();
 	void HostDuel();

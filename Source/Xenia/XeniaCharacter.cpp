@@ -33,6 +33,7 @@
 #include "Engine/DamageEvents.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
+#include "XeniaFeel.h"
 
 static const FLinearColor TracerCol(0.25f, 0.95f, 1.0f);
 static const FLinearColor BeamCol(1.0f, 0.55f, 0.1f);
@@ -68,7 +69,9 @@ AXeniaCharacter::AXeniaCharacter()
 	Boom->TargetArmLength = 380.f;
 	Boom->SocketOffset = FVector(0, 70, 60);
 	Boom->bUsePawnControlRotation = true;
-	Boom->bEnableCameraLag = false;
+	Boom->bEnableCameraLag = true;     // a little weight on the camera (position only: rotation lag would fight the aim)
+	Boom->CameraLagSpeed = 16.f;
+	Boom->CameraLagMaxDistance = 45.f;
 	Boom->ProbeSize = 10.f;
 
 	Cam = CreateDefaultSubobject<UCameraComponent>(TEXT("Cam"));
@@ -140,6 +143,11 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagUntil, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagWhat, COND_OwnerOnly);
 	DOREPLIFETIME(AXeniaCharacter, EmberT);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Mag, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Rounds, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, BeamWear, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, ShotsTaken, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, bReloading);
 }
 
 void AXeniaCharacter::BeginPlay()
@@ -152,6 +160,7 @@ void AXeniaCharacter::BeginPlay()
 		Beam->SetMaterial(0, AXeniaFX::Glow(this, BeamCol, 4.f));
 	}
 	ApplyLook();
+	if (IsLocallyControlled() && !bIsBot && GetNetMode() != NM_DedicatedServer) { XeniaFeel::ApplyWorldLook(GetWorld()); XeniaFeel::ApplyCameraPost(Cam); }
 }
 
 void AXeniaCharacter::ApplyLook()
@@ -218,6 +227,7 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 		if (*It != this && It->Loadout.Name == Loadout.Name) { Loadout.Name = Loadout.Name.Left(14) + TEXT(" 2"); break; }
 	ApplyStats();
 	ApplyLook();
+	ReseatMag();
 }
 
 void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { SetLoadoutServer(L); }
@@ -300,6 +310,11 @@ void AXeniaCharacter::SetupPlayerInputComponent(UInputComponent* IC)
 	IC->BindAxis(TEXT("MoveRight"), this, &AXeniaCharacter::MoveD);
 	IC->BindAxis(TEXT("Turn"), this, &AXeniaCharacter::LookX);
 	IC->BindAxis(TEXT("LookUp"), this, &AXeniaCharacter::LookY);
+	// controller sticks arrive raw (no engine deadzone): XeniaSettings shapes them in TickPad
+	IC->BindAxis(TEXT("PadMoveX"), this, &AXeniaCharacter::PadMoveX);
+	IC->BindAxis(TEXT("PadMoveY"), this, &AXeniaCharacter::PadMoveY);
+	IC->BindAxis(TEXT("PadLookX"), this, &AXeniaCharacter::PadLookX);
+	IC->BindAxis(TEXT("PadLookY"), this, &AXeniaCharacter::PadLookY);
 	ActionIC = IC;
 	BindActionKeys();
 }
@@ -313,8 +328,26 @@ void AXeniaCharacter::BindActionKeys()
 	BoundKeysVer = XS::KeysVersion();
 	IC->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AXeniaCharacter::FireDown);
 	IC->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AXeniaCharacter::FireUp);
-	IC->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AXeniaCharacter::BeamDown);
-	IC->BindKey(EKeys::RightMouseButton, IE_Released, this, &AXeniaCharacter::BeamUp);
+	IC->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AXeniaCharacter::AdsDown);
+	IC->BindKey(EKeys::RightMouseButton, IE_Released, this, &AXeniaCharacter::AdsUp);
+	IC->BindKey(XS::GetKey(XS::Reload), IE_Pressed, this, &AXeniaCharacter::ReloadDown);
+	// controller
+	IC->BindKey(EKeys::Gamepad_RightTrigger, IE_Pressed, this, &AXeniaCharacter::FireDown);
+	IC->BindKey(EKeys::Gamepad_RightTrigger, IE_Released, this, &AXeniaCharacter::FireUp);
+	IC->BindKey(EKeys::Gamepad_LeftTrigger, IE_Pressed, this, &AXeniaCharacter::AdsDown);
+	IC->BindKey(EKeys::Gamepad_LeftTrigger, IE_Released, this, &AXeniaCharacter::AdsUp);
+	IC->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &AXeniaCharacter::ReloadDown);
+	IC->BindKey(EKeys::Gamepad_RightShoulder, IE_Pressed, this, &AXeniaCharacter::BeamDown);
+	IC->BindKey(EKeys::Gamepad_RightShoulder, IE_Released, this, &AXeniaCharacter::BeamUp);
+	IC->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &AXeniaCharacter::JumpDown);
+	IC->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Released, this, &AXeniaCharacter::JumpUp);
+	IC->BindKey(EKeys::Gamepad_LeftThumbstick, IE_Pressed, this, &AXeniaCharacter::SprintDown);
+	IC->BindKey(EKeys::Gamepad_LeftThumbstick, IE_Released, this, &AXeniaCharacter::SprintUp);
+	IC->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &AXeniaCharacter::PadInteract);
+	IC->BindKey(EKeys::Gamepad_DPad_Up, IE_Pressed, this, &AXeniaCharacter::ToggleBuild);
+	IC->BindKey(EKeys::Gamepad_DPad_Right, IE_Pressed, this, &AXeniaCharacter::BuildNext);
+	IC->BindKey(EKeys::Gamepad_DPad_Left, IE_Pressed, this, &AXeniaCharacter::BuildRotate);
+	IC->BindKey(EKeys::Gamepad_DPad_Down, IE_Pressed, this, &AXeniaCharacter::ToggleHelp);
 	IC->BindKey(XS::GetKey(XS::Beam), IE_Pressed, this, &AXeniaCharacter::BeamDown);
 	IC->BindKey(XS::GetKey(XS::Beam), IE_Released, this, &AXeniaCharacter::BeamUp);
 	IC->BindKey(XS::GetKey(XS::Sprint), IE_Pressed, this, &AXeniaCharacter::SprintDown);
@@ -341,8 +374,47 @@ void AXeniaCharacter::Move(float F, float R)
 	if (R != 0.f) AddMovementInput(RM.GetUnitAxis(EAxis::Y), R);
 }
 
-void AXeniaCharacter::LookX(float V) { if (V != 0.f) AddControllerYawInput(V * 0.9f * XeniaSettings::Sensitivity()); }
-void AXeniaCharacter::LookY(float V) { if (V != 0.f) AddControllerPitchInput(-V * 0.9f * XeniaSettings::Sensitivity()); }
+void AXeniaCharacter::LookX(float V) { if (V != 0.f) AddControllerYawInput(V * 0.9f * SensH()); }
+void AXeniaCharacter::LookY(float V) { if (V != 0.f) AddControllerPitchInput((XeniaSettings::InvertY() ? V : -V) * 0.9f * SensV()); }
+
+float AXeniaCharacter::SensH() const
+{
+	namespace XS = XeniaSettings;
+	const float Hip = XS::Sens(XS::LookH), Aim = XS::Sens(IsScopedNow() ? XS::ScopeH : XS::AdsH);
+	return FMath::Lerp(Hip, Aim, AdsT);
+}
+float AXeniaCharacter::SensV() const
+{
+	namespace XS = XeniaSettings;
+	const float Hip = XS::Sens(XS::LookV), Aim = XS::Sens(IsScopedNow() ? XS::ScopeV : XS::AdsV);
+	return FMath::Lerp(Hip, Aim, AdsT);
+}
+
+float AXeniaCharacter::AimFov() const
+{
+	const float Base = bSprint && !bAiming() && GetVelocity().Size2D() > 700.f ? 98.f : 90.f;
+	const float Zoomed = 90.f / FMath::Max(1.f, Weapon().Zoom);
+	return FMath::Lerp(Base, Zoomed, FMath::SmoothStep(0.f, 1.f, AdsT));
+}
+
+// Controller: radial deadzones and the response curve from Settings, then turn rate, ADS/scope sensitivity, FOV and
+// (optional) look acceleration: holding the stick at the edge ramps the turn speed up.
+void AXeniaCharacter::TickPad(float Dt)
+{
+	namespace XS = XeniaSettings;
+	const FVector2D Mv = XS::ShapeStick(PadMove, XS::MoveStick);
+	if (!Mv.IsNearlyZero()) Move(Mv.Y, Mv.X);
+	const FVector2D Lk = XS::ShapeStick(PadLook, XS::LookStick);
+	const float Mag = Lk.Size();
+	if (XS::LookAccel() && Mag > 0.97f) PadAccelT += Dt; else PadAccelT = 0.f;
+	const float Str = XS::AccelStrength();
+	const float Ramp = 1.f + 1.4f * Str * FMath::Clamp((PadAccelT - 0.15f) / FMath::Lerp(0.9f, 0.25f, Str), 0.f, 1.f);
+	if (Mag <= 0.f || !Controller) return;
+	const float FovK = Cam ? Cam->FieldOfView / 90.f : 1.f;   // zoomed in: slower, like the mouse
+	// the controller's legacy input scale (2.5x) applies on top: full stick is about 230 deg/s across, 160 deg/s up/down
+	AddControllerYawInput(Lk.X * 92.f * Dt * SensH() * FovK * Ramp);
+	AddControllerPitchInput((XS::InvertY() ? Lk.Y : -Lk.Y) * 64.f * Dt * SensV() * FovK * Ramp);
+}
 
 bool AXeniaCharacter::IsLocalShooter() const { return IsLocallyControlled(); }
 
@@ -374,11 +446,17 @@ void AXeniaCharacter::FireTrace(const FVector& CamLoc, const FVector& Dir, float
 	if (bHit) End = Hit.ImpactPoint;
 }
 
-void AXeniaCharacter::ClientHitConfirmed_Implementation(bool bCrit, bool bKill)
+void AXeniaCharacter::ClientHitConfirmed_Implementation(bool bCrit, bool bKill, FVector_NetQuantize At, AActor* Victim)
 {
 	HitMarker = 0.15f;
 	if (bCrit) CritMarker = 0.2f;
 	if (bKill) KillMarker = 0.35f;
+	// game feel: a tiny freeze on the target (hit-stop), a kick of camera shake and a spray of sparks where it landed
+	HitStopT = bKill ? 0.085f : (bCrit ? 0.06f : 0.035f);
+	if (AActor* Prev = HitStopVictim.Get(); Prev && Prev != Victim) Prev->CustomTimeDilation = 1.f;
+	if (Victim && (!Victim->HasAuthority() || GetNetMode() == NM_Standalone)) { HitStopVictim = Victim; Victim->CustomTimeDilation = 0.05f; }   // never slow a shared server's copy
+	ShakeT = bKill ? 0.22f : 0.1f; ShakeAmp = bKill ? 3.2f : (bCrit ? 2.f : 1.1f);
+	XeniaFeel::ImpactSparks(GetWorld(), At, bCrit || bKill ? FLinearColor(1.f, 0.85f, 0.2f) : FleshCol, bKill ? 2.f : (bCrit ? 1.4f : 1.f));
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
 	{
 		USoundBase* S = bKill ? Hub->KillConfirm.Get() : (bCrit ? Hub->CritConfirm.Get() : Hub->HitConfirm.Get());
@@ -418,9 +496,9 @@ void AXeniaCharacter::FireShot()
 	{
 		const FVector2D Pat = RecoilPattern(ShotIndex);
 		const FVector2D Prev = ShotIndex > 0 ? RecoilPattern(ShotIndex - 1) : FVector2D::ZeroVector;
-		Step = (Pat - Prev) * 0.65f * W.Kick;   // camera follows 65% of the pattern
+		Step = (Pat - Prev) * 0.65f * W.Kick * FMath::Lerp(1.f, 0.8f, AdsT);   // camera follows 65% of the pattern (a bit less when aimed)
 		Off = Pat * 0.35f * W.Kick;             // the rest shows up as bullets leaving the crosshair
-		Spread = FMath::Min(1.6f, ShotIndex < 1 ? 0.f : Spread + 0.18f);
+		Spread = FMath::Min(1.6f * AdsSpreadMul(), ShotIndex < 1 ? 0.f : Spread + 0.18f * AdsSpreadMul());
 	}
 	else
 	{
@@ -441,7 +519,7 @@ void AXeniaCharacter::FireShot()
 	for (int32 p = 0; p < W.Pellets; ++p)
 	{
 		FVector D = (AimRot + FRotator(Off.X + FMath::FRandRange(-Spread, Spread) * 0.5f, Off.Y + FMath::FRandRange(-Spread, Spread) * 0.5f, 0)).Vector();
-		if (W.Spread > 0.f) D = FMath::VRandCone(D, FMath::DegreesToRadians(W.Spread));
+		if (W.Spread > 0.f) D = FMath::VRandCone(D, FMath::DegreesToRadians(W.Spread * FMath::Lerp(1.f, 0.6f, AdsT)));   // aimed scattergun pellets bunch up a bit
 		Dirs.Add(D);
 	}
 	const FVector CamLoc = AimOrigin();
@@ -464,12 +542,22 @@ void AXeniaCharacter::FireShot()
 	else
 	{
 		TArray<FVector_NetQuantizeNormal> Q; for (const FVector& D : Dirs) Q.Add(D);
+		++ShotsSent; SincePendingT = 0.f;
 		ServerFire(CamLoc, Q);
 	}
 }
 
+void AXeniaCharacter::TestRawFire()
+{
+	// automated test: what a modified client could send. The server has to turn it down when the magazine is empty.
+	TArray<FVector_NetQuantizeNormal> Q; Q.Add(AimRotation().Vector());
+	if (HasAuthority()) { ++ShotsTaken; TArray<FVector> D; D.Add(AimRotation().Vector()); ServerApplyShots(AimOrigin(), D); }
+	else { ++ShotsSent; SincePendingT = 0.f; ServerFire(AimOrigin(), Q); }
+}
+
 void AXeniaCharacter::ServerFire_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantizeNormal>& Dirs)
 {
+	++ShotsTaken;   // counted even when turned down, so the client's prediction lines back up
 	const FXeniaWeapon& W = Weapon();
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (bDead || Now - LastServerShot < 0.75f / W.Rate || Dirs.Num() > W.Pellets) return;   // rate/pellet sanity
@@ -480,6 +568,19 @@ void AXeniaCharacter::ServerFire_Implementation(FVector_NetQuantize Start, const
 
 void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVector>& Dirs)
 {
+	// the server's magazine is the only one that counts (anti-cheat): no round, no shot
+	if (!bIsBot)
+	{
+		if (Mag < 0) ReseatMag();
+		if (bReloading || Mag <= 0)
+		{
+			++RejectedShots;
+			if (RejectedShots <= 5 || RejectedShots % 50 == 0) UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s fire rejected (%s) mag=%d rejected=%d"), *DisplayName(), bReloading ? TEXT("reloading") : TEXT("empty mag"), Mag, RejectedShots);
+			return;
+		}
+		--Mag;
+		if (Mag == 0 || Mag % 5 == 0) SaveAmmoLocal();
+	}
 	LastServerShot = GetWorld()->GetTimeSeconds();
 	const FXeniaWeapon& W = Weapon();
 	++ServerShotCount;
@@ -581,13 +682,22 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 			return;
 		}
 		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>() || Hit.GetActor()->IsA<AXeniaDigPlug>();   // the beam is a mining tool
-		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) : 20.f;
+		// the beam wears while it mines; a worn-out beam still works, at a third of the speed, until it's repaired at a Workbench
+		const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
+		if (bOre && !bIsBot && !InfiniteRounds())
+		{
+			const float Was = BeamWear;
+			BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
+			if (Was > 0.f && BeamWear <= 0.f) ClientBaseMsg(TEXT("Mining beam worn out: it mines slowly until you repair it at a Workbench"), false);
+			else if (Was > 20.f && BeamWear <= 20.f) ClientBaseMsg(TEXT("Mining beam at 20%: repair it at a Workbench"), false);
+		}
+		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn : 20.f;
 		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
 	}
 }
 
 void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
-void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; }
+void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim, bool bInAds) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; bRemoteAds = bInAds; }
 
 void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 {
@@ -671,7 +781,11 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
 	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
 	MulticastHurt();
-	if (Shooter && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f);
+	if (Shooter && Shooter->IsPlayerControlled())
+	{
+		const FVector HitAt = Ev.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Ev).HitInfo.ImpactPoint) : GetActorLocation();
+		Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, HitAt, this);
+	}
 	if (Health <= 0.f) Die(Inst, Causer);
 	return Amount;
 }
@@ -751,6 +865,7 @@ void AXeniaCharacter::Tick(float Dt)
 	if (HasAuthority())
 	{
 		if (EmberT > 0.f) EmberT = FMath::Max(0.f, EmberT - Dt);
+		TickAmmoServer(Dt);
 		if (bDead) { DeadTimer -= Dt; if (DeadTimer <= 0.f) Respawn(); }
 		else
 		{
@@ -769,29 +884,50 @@ void AXeniaCharacter::Tick(float Dt)
 	{
 		const bool bAim = bFiring || bBeam;
 		AimHold = bAim ? 0.6f : FMath::Max(0.f, AimHold - Dt);
-		if (!HasAuthority() && (bSprint != bSentSprint || bAiming() != bSentAim))
+		if (bAds && (bBuild || bDead)) SetAds(false);
+		AdsT = FMath::FInterpConstantTo(AdsT, bAds ? 1.f : 0.f, Dt, 5.5f);   // about 0.18 s in or out
+		if (IsPlayerControlled() && !bIsBot) TickPad(Dt);
+		if (!HasAuthority() && (bSprint != bSentSprint || bAiming() != bSentAim || bAds != bSentAds))
 		{
-			bSentSprint = bSprint; bSentAim = bAiming();
-			ServerMoveState(bSentSprint, bSentAim);
+			bSentSprint = bSprint; bSentAim = bAiming(); bSentAds = bAds;
+			ServerMoveState(bSentSprint, bSentAim, bSentAds);
 		}
 	}
 	const bool bAimNow = bLocal ? bAiming() : bRemoteAim;
 	const bool bSprintNow = bLocal ? bSprint : bRemoteSprint;
+	const bool bAdsNow = bLocal ? bAds : bRemoteAds;
 	// while shooting/mining, face the camera direction (shooter style); otherwise face movement
 	M->bOrientRotationToMovement = !bAimNow;
 	M->bUseControllerDesiredRotation = bAimNow;
 	const float SpeedMul = (Loadout.Perk == 1 ? 1.12f : 1.f) * (GunPerk() == Xenia::GP_Swift ? 1.f + 0.1f * GunPerkF() : 1.f);
-	M->MaxWalkSpeed = (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f)) * SpeedMul;
+	M->MaxWalkSpeed = (bAdsNow ? 330.f : (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f))) * SpeedMul;   // aiming down sights: slow and steady
 
 	if (bLocal)
 	{
-		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, bAiming() ? 300.f : 380.f, Dt, 10.f);
-		Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, bSprint && !bAiming() && GetVelocity().Size2D() > 700.f ? 98.f : 90.f, Dt, 6.f));
-		FireCooldown -= Dt;
+		// over the shoulder: ADS pulls the camera in tight over the right shoulder and zooms (smooth blend)
+		const float A = FMath::SmoothStep(0.f, 1.f, AdsT);
+		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, FMath::Lerp(bAiming() ? 300.f : 380.f, 165.f, A), Dt, 12.f);
+		Boom->SocketOffset = FMath::Lerp(FVector(0, 70, 60), FVector(0, 58, 66), A);
+		Boom->CameraLagSpeed = FMath::Lerp(16.f, 40.f, A);
+		Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, AimFov(), Dt, 14.f));
+		FireCooldown -= Dt; DryT -= Dt; LocalReloadT = FMath::Max(0.f, LocalReloadT - Dt);
+		SincePendingT += Dt;
+		if (ShotsSent > ShotsTaken && SincePendingT > 1.2f) ShotsSent = ShotsTaken;   // a fire request got lost on the way: trust the server
+		if (ShotsSent < ShotsTaken) ShotsSent = ShotsTaken;
 		if (bFiring && !bBeam && FireCooldown <= 0.f)
 		{
-			FireShot();
-			FireCooldown = 1.f / Weapon().Rate;
+			if (CanShootNow())
+			{
+				FireShot();
+				FireCooldown = 1.f / Weapon().Rate;
+			}
+			else if (DryT <= 0.f && !bReloading && LocalReloadT <= 0.f)
+			{
+				// empty: a dry click, and reload on its own if there's anything to load
+				DryT = 0.5f;
+				if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) if (Hub->HitConfirm) UGameplayStatics::PlaySound2D(this, Hub->HitConfirm, 0.25f, 0.45f);
+				if (Rounds > 0 || InfiniteRounds()) StartReload();
+			}
 		}
 		if (bBeam) TickBeamLocal(Dt); else Beam->SetVisibility(false);
 		if (bBeam != bSentBeam)
@@ -816,7 +952,8 @@ void AXeniaCharacter::Tick(float Dt)
 		}
 		CamPunch = FMath::Max(0.f, CamPunch - Dt * 14.f);
 		HurtShake = FMath::Max(0.f, HurtShake - Dt);
-		const float Sh = HurtShake * 24.f;
+		TickFeel(Dt);
+		const float Sh = HurtShake * 24.f + (ShakeT > 0.f ? ShakeAmp * FMath::Min(1.f, ShakeT * 10.f) : 0.f);
 		Cam->SetRelativeLocation(FVector(-6.f * CamPunch, FMath::FRandRange(-Sh, Sh), FMath::FRandRange(-Sh, Sh)));
 	}
 	else
@@ -839,6 +976,12 @@ void AXeniaCharacter::Tick(float Dt)
 		}
 	}
 
+	// reload placeholder: the gun tips down and rolls while the magazine goes in
+	{
+		const bool bRel = bReloading || (bLocal && LocalReloadT > 0.f);
+		ReloadPose = FMath::FInterpTo(ReloadPose, bRel ? 1.f : 0.f, Dt, 10.f);
+		if (ReloadPose > 0.001f || bRel) Gun->SetRelativeRotation(FRotator(-38.f * ReloadPose, 0.f, 28.f * ReloadPose * FMath::Sin(GetWorld()->GetTimeSeconds() * 6.f)));
+	}
 	const bool bBeamVisual = bLocal ? bBeam : bBeamOn;
 	if (MuzzleTimer > 0.f)
 	{
@@ -861,7 +1004,7 @@ void AXeniaCharacter::SyncBank()
 	UXeniaSave* S = UXeniaSave::Get();
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
-	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; }
+	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; RefreshWeapon(); SetAmmoState(S->Rounds, S->MagRounds, S->BeamWear); }
 	else { FXeniaProfileClaim C = S->MakeClaim(); C.Seal = S->CurrentSeal(); ServerSyncProfile(C); ServerSetTut(S->Tut); }
 }
 
@@ -877,6 +1020,7 @@ void AXeniaCharacter::WriteLedger()
 	E.Known = KnownGuns; E.CarryGuns = CarryGuns;
 	E.Gear = { SrvGear[0], SrvGear[1], SrvGear[2] };
 	E.Ammo = SrvAmmo; E.Tut = Tut;
+	E.Rounds = Rounds; E.MagRounds = FMath::Max(0, Mag); E.BeamWear = BeamWear;
 	E.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
 	UXeniaSave::Get()->Ledger.Add(AccountId, E);
 	UXeniaSave::MarkDirty();
@@ -897,10 +1041,13 @@ void AXeniaCharacter::LoadLedger(const FString& Id, const FString& Name)
 	E.Name = Name;
 	E.Bank = { Bank[0], Bank[1], Bank[2], Bank[3] }; E.Carry = { Carry[0], Carry[1], Carry[2], Carry[3] };
 	E.Gear = { SrvGear[0], SrvGear[1], SrvGear[2] }; E.Ammo = SrvAmmo; E.Tut = Tut;
-	UXeniaSave::Get()->Ledger.Add(Id, E);
 	// gear and name come from the account, whatever the player's loadout says
 	Loadout.Name = Name;
 	SetLoadoutServer(Loadout);
+	SetAmmoState(E.Rounds, E.MagRounds, E.BeamWear);
+	E.Rounds = Rounds; E.MagRounds = Mag; E.BeamWear = BeamWear;
+	UXeniaSave::Get()->Ledger.Add(Id, E);
+	UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s record: mag=%d reserve=%d beam=%.0f"), *Name, Mag, Rounds, BeamWear);
 	ClientWallet(E, UXeniaSave::Get()->Ledger.Num() > 0 && E.LastSeenUnix > 0 ? FString::Printf(TEXT("Welcome back, %s."), *Name) : FString::Printf(TEXT("Welcome to the Xenia server, %s. Everything you earn here is kept by the server."), *Name));
 	UE_LOG(LogTemp, Log, TEXT("XeniaTrust %s account record: bank=%d,%d,%d,%d gear=%d,%d,%d ammo=%d guns=%d"), *Name, Bank[0], Bank[1], Bank[2], Bank[3], SrvGear[0], SrvGear[1], SrvGear[2], SrvAmmo, KnownGuns.Num());
 }
@@ -1113,6 +1260,124 @@ bool AXeniaCharacter::CraftReady(FString& Why) const
 	return false;
 }
 
+// ------------------------------------------------------------------ magazine, reserve rounds and the beam's condition (server-authoritative)
+static int32 GunIdentity(const FXeniaLoadout& L) { return L.bLootGun ? (int32)(HashCombine(GetTypeHash(L.Gun.Seed), (uint32)L.Gun.Type * 7 + L.Gun.Maker * 31 + L.Gun.Rarity * 131) & 0x7fffffff) : -1 - (int32)L.Weapon; }
+
+bool AXeniaCharacter::InfiniteRounds() const
+{
+	if (bIsBot) return true;
+	const AXeniaGameState* GS = GetWorld() ? GetWorld()->GetGameState<AXeniaGameState>() : nullptr;
+	return GS && (GS->Mode == EXeniaMode::Duel || GS->bRange);   // duels stay even; the test range is for practice
+}
+
+int32 AXeniaCharacter::ShownMag() const
+{
+	if (Mag < 0) return MagSize();
+	if (HasAuthority()) return Mag;
+	return FMath::Max(0, Mag - FMath::Max(0, ShotsSent - ShotsTaken));
+}
+
+void AXeniaCharacter::SetAmmoState(int32 InRounds, int32 InMag, float InWear)
+{
+	RefreshWeapon();
+	Rounds = InRounds < 0 ? Xenia::StartRounds : FMath::Clamp(InRounds, 0, Xenia::MaxRounds);
+	BeamWear = InWear < 0.f ? 100.f : FMath::Clamp(InWear, 0.f, 100.f);
+	if (InMag < 0) Mag = MagSize();   // a new player starts with a full magazine
+	else { Mag = FMath::Min(InMag, MagSize()); Rounds = FMath::Min(Xenia::MaxRounds, Rounds + FMath::Max(0, InMag - Mag)); }
+	SeatedGun = GunIdentity(Loadout);
+	bReloading = false; ReloadLeft = 0.f;
+}
+
+void AXeniaCharacter::ReseatMag()
+{
+	if (!HasAuthority()) return;
+	const int32 Id = GunIdentity(Loadout);
+	if (Mag < 0) { Mag = MagSize(); SeatedGun = Id; return; }
+	if (Id != SeatedGun)
+	{
+		// a different gun: what was in the old magazine goes back to the reserve, then the new one loads from it
+		bReloading = false; ReloadLeft = 0.f;
+		if (InfiniteRounds()) Mag = MagSize();
+		else { Rounds = FMath::Min(Xenia::MaxRounds, Rounds + Mag); Mag = FMath::Min(MagSize(), Rounds); Rounds -= Mag; }
+		SeatedGun = Id;
+		UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s new gun: mag=%d/%d reserve=%d"), *DisplayName(), Mag, MagSize(), Rounds);
+	}
+	else if (Mag > MagSize()) { Rounds = FMath::Min(Xenia::MaxRounds, Rounds + Mag - MagSize()); Mag = MagSize(); }
+}
+
+bool AXeniaCharacter::StartReloadServer()
+{
+	if (bDead || bReloading || bIsBot) return false;
+	if (Mag < 0) ReseatMag();
+	if (Mag >= MagSize()) return false;
+	if (Rounds <= 0 && !InfiniteRounds()) { ClientBaseMsg(TEXT("Out of rounds: loot Rattlers or craft an ammo box at a Workbench"), false); return false; }
+	bReloading = true;
+	ReloadDur = ReloadLeft = FMath::Max(0.3f, Weapon().Reload);
+	return true;
+}
+
+void AXeniaCharacter::ServerReload_Implementation() { StartReloadServer(); }
+
+void AXeniaCharacter::StartReload()
+{
+	if (bDead || bReloading || LocalReloadT > 0.f || ShownMag() >= MagSize()) return;
+	if (Rounds <= 0 && !InfiniteRounds()) { BaseMsg = TEXT("Out of rounds: loot Rattlers or craft an ammo box at a Workbench"); bBaseMsgOk = false; BaseMsgT = 2.5f; return; }
+	LocalReloadDur = LocalReloadT = FMath::Max(0.3f, Weapon().Reload);   // the bar starts at once; the server runs the real clock
+	if (HasAuthority()) StartReloadServer(); else ServerReload();
+}
+
+void AXeniaCharacter::TickAmmoServer(float Dt)
+{
+	if (!bReloading) return;
+	if (bDead) { bReloading = false; return; }
+	ReloadLeft -= Dt;
+	if (ReloadLeft > 0.f) return;
+	bReloading = false;
+	const int32 Want = FMath::Max(0, MagSize() - FMath::Max(0, Mag));
+	const int32 Got = InfiniteRounds() ? Want : FMath::Min(Want, Rounds);
+	Mag = FMath::Max(0, Mag) + Got;
+	if (!InfiniteRounds()) Rounds -= Got;
+	SaveAmmoLocal();
+	UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s reloaded mag=%d/%d reserve=%d"), *DisplayName(), Mag, MagSize(), Rounds);
+}
+
+void AXeniaCharacter::LootRounds(int32 N, const TCHAR* Why)
+{
+	if (!HasAuthority() || bIsBot || N <= 0 || !IsPlayerControlled() || InfiniteRounds()) return;
+	const int32 Before = Rounds;
+	Rounds = FMath::Min(Xenia::MaxRounds, Rounds + N);
+	if (Rounds == Before) return;
+	SaveAmmoLocal();
+	ClientRounds(Rounds - Before, Why);
+	UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s looted %d rounds (%s) reserve=%d"), *DisplayName(), Rounds - Before, Why, Rounds);
+}
+
+void AXeniaCharacter::ClientRounds_Implementation(int32 N, const FString& Why)
+{
+	if (LootToastT > 2.6f) return;   // a gun toast is still up
+	LootToast = FString::Printf(TEXT("+%d ROUNDS  (%s)"), N, *Why); LootColor = FLinearColor(1.f, 0.85f, 0.35f); LootToastT = 2.5f;
+}
+
+void AXeniaCharacter::SaveAmmoLocal()
+{
+	// solo and the host: the profile keeps the numbers. (The always-on server keeps them in the account record; a friend
+	// who joins a host starts each visit with the host's starting kit.)
+	if (!HasAuthority() || !IsLocallyControlled() || bIsBot || bServerLedger || InfiniteRounds()) return;
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Rounds = Rounds; S->MagRounds = FMath::Max(0, Mag); S->BeamWear = BeamWear;
+	UXeniaSave::MarkDirty();
+}
+
+void AXeniaCharacter::TickFeel(float Dt)
+{
+	if (HitStopT > 0.f)
+	{
+		HitStopT -= Dt;
+		if (HitStopT <= 0.f) { if (AActor* V = HitStopVictim.Get()) V->CustomTimeDilation = 1.f; HitStopVictim = nullptr; }
+	}
+	ShakeT = FMath::Max(0.f, ShakeT - Dt);
+}
+
 void AXeniaCharacter::DoUseAmmo()
 {
 	UXeniaSave* S = UXeniaSave::Get();
@@ -1186,6 +1451,30 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 		Spend(C); ClientAmmo(1); if (bServerLedger) ++SrvAmmo;
 		ClientBaseMsg(TEXT("Crafted a pack of Charged Rounds"), true);
 		UE_LOG(LogTemp, Log, TEXT("XeniaCraft ammo"));
+		return;
+	}
+	if (Kind == 3)   // an ammo box: reserve rounds
+	{
+		XeniaBase::RoundsCost(C);
+		if (Rounds >= Xenia::MaxRounds) { ClientBaseMsg(FString::Printf(TEXT("You can carry %d rounds at most"), Xenia::MaxRounds), false); return; }
+		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
+		Spend(C);
+		Rounds = FMath::Min(Xenia::MaxRounds, Rounds + Xenia::AmmoBoxRounds);
+		SaveAmmoLocal();
+		ClientBaseMsg(FString::Printf(TEXT("Crafted an ammo box: +%d rounds (%d in reserve)"), Xenia::AmmoBoxRounds, Rounds), true);
+		UE_LOG(LogTemp, Log, TEXT("XeniaCraft rounds reserve=%d"), Rounds);
+		return;
+	}
+	if (Kind == 4)   // repair the mining beam
+	{
+		if (BeamWear >= 99.f) { ClientBaseMsg(TEXT("Your mining beam is already in good shape"), false); return; }
+		XeniaBase::BeamRepairCost(BeamWear, C);
+		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
+		Spend(C);
+		BeamWear = 100.f;
+		SaveAmmoLocal();
+		ClientBaseMsg(TEXT("Mining beam repaired"), true);
+		UE_LOG(LogTemp, Log, TEXT("XeniaCraft beam repaired"));
 		return;
 	}
 	if (Kind == 2)   // gear upgrade: A = kind

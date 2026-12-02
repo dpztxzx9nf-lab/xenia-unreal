@@ -211,7 +211,7 @@ void AXeniaCamp::OnMemberDied(AXeniaRattler* R, AXeniaCharacter* By)
 		UE_LOG(LogXeniaCamp, Log, TEXT("XeniaCamp cleared camp=%s"), Xenia::CampName(CampIndex));
 		AXeniaLootDrop::DropFor(GetWorld(), GetActorLocation() + FVector(0, 0, 40), 1, 0, 1.f, TEXT("camp_chest"));
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
-			if (!It->bIsBot && It->IsPlayerControlled()) { It->ClientCampCleared(CampIndex); It->TutEvent(1); }
+			if (!It->bIsBot && It->IsPlayerControlled()) { It->ClientCampCleared(CampIndex); It->TutEvent(1); if (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 6000.f) It->LootRounds(45, TEXT("camp cache")); }
 	}
 }
 

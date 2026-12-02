@@ -10,6 +10,7 @@
 #include "XeniaSettings.h"
 #include "XeniaCharacter.h"
 #include "XeniaAccount.h"
+#include "XeniaFeel.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -40,7 +41,7 @@ namespace XUI
 	static const FLinearColor Dim(0.62f, 0.67f, 0.74f);
 	static const FLinearColor Red(1.f, 0.35f, 0.25f);
 
-	static FSlateFontInfo Font(int32 Size, bool bBold = true) { return FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size); }
+	static FSlateFontInfo Font(int32 Size, bool bBold = true) { return XeniaFeel::MenuFont(Size, bBold); }
 
 	// 0 normal, 1 primary, 2 selected, 3 danger
 	static const FButtonStyle& Style(int32 Kind)
@@ -145,6 +146,7 @@ void SXeniaMenu::Show(EScreen S)
 	case EScreen::Pause: Root->SetContent(BuildPause()); break;
 	case EScreen::Base: Root->SetContent(BuildBase()); break;
 	case EScreen::Settings: Root->SetContent(BuildSettings()); break;
+	case EScreen::Controls: Root->SetContent(BuildControls()); break;
 	case EScreen::Account: Root->SetContent(BuildAccount()); if (XeniaAccount::IsSignedIn() && !XeniaAccount::IsBusy() && XeniaAccount::Devices().Num() == 0) XeniaAccount::FetchDevices(); break;
 	default: Root->SetContent(BuildMain()); break;
 	}
@@ -152,7 +154,7 @@ void SXeniaMenu::Show(EScreen S)
 
 void SXeniaMenu::Back()
 {
-	if (Screen == EScreen::Account) { Show(EScreen::Settings); return; }
+	if (Screen == EScreen::Account || Screen == EScreen::Controls) { Show(EScreen::Settings); return; }
 	if (bPause) { if (Screen == EScreen::Pause || Screen == EScreen::Base) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
 	if (Screen != EScreen::Main) Show(EScreen::Main);
 }
@@ -235,6 +237,8 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("MAP"), [this]() { Show(EScreen::Map); }, 100, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("SETTINGS"), [this]() { Show(EScreen::Settings); }, 140, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("RANGE"), [O]() { if (O.IsValid()) O->PlayRange(); }, 110, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("QUIT"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 98, 56, 3) ]
 			]
@@ -633,7 +637,6 @@ TSharedRef<SWidget> SXeniaMenu::BuildSettings()
 	Left->AddSlot().AutoHeight()[ Choice(TEXT("GRAPHICS QUALITY"), { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("EPIC") }, XS::Quality(), [](int32 I) { XS::SetQuality(I); }) ];
 	Left->AddSlot().AutoHeight()[ Choice(TEXT("WINDOW"), { TEXT("FULLSCREEN"), TEXT("BORDERLESS"), TEXT("WINDOWED") }, XS::WindowMode(), [](int32 I) { XS::SetWindowMode(I); }) ];
 	Left->AddSlot().AutoHeight()[ Choice(TEXT("VSYNC"), { TEXT("ON"), TEXT("OFF") }, XS::VSync() ? 0 : 1, [](int32 I) { XS::SetVSync(I == 0); }) ];
-	Left->AddSlot().AutoHeight()[ Slider(TEXT("MOUSE SENSITIVITY"), []() { return (XS::Sensitivity() - 0.2f) / 2.8f; }, [](float V) { XS::SetSensitivity(0.2f + 2.8f * V); }, []() { return FString::Printf(TEXT("%.2fx"), XS::Sensitivity()); }) ];
 	Left->AddSlot().AutoHeight()[ Slider(TEXT("VOLUME"), []() { return XS::Volume(); }, [](float V) { XS::SetVolume(V); }, []() { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(XS::Volume() * 100.f)); }) ];
 	Left->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Label(TEXT("Quality, window and vsync apply at once and are remembered."), 12, Dim, false, true) ];
 
@@ -654,12 +657,13 @@ TSharedRef<SWidget> SXeniaMenu::BuildSettings()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("RESET KEYS"), [this]() { XS::ResetKeys(); RebindAction = -1; SettingsNote = TEXT("Keys reset to defaults."); Refresh(); }, 190, 38, 3, 14) ]
 	];
-	Keys->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(TEXT("Fixed keys: WASD move, Q / wheel pick a piece, M map, Tab scores, Esc menu, mouse buttons shoot and mine."), 12, Dim, false, true) ] ];
+	Keys->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(TEXT("Fixed keys: WASD move, Q / wheel pick a piece, M map, Tab scores, Esc menu, left mouse shoots, right mouse aims down sights. Sensitivity, controller sticks and the test range are under CONTROLS."), 12, Dim, false, true) ] ];
 	Keys->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(SettingsNote, 14, Orange, true, true) ] ];
 	Keys->AddSlot().AutoHeight().Padding(0, 18, 0, 0)
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("ACCOUNT"), [this]() { Show(EScreen::Account); }, 190, 44, 1, 15) ]
+		+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("CONTROLS"), [this]() { Show(EScreen::Controls); }, 170, 44, 1, 15) ]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0, 0, 0)[ Button(TEXT("ACCOUNT"), [this]() { Show(EScreen::Account); }, 170, 44, 1, 15) ]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0)[ Label(XeniaAccount::IsSignedIn() ? FString::Printf(TEXT("Signed in as %s"), *XeniaAccount::Name()) : FString(TEXT("Not signed in")), 13, Dim) ]
 	];
 
@@ -669,6 +673,83 @@ TSharedRef<SWidget> SXeniaMenu::BuildSettings()
 		+ SHorizontalBox::Slot().AutoWidth()[ Gap(50) ]
 		+ SHorizontalBox::Slot().FillWidth(1.f)[ Keys ],
 		1060.f);
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildControls()
+{
+	namespace XS = XeniaSettings;
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	// a slider with a box you can type the exact number into
+	auto Num = [](const FString& Head, float Min, float Max, TFunction<float()> Get, TFunction<void(float)> Set, const TCHAR* Fmt) -> TSharedRef<SWidget>
+	{
+		const FString F = Fmt;
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[ Label(Head, 12, Dim) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[ SNew(SBox).WidthOverride(250).HeightOverride(24)[ SNew(SSlider).Value_Lambda([Get, Min, Max]() { return (Get() - Min) / (Max - Min); }).StepSize(0.005f).OnValueChanged_Lambda([Set, Min, Max](float V) { Set(Min + V * (Max - Min)); }) ] ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0, 0, 0)
+				[
+					SNew(SBox).WidthOverride(80)
+					[
+						SNew(SEditableTextBox).Font(Font(13)).Text_Lambda([Get, F]() { return FText::FromString(FString::Printf(*F, Get())); })
+						.OnTextCommitted_Lambda([Set, Min, Max](const FText& T, ETextCommit::Type) { const FString V = T.ToString().TrimStartAndEnd(); if (V.IsNumeric()) Set(FMath::Clamp(FCString::Atof(*V), Min, Max)); })
+					]
+				]
+			];
+	};
+	auto Toggle = [this](const FString& Head, bool bOn, TFunction<void(bool)> Set, const TCHAR* OnText = TEXT("ON"), const TCHAR* OffText = TEXT("OFF")) -> TSharedRef<SWidget>
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[ Label(Head, 12, Dim) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)[ Button(OnText, [this, Set]() { Set(true); Refresh(); }, 118, 36, bOn ? 2 : 0, 13) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(OffText, [this, Set]() { Set(false); Refresh(); }, 118, 36, bOn ? 0 : 2, 13) ]
+			];
+	};
+	// column 1: sensitivity (mouse and right stick)
+	TSharedRef<SVerticalBox> C1 = SNew(SVerticalBox);
+	C1->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("SENSITIVITY"), 18, Orange) ];
+	for (int32 i = 0; i < XS::NumSens; ++i)
+		C1->AddSlot().AutoHeight()[ Num(XS::SensName(i), XS::SensMin, XS::SensMax, [i]() { return XS::Sens(i); }, [i](float V) { XS::SetSens(i, V); }, TEXT("%.2f")) ];
+	C1->AddSlot().AutoHeight()[ Toggle(TEXT("AIM DOWN SIGHTS"), !XS::AdsToggle(), [](bool b) { XS::SetAdsToggle(!b); }, TEXT("HOLD"), TEXT("TOGGLE")) ];
+	// column 2: controller
+	TSharedRef<SVerticalBox> C2 = SNew(SVerticalBox);
+	C2->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("CONTROLLER"), 18, Orange) ];
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 c = 0; c < XS::NumCurves; ++c)
+			Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[ Button(XS::CurveName(c), [this, c]() { XS::SetStickCurve(c); Refresh(); }, 112, 36, XS::StickCurve() == c ? 2 : 0, 12) ];
+		C2->AddSlot().AutoHeight().Padding(0, 0, 0, 3)[ Label(TEXT("LOOK RESPONSE CURVE"), 12, Dim) ];
+		C2->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[ Row ];
+	}
+	C2->AddSlot().AutoHeight()[ Num(TEXT("LEFT STICK  INNER DEADZONE"), 0.f, 0.5f, []() { return XS::DeadInner(XS::MoveStick); }, [](float V) { XS::SetDeadInner(XS::MoveStick, V); }, TEXT("%.2f")) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("LEFT STICK  OUTER DEADZONE"), 0.5f, 1.f, []() { return XS::DeadOuter(XS::MoveStick); }, [](float V) { XS::SetDeadOuter(XS::MoveStick, V); }, TEXT("%.2f")) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("RIGHT STICK  INNER DEADZONE"), 0.f, 0.5f, []() { return XS::DeadInner(XS::LookStick); }, [](float V) { XS::SetDeadInner(XS::LookStick, V); }, TEXT("%.2f")) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("RIGHT STICK  OUTER DEADZONE"), 0.5f, 1.f, []() { return XS::DeadOuter(XS::LookStick); }, [](float V) { XS::SetDeadOuter(XS::LookStick, V); }, TEXT("%.2f")) ];
+	C2->AddSlot().AutoHeight()[ Toggle(TEXT("LOOK ACCELERATION (stick held at the edge turns faster)"), XS::LookAccel(), [](bool b) { XS::SetLookAccel(b); }) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("ACCELERATION RAMP-UP STRENGTH"), 0.f, 1.f, []() { return XS::AccelStrength(); }, [](float V) { XS::SetAccelStrength(V); }, TEXT("%.2f")) ];
+	// column 3: mouse and general
+	TSharedRef<SVerticalBox> C3 = SNew(SVerticalBox);
+	C3->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("MOUSE & GENERAL"), 18, Orange) ];
+	C3->AddSlot().AutoHeight()[ Toggle(TEXT("INVERT LOOK UP / DOWN"), XS::InvertY(), [](bool b) { XS::SetInvertY(b); }) ];
+	C3->AddSlot().AutoHeight()[ Toggle(TEXT("RAW MOUSE INPUT (no smoothing)"), XS::RawMouse(), [](bool b) { XS::SetRawMouse(b); }) ];
+	C3->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ SNew(SBox).WidthOverride(300)[ Label(TEXT("Type a number in a box and press Enter for an exact value. Everything saves at once."), 12, Dim, false, true) ] ];
+	C3->AddSlot().AutoHeight().Padding(0, 16, 0, 0)[ Button(TEXT("TEST RANGE"), [O]() { if (O.IsValid()) O->PlayRange(); }, 240, 50, 1, 16) ];
+	C3->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ SNew(SBox).WidthOverride(300)[ Label(TEXT("Targets at 10, 25, 50 and 80 m, unlimited rounds, no Rattlers. Try your settings, then Esc > MAIN MENU."), 12, Dim, false, true) ] ];
+	C3->AddSlot().AutoHeight().Padding(0, 16, 0, 0)[ Button(TEXT("RESET CONTROLS"), [this]() { XS::ResetControls(); Refresh(); }, 240, 40, 3, 14) ];
+	return Panel(TEXT("CONTROLS"),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[ C1 ]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(36) ]
+		+ SHorizontalBox::Slot().AutoWidth()[ C2 ]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(36) ]
+		+ SHorizontalBox::Slot().AutoWidth()[ C3 ],
+		1320.f);
 }
 
 TSharedRef<SWidget> SXeniaMenu::BuildPause()
@@ -807,6 +888,24 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 	UXeniaSave* S = UXeniaSave::Get();
 	TSharedRef<SVerticalBox> Col3 = SNew(SVerticalBox);
 	Col3->AddSlot().AutoHeight()[ Label(TEXT("ROUNDS & GEAR"), 20, Orange) ];
+	{
+		int32 C[4]; XeniaBase::RoundsCost(C);
+		Col3->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[ Label(FString::Printf(TEXT("Ammo box  (%d rounds in reserve)"), P->Rounds), 15) ];
+		Col3->AddSlot().AutoHeight()[ Label(FString::Printf(TEXT("+%d rounds for any gun (carry up to %d)"), Xenia::AmmoBoxRounds, Xenia::MaxRounds), 12, Dim) ];
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		if (bBench) Row->AddSlot().AutoWidth()[ Button(TEXT("CRAFT"), [WP]() { if (WP.IsValid()) WP->DoCraft(3, 0, 0); }, 110, 36, 0, 13) ];
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(XeniaBase::CostText(C), 13, CostColor(C)) ];
+		Col3->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Row ];
+	}
+	{
+		int32 C[4]; XeniaBase::BeamRepairCost(P->BeamWear, C);
+		Col3->AddSlot().AutoHeight().Padding(0, 12, 0, 2)[ Label(FString::Printf(TEXT("Mining beam  %d%%"), FMath::RoundToInt(P->BeamWear)), 15, P->BeamWear < 25.f ? Red : Txt) ];
+		Col3->AddSlot().AutoHeight()[ Label(TEXT("Wears while mining; worn out it mines at a third of the speed"), 12, Dim) ];
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		if (bBench && P->BeamWear < 99.f) Row->AddSlot().AutoWidth()[ Button(TEXT("REPAIR"), [WP]() { if (WP.IsValid()) WP->DoCraft(4, 0, 0); }, 110, 36, 0, 13) ];
+		if (P->BeamWear < 99.f) Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(XeniaBase::CostText(C), 13, CostColor(C)) ];
+		Col3->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Row ];
+	}
 	{
 		int32 C[4]; XeniaBase::AmmoCost(C);
 		Col3->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[ Label(FString::Printf(TEXT("Charged Rounds  (%d packs)%s"), S->AmmoPacks, P->EmberT > 0.f ? *FString::Printf(TEXT("   ACTIVE %d:%02d"), int32(P->EmberT) / 60, int32(P->EmberT) % 60) : TEXT("")), 15) ];

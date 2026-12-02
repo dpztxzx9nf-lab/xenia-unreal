@@ -96,6 +96,8 @@ namespace XeniaBase
 	}
 	int32 GunTier(int32 Rarity) { return FMath::Clamp(Rarity, 1, 4); }
 	void AmmoCost(int32 Out[4]) { Out[0] = 10; Out[1] = 4; Out[2] = 0; Out[3] = 0; }
+	void RoundsCost(int32 Out[4]) { Out[0] = 8; Out[1] = 0; Out[2] = 0; Out[3] = 0; }
+	void BeamRepairCost(float Wear, int32 Out[4]) { const float Miss = FMath::Clamp(100.f - Wear, 0.f, 100.f); Out[0] = 2 + FMath::CeilToInt(Miss / 10.f); Out[1] = Miss > 60.f ? 2 : 0; Out[2] = 0; Out[3] = 0; }
 	void GearCost(int32 Kind, int32 N, int32 Out[4])
 	{
 		const float G = FMath::Pow(1.6f, float(N));

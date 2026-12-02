@@ -15,7 +15,7 @@ public:
 		SLATE_ARGUMENT(bool, bPause)
 	SLATE_END_ARGS()
 
-	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base, Settings, Account };
+	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base, Settings, Account, Controls };
 
 	void Construct(const FArguments& Args);
 	void Show(EScreen S);
@@ -36,6 +36,7 @@ private:
 	TSharedRef<SWidget> BuildBase();
 	TSharedRef<SWidget> BuildSettings();
 	TSharedRef<SWidget> BuildAccount();
+	TSharedRef<SWidget> BuildControls();
 	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 	TSharedRef<SWidget> Panel(const FString& Title, TSharedRef<SWidget> Body, float Width = 980.f);
 
