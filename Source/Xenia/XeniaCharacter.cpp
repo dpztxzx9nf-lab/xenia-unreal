@@ -163,6 +163,9 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 	Loadout.Gun.Type = FMath::Min<uint8>(L.Gun.Type, Xenia::NumWeapons - 1);
 	Loadout.Gun.Rarity = FMath::Min<uint8>(L.Gun.Rarity, Xenia::NumRarities - 1);
 	Loadout.Gun.Perk = FMath::Min<uint8>(L.Gun.Perk, Xenia::NumGunPerks - 1);
+	// duels are fair fights: everyone uses the stock weapons, looted guns stay in the armory
+	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
+		if (GS->Mode == EXeniaMode::Duel) Loadout.bLootGun = false;
 	Loadout.Name = L.Name.TrimStartAndEnd().Left(16);
 	if (Loadout.Name.IsEmpty()) Loadout.Name = TEXT("Prospector");
 	// two players with the same name read badly in the kill feed
@@ -177,7 +180,11 @@ void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { 
 void AXeniaCharacter::SendSavedLoadout()
 {
 	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
-	if (HasAuthority()) SetLoadoutServer(L); else { Loadout = L; ApplyLook(); ServerSetLoadout(L); }
+	if (HasAuthority()) { SetLoadoutServer(L); return; }
+	Loadout = L;
+	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
+		if (GS->Mode == EXeniaMode::Duel) Loadout.bLootGun = false;
+	ApplyLook(); ServerSetLoadout(L);
 }
 
 void AXeniaCharacter::RefreshWeapon()

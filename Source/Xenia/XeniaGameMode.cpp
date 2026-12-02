@@ -155,7 +155,7 @@ void AXeniaGameMode::ResetDuel()
 		It->Health = It->MaxHealth;
 		It->TeleportForRespawn(DuelSpot(i), i % 2 ? 0.f : 180.f);
 	}
-	if (AXeniaGameState* GS = XGS()) GS->ShowBanner(FString::Printf(TEXT("DUEL - FIRST TO %d"), GS->DuelTarget), 3.f);
+	if (AXeniaGameState* GS = XGS()) GS->ShowBanner(FString::Printf(TEXT("DUEL - FIRST TO %d - STANDARD WEAPONS"), GS->DuelTarget), 3.f);
 }
 
 void AXeniaGameMode::OnCharacterKilled(AXeniaCharacter* Victim, AActor* Causer)

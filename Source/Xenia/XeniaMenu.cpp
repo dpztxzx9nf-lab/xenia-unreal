@@ -282,7 +282,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 TSharedRef<SWidget> SXeniaMenu::BuildDuel()
 {
 	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
-	return Panel(TEXT("1v1 DUEL  -  FIRST TO 5"),
+	return Panel(TEXT("1v1 DUEL  -  FIRST TO 5  -  STANDARD WEAPONS ONLY"),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("DUEL A BOT"), TEXT("KESTREL strafes, fires in bursts and punishes misses."), [O]() { if (O.IsValid()) O->PlayDuelBot(); }, 400, 190) ]
 		+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
@@ -371,7 +371,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildLoadout()
 		+ SVerticalBox::Slot().AutoHeight()[ ArmoryBody ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 10)[ Label(TEXT("PERK"), 14, Orange) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Perks ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)[ Label(TEXT("Saved automatically. Applies to Solo, Co-op and Duels."), 13, Dim, false) ],
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)[ Label(TEXT("Saved automatically. Duels always use the stock weapons so 1v1s stay fair."), 13, Dim, false) ],
 		1010.f);
 }
 
