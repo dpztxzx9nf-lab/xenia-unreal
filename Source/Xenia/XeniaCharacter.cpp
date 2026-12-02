@@ -8,6 +8,7 @@
 #include "XeniaSave.h"
 #include "NavigationInvokerComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Engine/SkeletalMesh.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -226,6 +227,10 @@ void AXeniaCharacter::SetPreviewPose()
 	// menu preview: no controller, so the aim offset reads RemoteViewPitch. Aim low (relaxed low-ready)
 	// instead of shouldering the gun at eye level.
 	SetRemoteViewPitch(-32.f);
+	// the rifle ABP only has shouldered (ADS) poses, which put the gun in the face on a close-up
+	// camera. In the menu play a relaxed idle instead: gun carried low in the right hand.
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
+		if (Hub->RelaxedIdle) GetMesh()->PlayAnimation(Hub->RelaxedIdle, true);
 }
 
 void AXeniaCharacter::ApplyStats()

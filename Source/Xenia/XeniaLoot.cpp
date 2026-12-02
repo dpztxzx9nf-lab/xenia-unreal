@@ -63,7 +63,7 @@ void AXeniaLootDrop::Build()
 		const float Tall = 3.f + Gun.Rarity * 2.f;   // rarer = taller beam, visible from farther
 		Pillar->SetRelativeScale3D(FVector(0.12f + 0.03f * Gun.Rarity, 0.12f + 0.03f * Gun.Rarity, Tall));
 		Pillar->SetRelativeLocation(FVector(0, 0, Tall * 50.f));
-		Pillar->SetMaterial(0, AXeniaFX::Glow(this, C, 3.f + Gun.Rarity * 2.f));
+		Pillar->SetMaterial(0, AXeniaFX::Glow(this, C, 1.1f + Gun.Rarity * 0.35f));
 	}
 	Light->SetLightColor(C);
 	Light->SetIntensity(4000.f + 3000.f * Gun.Rarity);

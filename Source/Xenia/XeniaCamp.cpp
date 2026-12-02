@@ -87,7 +87,7 @@ void AXeniaCamp::BuildProps()
 		Add(M, FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, -20.f), FVector(Sc, Sc, Sc * S.FRandRange(0.8f, 1.3f)), FRotator(0, S.FRandRange(0, 360), 0), Hub->RockMat, true);
 	}
 	// crystal spires (landmarks you can spot from afar)
-	UMaterialInstanceDynamic* Glow = AXeniaFX::Glow(this, FLinearColor(1.f, 0.3f, 0.05f), 4.f);
+	UMaterialInstanceDynamic* Glow = AXeniaFX::Glow(this, FLinearColor(1.f, 0.16f, 0.04f), 1.6f);
 	for (int32 i = 0; i < 4; ++i)
 	{
 		const float Ang = S.FRandRange(0, 2 * PI);

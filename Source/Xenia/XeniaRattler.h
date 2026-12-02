@@ -39,7 +39,8 @@ public:
 	// --- actions used by the behavior tree tasks (server)
 	class AXeniaCharacter* PickTarget(float& OutDist, float MaxDist) const;
 	void Pounce(class AXeniaCharacter* P, float Dt);           // chase + lunge + bite
-	bool CanSpit(const AActor* T) const;
+	bool CanSpit(const AActor* T) const { return SpitCd <= 0.f && HasLOS(T); }
+	bool HasLOS(const AActor* T) const;
 	void SpitAt(const AActor* T, int32 Count);
 	bool CanSlam() const { return Kind == ERattlerKind::Alpha && SlamCd <= 0.f && SlamT <= 0.f; }
 	void StartSlam();

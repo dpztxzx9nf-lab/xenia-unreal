@@ -151,7 +151,7 @@ void AXeniaRattler::BeginPlay()
 void AXeniaRattler::Setup(ERattlerKind InKind, float InScale, AXeniaCamp* InCamp, int32 InCampIndex)
 {
 	Kind = InKind; Scale = InScale; Camp = InCamp; CampIndex = InCampIndex;
-	MaxHealth = (Kind == ERattlerKind::Alpha ? 900.f : (Kind == ERattlerKind::Spitter ? 70.f : 90.f)) * Scale;
+	MaxHealth = (Kind == ERattlerKind::Alpha ? 2600.f : (Kind == ERattlerKind::Spitter ? 70.f : 90.f)) * Scale;
 	Health = MaxHealth;
 }
 
@@ -217,8 +217,10 @@ float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 		// weak spot: the head end of the body
 		const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
 		const FVector Local = GetActorTransform().InverseTransformPosition(PD.HitInfo.ImpactPoint);
-		bCrit = Local.X > (Kind == ERattlerKind::Alpha ? 60.f : 28.f) && Amount > 5.f;
-		if (bCrit) Amount *= Shooter ? Shooter->Weapon().CritMult : 2.f;
+		const bool bAlpha = Kind == ERattlerKind::Alpha;
+		bCrit = Local.X > (bAlpha ? 70.f : 28.f) && (!bAlpha || Local.Z > -10.f) && Amount > 5.f;   // Alpha: only the raised head
+		const float Mult = Shooter ? Shooter->Weapon().CritMult : 2.f;
+		if (bCrit) Amount *= bAlpha ? 1.f + (Mult - 1.f) * 0.6f : Mult;
 	}
 	if (bFleeing) Amount *= 1.5f;   // a broken pack is easy prey
 	if (Kind == ERattlerKind::Alpha && Shooter && Shooter->GunPerk() == Xenia::GP_Hunter) Amount *= 1.f + 0.35f * Shooter->GunPerkF();
@@ -327,9 +329,9 @@ void AXeniaRattler::Pounce(AXeniaCharacter* P, float Dt)
 	}
 }
 
-bool AXeniaRattler::CanSpit(const AActor* T) const
+bool AXeniaRattler::HasLOS(const AActor* T) const
 {
-	if (!T || SpitCd > 0.f) return false;
+	if (!T) return false;
 	FHitResult H;
 	FCollisionQueryParams Q(TEXT("SpitLOS"), false, this);
 	Q.AddIgnoredActor(T);

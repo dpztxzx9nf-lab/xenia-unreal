@@ -224,13 +224,18 @@ void UXBTTask_Attack::TickTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMem
 	{
 	case ERattlerKind::Spitter:
 	{
-		// hold the cover spot, peek and spit; if the player is in its face, bite instead
+		// from cover: peek out until there is a line, spit, then the tree finds fresh cover
 		if (Dist < 450.f) { R->Pounce(P, Dt); break; }
 		AI->SetFocus(P);
-		if (R->CanSpit(P)) { NoLos = 0.f; if (R->SpitCd <= 0.f) R->SpitAt(P, 1); }
-		else NoLos += Dt;
-		if (NoLos > 0.9f) { Done(EBTNodeResult::Succeeded); return; }   // lost the line: find a new spot
-		if (T > 3.2f) { Done(EBTNodeResult::Succeeded); return; }
+		if (R->HasLOS(P))
+		{
+			NoLos = 0.f;
+			AI->StopMovement();
+			if (R->SpitCd <= 0.f) R->SpitAt(P, 1);
+		}
+		else if ((NoLos += Dt) > 0.4f && AI->GetMoveStatus() == EPathFollowingStatus::Idle)
+			AI->MoveToActor(P, 700.f, true, true, false, nullptr, true);
+		if (T > 4.f) { Done(EBTNodeResult::Succeeded); return; }
 		break;
 	}
 	case ERattlerKind::Alpha:

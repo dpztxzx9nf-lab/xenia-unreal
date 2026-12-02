@@ -45,7 +45,7 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else if (M == TEXT("duel")) Mode = EXeniaMode::Duel;
@@ -487,7 +487,15 @@ void AXeniaGameMode::TickCampTest(float Dt)
 	}
 	if (DemoT < 3.5f || TestIdleT > 0.f) return;
 	const FVector Me = P->GetActorLocation();
-	auto MoveTo = [&](const FVector& T) { const FVector D = (T - Me).GetSafeNormal2D(); P->AddMovementInput(D, 1.f); PC->SetControlRotation(FRotator(0, D.Rotation().Yaw, 0)); };
+	// walk along a navmesh path (straight lines get stuck on camp rocks)
+	auto Steer = [&](const FVector& T) -> FVector
+	{
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(this, Me, T);
+		if (Path && Path->IsValid())
+			for (const FVector& Pt : Path->PathPoints) if (FVector::Dist2D(Pt, Me) > 90.f) return (Pt - Me).GetSafeNormal2D();
+		return (T - Me).GetSafeNormal2D();
+	};
+	auto MoveTo = [&](const FVector& T) { const FVector D = Steer(T); P->AddMovementInput(D, 1.f); PC->SetControlRotation(FRotator(0, D.Rotation().Yaw, 0)); };
 	// fight: the nearest rattler in range, the Alpha first if it is close
 	AXeniaRattler* Best = nullptr; float BD = 3200.f;
 	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
@@ -502,8 +510,10 @@ void AXeniaGameMode::TickCampTest(float Dt)
 		const FVector From = P->Cam->GetComponentLocation();
 		const FVector Aim = Best->GetActorLocation() + Best->GetActorForwardVector() * (Best->Kind == ERattlerKind::Alpha ? 70.f : 25.f);
 		PC->SetControlRotation((Aim - From).Rotation());
-		P->SetFiring(true);
-		if (BD > 1100.f) P->AddMovementInput((Best->GetActorLocation() - Me).GetSafeNormal2D(), 1.f);
+		FHitResult H; FCollisionQueryParams Q(TEXT("CampTestLOS"), false, P); Q.AddIgnoredActor(Best);
+		const bool bSee = !GetWorld()->LineTraceSingleByChannel(H, From, Best->GetActorLocation(), ECC_Visibility, Q);
+		P->SetFiring(bSee);
+		if (BD > 1100.f || !bSee) P->AddMovementInput(Steer(Best->GetActorLocation()), 1.f);
 	}
 	else
 	{
