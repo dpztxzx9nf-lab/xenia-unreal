@@ -115,3 +115,17 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   Rebindable: jump, sprint, alt beam, build, interact, rotate, remove, controls card. The character rebinds when
   XeniaSettings::KeysVersion() changes (BindActionKeys). Fixed keys: WASD, Q/wheel, M, Tab, Esc, mouse.
   Likely first compile fixes: FAudioDevice::SetTransientPrimaryVolume name, SSlider lambdas, braced TArray<FString> args.
+
+## v0.6 (Dec 2, 2026)
+- ADS (XeniaCharacter: bAds/AdsT, AimFov, AdsSpreadMul, SensH/SensV), magazines + reserve rounds + reload (server-authoritative:
+  ServerApplyShots rejects empty-mag / reloading fire, logs "XeniaAmmo ... fire rejected"), beam wear + Workbench repair, ammo box
+  craft. Saved in FXeniaLedger (Rounds/MagRounds/BeamWear, -1 = starting kit) on the server.
+- XeniaSettings rewrite: Sens_LookH/V, AdsH/V, ScopeH/V, StickCurve, DeadInner_k/DeadOuter_k, LookAccel, AccelStrength, InvertY,
+  RawMouse, AdsToggle. Old "Sensitivity" migrates once and is removed. SETTINGS > CONTROLS screen. Gamepad bindings + Pad* axes.
+- XeniaFeel: world look, camera post, impact sparks, Rajdhani font (Content/Slate/Fonts staged as UFS).
+- XeniaRange: AXeniaTarget test range (mode=solo?range=1) and AXeniaV06Test automated checks:
+  -XeniaV06Test / -XeniaV06Verify (standalone, -userdir isolated) and -XeniaV06Net (client on a -XeniaServer).
+  Laptop: v06test.ps1, srvtest.ps1 + srvtest\mock-accounts.mjs (node stand-in for the accounts Worker on 8799).
+- Everybody on the same world: PLAY SOLO, INVITE FRIEND (listen host + direct connect + firewall helper/.bat), the 1v1 duel
+  (KESTREL bot, XeniaBotController) and the client profile claim (ServerSyncProfile) are removed. EXeniaMode::Solo now only
+  means the offline test range / automated tests. -XeniaMode=coop / ?listen still exist for the headless editor server tests.
