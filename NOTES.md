@@ -55,3 +55,27 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   rides the updraft (logs XeniaCaveTest/XeniaCaveDiag/XeniaHurt). cavetest.ps1 on the laptop.
 - Shipping has no logs, so Invoke-PlayGame's ready-token wait runs its full 90 s before the first screenshot; packaged shot
   times are ~90 s later than their labels.
+
+## Claims, bases + crafting release (Dec 2, 2026)
+- AXeniaBase (XeniaBase.h/.cpp): one per Solo/Coop world, spawned in StartPlay, always relevant. Lives in the HOST's save
+  (FXeniaBaseSave: center, core tier, pieces with level + stored ore, LastSeenUnix). Saved every 10 s and on changes.
+- Grid: 400 cm cells around the core; plot half = 4 + (tier-1)/2 cells (T1 = 9x9). Layers: object (cell), floor, edge
+  (walls/doors; edges canonicalised to rot 0/1 so two cells share one wall).
+- Claim sites: FindSites probes a 1200 grid FROM THE SKY (Z 40000, 80 km trace - the first version traced from Z 3900 and found
+  nothing), rejects edges, underground, <4500 from camps, <2400 from cave mouths, >5.2 m slope over the plot, rocks. Logs a
+  reject histogram ("XeniaBase rejects"). Current map: 5 candidates, 2 sites picked (first at -5600, 400).
+- Pieces: Floor, Wall, Door (auto-opens), Turret (2600 range, LOS, 16 dmg/0.35 s), Workbench (forge in 900), Drill, Refinery
+  (T2), Tandem Rig (T3, pair). Counts capped by core tier. Remove = 50% refund + stored ore.
+- Tycoon loop: producers store up to 60 min of output; walking within 5.2 m collects into the stockpile. Upgrades cost
+  ceil(rate x (3 + 0.5(L-1)) min) of the building's OWN output, so the next upgrade is always a few minutes away.
+  NextGoal() drives the "NEXT:" HUD line. Offline: 50% rate, max 4 h, capped by storage; "WHILE YOU WERE AWAY" banner.
+  -XeniaOfflineSim=N adds N seconds of away time (test hook).
+- Crafting (server, ServerCraft): guns Uncommon/Rare/Epic/Relic by core tier, Charged Rounds (+20% dmg, 240 s), gear
+  (Plating +8 HP/level, Beam +12%/level, Tuning). Gear is zeroed in duels. Server Bank[4] mirrors the client stockpile
+  (same trust model as loot: client save is the source, server spends and tells the client via ClientSpend/ClientBankOre).
+- Co-op: shared base; Tandem Rig and core T4/T5 need 2 humans in game AND both on the plot (PairPresent).
+- Test hooks: -XeniaBaseTest autopilot (claims Sites[0], builds a walled room + door + workbench + 2 turrets + drills +
+  refinery, core T2/T3, forges 3 guns, rounds, gear, upgrades, spawns a Rattler at the turrets, waits ~45 s, collects,
+  pair steps when a client is in, then a screenshot vantage). Test profiles (XeniaProfile_Test*) get seeded ore; real
+  profiles never do. basetest.ps1 (-Keep -Args2 "-XeniaOfflineSim=1800" for the reload/offline run);
+  net.ps1 -HostArgs "-XeniaBaseTest" -ShotAt "40,70,100,140" for co-op (host waits up to 75 s for the client).

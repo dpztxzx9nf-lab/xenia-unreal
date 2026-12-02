@@ -1,4 +1,4 @@
-XENIA - Unreal Engine 5.8 build (caves + ore release)
+XENIA - Unreal Engine 5.8 build (claims, bases + crafting release)
 
 Launch: double-click "Play Xenia" on the Desktop (or Xenia.exe in this folder).
 You land on the main menu. Everything is mouse-driven; Esc goes back.
@@ -55,9 +55,43 @@ CAVES AND ORE BY DEPTH (new)
     Emberite   (13-23 m)   worth 8      Voidstone (23 m+)   worth 20
   Everything you mine is banked to your stockpile straight away (nothing is
   lost if you go down). MAP shows your stockpile per ore and its total value;
-  the stockpile is what the coming base / crafting update will spend.
+  the stockpile is what your base and the forge spend (see below).
   Cave nests only wake up if they can see or hear you underground; surface
   camps don't hunt you in the caves.
+
+CLAIMS, BASES AND CRAFTING (new)
+  Claim a plot: in Solo or Co-op, the green crosses on the M map are good
+  flat spots (away from camps and caves). Walk to one, press B and click.
+  That places your BASE CORE (20 Ferrite) and claims a 9 x 9 grid around it.
+  The base is saved; it is still there next time (it lives in the host's save).
+  Build: B toggles build mode. Mouse wheel (or Q) picks a
+  piece, R rotates, left click places, X removes the piece you look at (half
+  the ore back, plus anything it had stored). Green outline = OK, red = the
+  reason is shown on screen. Pieces snap to the grid:
+    Floor 4 Fe     Wall 6 Fe     Door 12 Fe (opens when anyone walks up)
+    Turret 30 Fe + 6 Co   shoots Rattlers that come near the base
+    Workbench 25 Fe      the forge: craft guns, rounds and gear
+    Drill 30 Fe          digs Ferrite (Cobaltine too from level 4)
+    Refinery 60 Fe + 20 Co (core tier 2)   makes Cobaltine, then Emberite
+    Tandem Rig (core tier 3, PAIR BUILD)   makes Emberite and Voidstone
+  Producers keep working while you are away: walk past one to collect what it
+  stored (it flies into your stockpile). Each one fills up after about an
+  hour, so check in. While nobody is playing they still work at half speed
+  for up to 4 hours; you get a "WHILE YOU WERE AWAY" banner when you come back.
+  F (at the base) opens the BASE menu:
+    BASE   raise the core tier (bigger plot, more pieces, new buildings) and
+           upgrade producers. Every upgrade costs a few minutes of that
+           building's own output, so the next one is never far off; the
+           "NEXT:" line on screen always says what to do next.
+    FORGE  (stand near a Workbench) forge a gun: Uncommon, Rare or Epic
+           (Relic needs core tier 4), any of the three types.
+    ROUNDS & GEAR   Charged Rounds: craft packs, LOAD one for +20% damage
+           for 4 minutes.
+           Suit Plating (+HP), Beam Focus (faster mining beam), Gun Tuning
+           (+damage). Gear levels are kept; switched off in 1v1 duels.
+  Co-op: the base is shared - both of you can build, upgrade and collect.
+  Some things are PAIR ONLY and need both of you on the plot: the Tandem Rig
+  and core tiers 4 and 5 (which also unlock Relic guns). Solo tops out at tier 3.
 
 1v1 DUELS
   Duels are always STANDARD WEAPONS ONLY: looted guns are switched off in a
@@ -82,8 +116,11 @@ Controls
   Mouse       aim / look
   Space       jump
   Left Shift  sprint
-  Left click  shoot (also mines ore)
+  Left click  shoot (also mines ore; places a piece in build mode)
   Right click or E   mining beam (mines ore much faster, weak vs Rattlers)
+  B           build mode (the first click claims your plot)
+  Wheel / Q   pick a piece in build mode;  R rotate;  X remove
+  F           base menu (on your plot): base, forge, rounds & gear
   M           live map
   Esc         menu (resume, main menu, quit)
 
