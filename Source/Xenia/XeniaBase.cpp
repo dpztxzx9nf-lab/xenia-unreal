@@ -1031,7 +1031,7 @@ void AXeniaBase::TickRaid(float Dt)
 	if (RaidWave >= RaidWaves && Raiders.Num() == 0) { EndRaid(true); return; }
 	// last few stragglers that stop making progress (no kills for 35 s) give up and slink off
 	if (Raiders.Num() != QuietN) { QuietN = Raiders.Num(); QuietT = 0.f; } else QuietT += Dt;
-	if (RaidWave >= RaidWaves && Raiders.Num() <= 3 && QuietT > 35.f) { UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid stragglers fled n=%d"), Raiders.Num()); EndRaid(true); return; }
+	if (RaidWave >= RaidWaves && Raiders.Num() <= 8 && QuietT > 35.f) { UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid stragglers fled n=%d"), Raiders.Num()); EndRaid(true); return; }
 	if (Now >= RaidAt) EndRaid(true);   // they gave up: held
 }
 
