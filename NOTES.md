@@ -92,3 +92,11 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Death bag (AXeniaBag): with a base, mined ore + picked-up guns are carried (Carry[], CarryGuns) and auto-bank on the plot (TickDeposit). Death drops a bag (300 s, marker, owner gets contents even if a cousin picks it up). Solo respawn at base.
 - Test: `basetest.ps1 -Seconds 330 -Tag raid -Args2 "-XeniaRaidTest"` (raiders ignore the player, then beam repair + repair all, then carry/die/recover/deposit). Co-op: `net.ps1 -Seconds 300 -Tag praid -HostArgs "-XeniaBaseTest -XeniaRaidTest"`.
 - Editor results: solo 9/10/11 raiders, held, broke 13 pieces, repair 40 Fe; pair 16/wave scale 1.35, payout +210 FE 60 CO 36 EM 18 VO each; bag dropped 40 FE 12 CO 1 gun, recovered, deposited (+40 Fe).
+
+## v0.3 two-player playtest prep (Dec 2, 2026)
+- First-session objectives (AXeniaCharacter::Tut, saved per profile as UXeniaSave::Tut): mine 40 -> clear a camp (+12 Co) -> claim (+30 Fe) -> 4 walls + turret -> hold a raid (first raid pulled to ~2 min after defenses). Server drives (TickTut, TutEvent from camp clear / raid held), HUD top-left.
+- Controls card: H (HUD, auto-shown 15 s on a fresh profile) and in the Esc menu (Xenia::Controls()).
+- Bag saved on quit: owner's save keeps BagOre/BagGuns/BagLoc/BagLeft (updated every 2 s); restored by TickLocal once the base actor exists; server destroys a departed client's bag (it's on their PC).
+- Balance: first raid x0.7 raiders and 2 waves below tier 3. Burst core sphere capped at 45 cm (all "pink/flat disc" artifacts: spitter acid, rattler death, ore crack).
+- Join: ProjectVersion 0.3.0 (Config/DefaultGame.ini) -> mismatched builds fail with a clear message; IpNetDriver InitialConnectTimeout=20; plain-English errors (OnNetFail); join box accepts a pasted invite message; Tailscale (100.64/10) address shown; firewall rule "Xenia game" check (netsh show) + ALLOW XENIA (elevated .bat); hosting banner with addresses while alone.
+- Handoff: ship5.ps1 builds Desktop install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.

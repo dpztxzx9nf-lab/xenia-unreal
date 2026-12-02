@@ -1,7 +1,18 @@
-XENIA - Unreal Engine 5.8 build (death bag + raids release)
+XENIA v0.3 - Unreal Engine 5.8 build (two-player playtest)
+
+Playing with your cousin for the first time? Read "How to play with Brock.txt".
+After the session: "Feedback checklist.txt".
 
 Launch: double-click "Play Xenia" on the Desktop (or Xenia.exe in this folder).
 You land on the main menu. Everything is mouse-driven; Esc goes back.
+
+FIRST SESSION (new)
+  The OBJECTIVE box (top left) walks you through it: mine 40 ore, clear a
+  Rattler camp (+12 Cobaltine), claim a plot (+30 Ferrite), build 4 walls and
+  a turret, then survive your first Rattler night (it comes about 2 minutes
+  after the defenses are up, and the first night is a gentle one).
+  H shows the controls card at any time (it also opens by itself the very
+  first time); Esc shows it next to the menu.
 
 MAIN MENU
   PLAY SOLO       one player. Rattler packs are tuned for one.
@@ -95,7 +106,7 @@ CLAIMS, BASES AND CRAFTING
   Some things are PAIR ONLY and need both of you on the plot: the Tandem Rig
   and core tiers 4 and 5 (which also unlock Relic guns). Solo tops out at tier 3.
 
-DEATH BAG (new)
+DEATH BAG
   The CARRYING row (bottom right, orange) is what you have on you but haven't
   banked yet. If you die, it drops in a BAG where you fell: a sack under a tall
   orange light pillar. A "YOUR BAG" marker shows the distance and a 5:00
@@ -104,10 +115,11 @@ DEATH BAG (new)
   plot to bank it. If the timer runs out (it blinks in the last 30 s), the bag
   and what was in it are gone. Your banked stockpile, base and Armory are
   always safe. In co-op your cousin can pick up your bag and it goes straight
-  back to you. Solo, you respawn at your base. Quitting with a bag on the
-  ground loses it. Duels have no bags.
+  back to you. Solo, you respawn at your base. Quitting is safe: a bag on
+  the ground is saved and comes back where it was next time you play, with
+  its timer paused while you were away. Duels have no bags.
 
-RATTLER NIGHTS (RAIDS) (new)
+RATTLER NIGHTS (RAIDS)
   Once you have a base, a Rattler horde comes for it every 8-10 minutes (the
   first one about 7 minutes in). "Rattler night in" counts down on screen in
   the last 2 minutes; then the sky turns red and violet, a 30 s warning shows,
@@ -131,18 +143,22 @@ RATTLER NIGHTS (RAIDS) (new)
   1v1, so a duel with your cousin is always even. Your loot is untouched and
   comes back in solo and co-op.
 
-PLAYING WITH YOUR COUSIN
-  Host: Invite Cousin > HOST CO-OP (or HOST 1v1). Send your cousin your
-        address. COPY INVITE puts a ready-to-paste message on the clipboard.
-  Join: Invite Cousin > type the address > JOIN GAME.
-  Same Wi-Fi/LAN: use the LAN address (like 192.168.1.2) - it just works.
-  Over the internet, one of these:
-    - forward UDP port 7777 on the host's router to the host PC, or
-    - both install a free VPN like Tailscale, ZeroTier or Radmin VPN and use
-      the VPN address the app shows.
-  When Windows asks, allow Xenia through the firewall (Private networks).
-  Your internet address is hidden on screen by default (stream-safe);
-  press SHOW / HIDE to reveal it.
+PLAYING WITH YOUR COUSIN (easier in v0.3)
+  Both of you need this same v0.3 build (the version is under the XENIA title;
+  different versions can't join each other and say so).
+  Host: Invite Cousin. First time only: ALLOW XENIA and click Yes when Windows
+        asks (or run "Allow Xenia through firewall" in this folder). Then
+        COPY INVITE, send it, and click HOST CO-OP. While you wait alone, the
+        top of the screen shows your addresses.
+  Join: Invite Cousin > paste the address, or the whole invite message, into
+        JOIN > JOIN GAME. If it can't connect it gives up after 20 s and the
+        main menu says exactly what to check.
+  Same Wi-Fi: use the SAME WI-FI address (192.168... / 10...).
+  Different houses: both run the free Tailscale app (tailscale.com) on the same
+        tailnet and use the TAILSCALE address (100.x.x.x) - no router setup.
+        (Or forward UDP 7777 on the host's router and use the INTERNET address.)
+  The base lives in the host's save, so keep the same host each time.
+  Your internet address is hidden on screen by default (stream-safe).
 
 Controls
   WASD        move
@@ -153,6 +169,7 @@ Controls
   Right click or E   mining beam (mines ore much faster, weak vs Rattlers;
               repairs your damaged base pieces)
   B           build mode (the first click claims your plot)
+  H           controls card
   Wheel / Q   pick a piece in build mode;  R rotate;  X remove
   F           base menu (on your plot): base, repair all, forge, rounds & gear
   M           live map

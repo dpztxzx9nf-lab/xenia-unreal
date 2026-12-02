@@ -1,0 +1,32 @@
+XENIA v0.3 - PLAYTEST FEEDBACK (fill in after the session, 5 minutes)
+===================================================================
+Answer each one: yes / no / note. Both players, please.
+
+GETTING IN
+[ ] Install: downloaded, extracted and started without help?       ___
+[ ] Joining: how many tries before you were in?                     ___
+[ ] Any error message? Copy the red text from the main menu:        ___
+[ ] Lag: did movement or shooting ever feel delayed or jumpy?       ___
+
+FIRST SESSION
+[ ] Objectives: did you always know what to do next?                ___
+[ ] Which objective took longest, or was confusing?                 ___
+[ ] Controls card (H): anything missing or wrong?                   ___
+
+FIGHTING AND BALANCE
+[ ] Rattler camps: too easy / about right / too hard?               ___
+[ ] First Rattler night (raid): too easy / about right / too hard?  ___
+[ ] Did walls and turrets feel worth building?                      ___
+[ ] Did you die a lot? Where, and to what?                          ___
+[ ] Death bag: did you find it again in time?                       ___
+
+PROGRESS
+[ ] Ore and building costs: too slow / about right / too fast?      ___
+[ ] Was there always something to save up for?                      ___
+
+OVERALL
+[ ] Best moment:                                                    ___
+[ ] Most annoying moment:                                           ___
+[ ] Bugs (what happened, roughly when):                             ___
+[ ] Fun score 1-10, and would you play again next week?             ___
+[ ] Frame rate felt smooth? (fps is top right)                      ___
