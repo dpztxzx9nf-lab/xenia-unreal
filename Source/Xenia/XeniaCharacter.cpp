@@ -837,13 +837,6 @@ void AXeniaCharacter::SyncBank()
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
 	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; }
 	else { ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->Carried[0], S->Carried[1], S->Carried[2], S->Carried[3]); ServerSyncCarryGuns(S->CarriedGuns); ServerSetTut(S->Tut); }
-	// a bag left out there last time: put it back (once per session)
-	if (!bBagRestoreSent && S->BagLeft > 5.f && S->BagOre.Num() == 4)
-	{
-		bBagRestoreSent = true;
-		if (HasAuthority()) RestoreBag(S->BagOre.GetData(), S->BagGuns, S->BagLoc, S->BagLeft);
-		else ServerRestoreBag(S->BagOre[0], S->BagOre[1], S->BagOre[2], S->BagOre[3], S->BagGuns, S->BagLoc, S->BagLeft);
-	}
 }
 
 // trust model as for loot: the client reports its own stockpile; the server only spends what it was told
@@ -1268,6 +1261,15 @@ void AXeniaCharacter::TickLocal(float Dt)
 	if (BagSaveT > 0.f) return;
 	BagSaveT = 2.f;
 	UXeniaSave* S = UXeniaSave::Get();
+	// a bag left out there last time: put it back once the world (and its base) is up
+	if (!bBagRestoreSent && S->BagLeft > 5.f && S->BagOre.Num() == 4 && AXeniaBase::Get(GetWorld()))
+	{
+		bBagRestoreSent = true;
+		UE_LOG(LogTemp, Log, TEXT("XeniaBag restore request left=%.0f"), S->BagLeft);
+		if (HasAuthority()) RestoreBag(S->BagOre.GetData(), S->BagGuns, S->BagLoc, S->BagLeft);
+		else ServerRestoreBag(S->BagOre[0], S->BagOre[1], S->BagOre[2], S->BagOre[3], S->BagGuns, S->BagLoc, S->BagLeft);
+		return;
+	}
 	if (S->BagLeft <= 0.f || BagUntil <= 0.f) return;
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
 	const float Left = BagUntil - (GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds());
