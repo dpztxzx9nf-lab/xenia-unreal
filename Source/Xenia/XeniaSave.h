@@ -21,6 +21,9 @@ public:
 	UPROPERTY() int32 DeepestTier = 0;
 	UPROPERTY() FXeniaBaseSave Base;       // the plot this profile hosts (built solo or with the cousin)
 	UPROPERTY() int32 AmmoPacks = 0;       // crafted Ember Rounds packs
+	// carried (not yet banked at your base): what drops in your bag when you go down
+	UPROPERTY() TArray<int32> Carried;
+	UPROPERTY() TArray<FXeniaGun> CarriedGuns;
 	int32 StockpileValue() const;
 	int32 Ore(int32 T) const { return Stockpile.IsValidIndex(T) ? Stockpile[T] : 0; }
 

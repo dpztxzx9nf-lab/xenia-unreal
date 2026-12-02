@@ -579,11 +579,13 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 	AXeniaBase* B = O.IsValid() ? AXeniaBase::Get(O->GetWorld()) : nullptr;
 	if (!P || !B) return Panel(TEXT("BASE"), Label(TEXT("No base in this match."), 18, Dim));
 	TWeakObjectPtr<AXeniaCharacter> WP = P;
-	const int32* Bank = P->Bank;
+	int32 Funds[4]; P->Funds(Funds);   // banked + carried (spending takes the banked ore first)
+	const int32* Bank = Funds;
 	auto CostColor = [Bank](const int32 C[4]) { for (int32 t = 0; t < 4; ++t) if (Bank[t] < C[t]) return Red; return Cyan; };
 	float Inc[4]; const float IncV = B->Income(Inc);
 	FString Stock = TEXT("STOCKPILE  ");
-	for (int32 t = 0; t < 4; ++t) Stock += FString::Printf(TEXT("  %s %d"), Xenia::OreShort(t), Bank[t]);
+	for (int32 t = 0; t < 4; ++t) Stock += FString::Printf(TEXT("  %s %d"), Xenia::OreShort(t), P->Bank[t]);
+	if (P->Carry[0] + P->Carry[1] + P->Carry[2] + P->Carry[3] > 0) { Stock += TEXT("    carrying"); for (int32 t = 0; t < 4; ++t) if (P->Carry[t] > 0) Stock += FString::Printf(TEXT(" %s %d"), Xenia::OreShort(t), P->Carry[t]); }
 	const FString Top = FString::Printf(TEXT("%s      INCOME %.0f value/min"), *Stock, IncV);
 
 	// ---- base column

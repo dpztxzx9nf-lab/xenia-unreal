@@ -43,10 +43,23 @@ public:
 	UPROPERTY(Replicated) FVector_NetQuantize BeamEnd;
 	UPROPERTY(Replicated) bool bIsBot = false;
 	UPROPERTY(Replicated) int32 Bank[4] = { 0, 0, 0, 0 };   // server copy of the owner's ore stockpile (spending)
+	UPROPERTY(Replicated) int32 Carry[4] = { 0, 0, 0, 0 };  // mined but not banked yet (drops in your bag if you go down)
+	UPROPERTY(Replicated) FVector_NetQuantize BagAt;        // your dropped bag (owner only)
+	UPROPERTY(Replicated) float BagUntil = 0.f;
+	UPROPERTY(Replicated) FString BagWhat;
+	TArray<FXeniaGun> CarryGuns;                            // server: looted since the last visit to the base
+	TWeakObjectPtr<class AXeniaBag> LastBag;
+	bool CarriesAnything() const { return CarryGuns.Num() > 0 || Carry[0] + Carry[1] + Carry[2] + Carry[3] > 0; }
+	void RecoverBag(const int32 In[4], const TArray<FXeniaGun>& Guns);
+	void ClearBagMarker(class AXeniaBag* B);
+	void DropBag();
+	void TickDeposit(float Dt);
+	float DepositT = 0.f;
 	UPROPERTY(Replicated) float EmberT = 0.f;                // Charged Rounds active (seconds left)
 
 	// --- economy (server)
-	bool CanAfford(const int32 C[4]) const { for (int32 t = 0; t < 4; ++t) if (Bank[t] < C[t]) return false; return true; }
+	bool CanAfford(const int32 C[4]) const { for (int32 t = 0; t < 4; ++t) if (Bank[t] + Carry[t] < C[t]) return false; return true; }
+	void Funds(int32 Out[4]) const { for (int32 t = 0; t < 4; ++t) Out[t] = Bank[t] + Carry[t]; }
 	void Spend(const int32 C[4]);
 	void GrantOre(int32 Tier, int32 N);   // base production, refunds: straight into the stockpile
 	float DamageMult() const;
@@ -107,14 +120,19 @@ public:
 
 	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill);
 	UFUNCTION(Client, Unreliable) void ClientHurt(float Amount, FVector_NetQuantize From);
-	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G);
+	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G, bool bCarry);
+	UFUNCTION(Client, Reliable) void ClientCarryOre(uint8 Tier, int32 N);
+	UFUNCTION(Client, Reliable) void ClientDeposit();
+	UFUNCTION(Client, Reliable) void ClientBagDropped(const FString& What);
+	UFUNCTION(Client, Reliable) void ClientRecoverBag(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns);
+	UFUNCTION(Server, Reliable) void ServerSyncCarryGuns(const TArray<FXeniaGun>& Guns);
 	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
 	UFUNCTION(Client, Reliable) void ClientBankOre(uint8 Tier, int32 N);
 	UFUNCTION(Client, Reliable) void ClientSpend(int32 A, int32 B, int32 C, int32 D);
 	UFUNCTION(Client, Reliable) void ClientBaseMsg(const FString& Msg, bool bOk);
 	UFUNCTION(Client, Reliable) void ClientGear(uint8 Kind, uint8 Level);
 	UFUNCTION(Client, Reliable) void ClientAmmo(int32 Delta);
-	UFUNCTION(Server, Reliable) void ServerSyncBank(int32 A, int32 B, int32 C, int32 D);
+	UFUNCTION(Server, Reliable) void ServerSyncBank(int32 A, int32 B, int32 C, int32 D, int32 E, int32 F, int32 G, int32 H);
 	UFUNCTION(Server, Reliable) void ServerBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At);
 	UFUNCTION(Server, Reliable) void ServerRemovePiece(class AXeniaPiece* P);
 	UFUNCTION(Server, Reliable) void ServerUpgradePiece(class AXeniaPiece* P);

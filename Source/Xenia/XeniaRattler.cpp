@@ -498,6 +498,8 @@ void AXeniaSpit::Tick(float Dt)
 	SetActorLocation(To);
 }
 
+bool AXeniaRattler::bRaidIgnorePlayers = false;
+
 // raid: walk at the base and chew through whatever is in the way. Walls are the point: they're what gets hit first.
 void AXeniaRattler::TickSiege(float Dt)
 {

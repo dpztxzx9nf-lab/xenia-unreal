@@ -1,4 +1,5 @@
 #include "XeniaHUD.h"
+#include "XeniaBag.h"
 #include "XeniaCharacter.h"
 #include "XeniaGameState.h"
 #include "XeniaPlayerController.h"
@@ -97,6 +98,22 @@ void AXeniaHUD::DrawHUD()
 		}
 		GetTextSize(TEXT("STOCKPILE"), TW, TH, Med, S * 0.8f);
 		DrawText(TEXT("STOCKPILE"), FLinearColor(0.6f, 0.6f, 0.65f, 0.9f), OX - TW, H - 138 * S, Med, S * 0.8f);
+		// carried: not safe until you're back on your plot
+		if (P->Carry[0] + P->Carry[1] + P->Carry[2] + P->Carry[3] > 0)
+		{
+			float RX = W - 40 * S;
+			for (int32 t = Xenia::NumOreTiers - 1; t >= 0; --t)
+			{
+				if (P->Carry[t] <= 0) continue;
+				const FString Tt = FString::Printf(TEXT("%s %d"), Xenia::OreShort(t), P->Carry[t]);
+				GetTextSize(Tt, TW, TH, Med, S); RX -= TW;
+				DrawText(Tt, Xenia::OreColor(t), RX, H - 166 * S, Med, S); RX -= 16 * S;
+			}
+			const AXeniaBase* CB = AXeniaBase::Get(GetWorld());
+			const FString Lab = CB && CB->bClaimed ? TEXT("CARRYING (bank it at your base)") : TEXT("CARRYING (claim a plot to bank it)");
+			GetTextSize(Lab, TW, TH, Med, S * 0.8f);
+			DrawText(Lab, FLinearColor(1.f, 0.7f, 0.3f, 0.95f), RX - TW, H - 164 * S, Med, S * 0.8f);
+		}
 		const FString K = FString::Printf(TEXT("KILLS  %d"), P->Kills);
 		GetTextSize(K, TW, TH, Big, S * 1.3f);
 		DrawText(K, FLinearColor(0.75f, 1.f, 0.2f), W - TW - 40 * S, H - 60 * S, Big, S * 1.3f);
@@ -250,7 +267,14 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
 	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S); }
 	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
-	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(FLinearColor(0.6f, 1, 0.15f), M.X - 3 * S, M.Y - 3 * S, 6 * S, 6 * S); }
+	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->bRaid ? FLinearColor(1.f, 0.2f, 0.2f) : FLinearColor(0.6f, 1, 0.15f), M.X - 3 * S, M.Y - 3 * S, 6 * S, 6 * S); }
+	// dropped bags (yours is labelled)
+	for (TActorIterator<AXeniaBag> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		DrawRect(FLinearColor(1.f, 0.6f, 0.15f), M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
+		DrawText(FString::Printf(TEXT("%s's bag"), *It->OwnerName), FLinearColor(1.f, 0.75f, 0.4f), M.X + 9 * S, M.Y - 8 * S, Med, S * 0.85f);
+	}
 	// Rattler camps: red ring while occupied (pulsing when awake), grey when cleared
 	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It)
 	{
@@ -359,6 +383,26 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 		DrawText(L2, bFull ? FLinearColor(1.f, 0.75f, 0.2f) : FLinearColor(0.4f, 1.f, 0.9f), Sp.X - TW * 0.5f, Sp.Y + 22 * S, Med, S);
 		if (bFull) { GetTextSize(TEXT("FULL - walk up to collect"), TW, TH, Med, S * 0.9f); DrawText(TEXT("FULL - walk up to collect"), FLinearColor(1.f, 0.75f, 0.2f), Sp.X - TW * 0.5f, Sp.Y + 42 * S, Med, S * 0.9f); }
 	}
+	// your dropped bag: marker + countdown, clamped to the screen edge when it's behind you
+	if (P->BagUntil > Now)
+	{
+		const int32 Sec = FMath::Max(0, FMath::CeilToInt(P->BagUntil - Now));
+		const float D = FVector::Dist(P->BagAt, P->GetActorLocation()) / 100.f;
+		FVector2D Sp; bool bOn = PC && PC->ProjectWorldLocationToScreen((FVector)P->BagAt + FVector(0, 0, 160), Sp) && Sp.X > 0 && Sp.X < W && Sp.Y > 0 && Sp.Y < H;
+		if (!bOn && PC)
+		{
+			const FRotator CR = PC->GetControlRotation();
+			const float Rel = FMath::FindDeltaAngleDegrees(CR.Yaw, ((FVector)P->BagAt - P->GetActorLocation()).Rotation().Yaw);
+			Sp = FVector2D(W * 0.5f + FMath::Clamp(Rel / 90.f, -1.f, 1.f) * (W * 0.5f - 60 * S), H * 0.42f);
+		}
+		const FLinearColor BC(1.f, 0.6f, 0.15f, Sec < 30 && FMath::Frac(Now * 2.f) > 0.5f ? 0.35f : 1.f);
+		DrawRect(BC, Sp.X - 7 * S, Sp.Y - 7 * S, 14 * S, 14 * S);
+		const FString L = FString::Printf(TEXT("YOUR BAG  %.0f m  %d:%02d"), D, Sec / 60, Sec % 60);
+		float TW0, TH0; GetTextSize(L, TW0, TH0, Med, S);
+		DrawText(L, BC, Sp.X - TW0 * 0.5f, Sp.Y + 12 * S, Med, S);
+		GetTextSize(P->BagWhat, TW0, TH0, Med, S * 0.85f);
+		DrawText(P->BagWhat, FLinearColor(1.f, 0.85f, 0.6f, BC.A), Sp.X - TW0 * 0.5f, Sp.Y + 32 * S, Med, S * 0.85f);
+	}
 	// damaged pieces: a health bar (raids), green while the beam repairs
 	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
 	{
@@ -376,7 +420,8 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 		float Inc[4]; const float V = B->Income(Inc);
 		const FString L1 = FString::Printf(TEXT("BASE  T%d   +%.0f ore value / min"), B->CoreTier, V);
 		DrawText(L1, FLinearColor(0.4f, 1.f, 0.7f), 24 * S, H * 0.36f, Med, S * 1.1f);
-		DrawText(B->NextGoal(P->Bank), FLinearColor(1.f, 0.75f, 0.3f), 24 * S, H * 0.36f + 26 * S, Med, S * 1.05f);
+		int32 Fu[4]; P->Funds(Fu);
+		DrawText(B->NextGoal(Fu), FLinearColor(1.f, 0.75f, 0.3f), 24 * S, H * 0.36f + 26 * S, Med, S * 1.05f);
 	}
 	// raids
 	if (B->bClaimed)

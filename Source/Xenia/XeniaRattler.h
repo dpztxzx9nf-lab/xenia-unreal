@@ -34,6 +34,7 @@ public:
 	// raids: a raider goes for the base (nearest pieces first) unless a player comes close
 	UPROPERTY(Replicated) bool bRaid = false;
 	bool bSieging = false;
+	static bool bRaidIgnorePlayers;   // -XeniaRaidTest: watch a pure siege
 	TWeakObjectPtr<class AXeniaPiece> SiegeTarget;
 	void TickSiege(float Dt);
 	float SiegeScanT = 0.f, SiegeHitT = 0.f, StuckT = 0.f;

@@ -451,7 +451,7 @@ void AXeniaRattlerAI::Tick(float Dt)
 	if (!Best)
 	{
 		const bool bCamp = R->CampIndex >= 0;
-		const float Range = R->bRaid ? 1500.f : (R->bAggro ? 6000.f : (bCamp ? 2300.f : 3200.f));
+		const float Range = R->bRaid ? (AXeniaRattler::bRaidIgnorePlayers ? 1.f : 1500.f) : (R->bAggro ? 6000.f : (bCamp ? 2300.f : 3200.f));
 		Best = R->PickTarget(Dist, Range);
 	}
 	if (R->bRaid)

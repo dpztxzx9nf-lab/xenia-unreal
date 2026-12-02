@@ -1,4 +1,5 @@
 #include "XeniaCharacter.h"
+#include "XeniaBag.h"
 #include "Misc/CommandLine.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
@@ -131,6 +132,10 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BeamEnd, COND_SkipOwner);
 	DOREPLIFETIME(AXeniaCharacter, bIsBot);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Bank, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Carry, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagAt, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagUntil, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagWhat, COND_OwnerOnly);
 	DOREPLIFETIME(AXeniaCharacter, EmberT);
 }
 
@@ -222,10 +227,11 @@ FString AXeniaCharacter::WeaponLabel() const
 	return FString::Printf(TEXT("%s %s  [%s]"), Xenia::RarityName(Loadout.Gun.Rarity), *Xenia::GunName(Loadout.Gun), Xenia::GunPerkName(Loadout.Gun.Perk));
 }
 
-void AXeniaCharacter::ClientGetLoot_Implementation(FXeniaGun G)
+void AXeniaCharacter::ClientGetLoot_Implementation(FXeniaGun G, bool bCarry)
 {
 	UXeniaSave* S = UXeniaSave::Get();
 	S->Armory.Add(G);
+	if (bCarry) S->CarriedGuns.Add(G);   // safe once you're back on your plot
 	while (S->Armory.Num() > 24)
 	{
 		// drop the weakest (but never the equipped one)
@@ -559,10 +565,12 @@ void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 	Tier = FMath::Clamp(Tier, 0, Xenia::NumOreTiers - 1);
 	if (Loadout.Perk == 2 && N >= 3) N += 1;
 	OreCount[Tier] += N;
-	Bank[Tier] += N;
 	Ore += N * Xenia::OreValue(Tier);
 	LastOreGain = N; LastOreTier = Tier; OrePop = 1.2f;
-	if (!bIsBot && IsPlayerControlled()) ClientBankOre((uint8)Tier, N);
+	if (bIsBot || !IsPlayerControlled()) return;
+	// in worlds with bases, ore is carried until you're back on your plot (and drops in your bag if you go down)
+	if (AXeniaBase::Get(GetWorld())) { Carry[Tier] += N; ClientCarryOre((uint8)Tier, N); }
+	else { Bank[Tier] += N; ClientBankOre((uint8)Tier, N); }
 }
 
 void AXeniaCharacter::OnRep_Ore(int32 OldOre) {}
@@ -643,6 +651,7 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 	bDead = true;
 	++Deaths;
 	DeadTimer = 3.f;
+	DropBag();
 	bFiring = bBeam = false; bBeamOn = false;
 	OnRep_Dead();
 	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->OnCharacterKilled(this, Causer);
@@ -714,6 +723,7 @@ void AXeniaCharacter::Tick(float Dt)
 		if (bDead) { DeadTimer -= Dt; if (DeadTimer <= 0.f) Respawn(); }
 		else
 		{
+			TickDeposit(Dt);
 			Regen -= Dt;
 			if (Regen <= 0.f) Health = FMath::Min(MaxHealth, Health + (Loadout.Perk == 3 ? 24.f : 12.f) * Dt);
 		}
@@ -818,19 +828,27 @@ void AXeniaCharacter::SyncBank()
 	if (!IsLocallyControlled() || bIsBot) return;
 	UXeniaSave* S = UXeniaSave::Get();
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
-	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) Bank[t] = S->Stockpile[t]; }
-	else ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3]);
+	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; }
+	else { ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->Carried[0], S->Carried[1], S->Carried[2], S->Carried[3]); ServerSyncCarryGuns(S->CarriedGuns); }
 }
 
 // trust model as for loot: the client reports its own stockpile; the server only spends what it was told
-void AXeniaCharacter::ServerSyncBank_Implementation(int32 A, int32 B, int32 C, int32 D)
+void AXeniaCharacter::ServerSyncBank_Implementation(int32 A, int32 B, int32 C, int32 D, int32 E, int32 F, int32 G, int32 H)
 {
 	Bank[0] = FMath::Max(0, A); Bank[1] = FMath::Max(0, B); Bank[2] = FMath::Max(0, C); Bank[3] = FMath::Max(0, D);
+	Carry[0] = FMath::Max(0, E); Carry[1] = FMath::Max(0, F); Carry[2] = FMath::Max(0, G); Carry[3] = FMath::Max(0, H);
+}
+
+void AXeniaCharacter::ServerSyncCarryGuns_Implementation(const TArray<FXeniaGun>& Guns)
+{
+	CarryGuns = Guns;
+	if (CarryGuns.Num() > 24) CarryGuns.SetNum(24);
 }
 
 void AXeniaCharacter::Spend(const int32 C[4])
 {
-	for (int32 t = 0; t < 4; ++t) Bank[t] = FMath::Max(0, Bank[t] - C[t]);
+	for (int32 t = 0; t < 4; ++t) { const int32 FromBank = FMath::Min(Bank[t], C[t]); Bank[t] -= FromBank; Carry[t] = FMath::Max(0, Carry[t] - (C[t] - FromBank)); }
 	ClientSpend(C[0], C[1], C[2], C[3]);
 }
 
@@ -847,8 +865,9 @@ void AXeniaCharacter::ClientSpend_Implementation(int32 A, int32 B, int32 C, int3
 	UXeniaSave* S = UXeniaSave::Get();
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
 	const int32 V[4] = { A, B, C, D };
-	for (int32 t = 0; t < 4; ++t) S->Stockpile[t] = FMath::Max(0, S->Stockpile[t] - V[t]);
-	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) Bank[t] = S->Stockpile[t];
+	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	for (int32 t = 0; t < 4; ++t) { const int32 FromBank = FMath::Min(S->Stockpile[t], V[t]); S->Stockpile[t] -= FromBank; S->Carried[t] = FMath::Max(0, S->Carried[t] - (V[t] - FromBank)); }
+	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; }
 	UXeniaSave::MarkDirty();
 	bBaseDirty = true;
 	UE_LOG(LogTemp, Log, TEXT("XeniaSpend %d,%d,%d,%d stockpile=%d,%d,%d,%d"), A, B, C, D, S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3]);
@@ -1040,7 +1059,7 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 		FRandomStream R(FMath::Rand());
 		FXeniaGun G = Xenia::RollGun(R, Rar, 0);
 		G.Type = (uint8)Type; G.Rarity = (uint8)Rar;
-		ClientGetLoot(G);
+		ClientGetLoot(G, false);
 		ClientBaseMsg(FString::Printf(TEXT("Forged: %s %s"), Xenia::RarityName(Rar), *Xenia::GunName(G)), true);
 		if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("%s forged a %s %s"), *DisplayName(), Xenia::RarityName(Rar), *Xenia::GunName(G)));
 		UE_LOG(LogTemp, Log, TEXT("XeniaCraft gun rarity=%s name=%s"), Xenia::RarityName(Rar), *Xenia::GunName(G));
@@ -1086,4 +1105,110 @@ void AXeniaCharacter::ServerRepairAll_Implementation()
 	if (!B || !B->bClaimed) return;
 	FString Msg; const bool bOk = B->TryRepairAll(this, Msg);
 	ClientBaseMsg(Msg, bOk);
+}
+
+// ------------------------------------------------------------------ carried ore, deposits and the death bag
+void AXeniaCharacter::ClientCarryOre_Implementation(uint8 Tier, int32 N)
+{
+	const int32 T = FMath::Clamp<int32>(Tier, 0, Xenia::NumOreTiers - 1);
+	LastOreGain = N; LastOreTier = T; OrePop = 1.2f;
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	S->Carried[T] += N;
+	S->OreValueBanked += N * Xenia::OreValue(T);
+	if (T > S->DeepestTier) S->DeepestTier = T;
+	UXeniaSave::MarkDirty();
+}
+
+// server: on your own plot, whatever you carry is banked (safe from death)
+void AXeniaCharacter::TickDeposit(float Dt)
+{
+	DepositT -= Dt;
+	if (DepositT > 0.f || bIsBot || !IsPlayerControlled()) return;
+	DepositT = 0.5f;
+	if (!CarriesAnything()) return;
+	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || !B->bClaimed || !B->OnPlot(GetActorLocation(), 300.f)) return;
+	int32 V = 0;
+	for (int32 t = 0; t < 4; ++t) { Bank[t] += Carry[t]; V += Carry[t] * Xenia::OreValue(t); }
+	UE_LOG(LogTemp, Log, TEXT("XeniaBag deposit by=%s ore=%d,%d,%d,%d guns=%d value=%d"), *DisplayName(), Carry[0], Carry[1], Carry[2], Carry[3], CarryGuns.Num(), V);
+	for (int32 t = 0; t < 4; ++t) Carry[t] = 0;
+	CarryGuns.Reset();
+	ClientDeposit();
+}
+
+void AXeniaCharacter::ClientDeposit_Implementation()
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers); S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	FString What; int32 N = 0;
+	for (int32 t = 0; t < 4; ++t) if (S->Carried[t] > 0) { What += FString::Printf(TEXT("%s%d %s"), What.IsEmpty() ? TEXT("") : TEXT(", "), S->Carried[t], Xenia::OreShort(t)); S->Stockpile[t] += S->Carried[t]; S->Carried[t] = 0; ++N; }
+	if (S->CarriedGuns.Num()) What += FString::Printf(TEXT("%s%d gun%s"), What.IsEmpty() ? TEXT("") : TEXT(", "), S->CarriedGuns.Num(), S->CarriedGuns.Num() > 1 ? TEXT("s") : TEXT(""));
+	S->CarriedGuns.Reset();
+	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = 0; }
+	UXeniaSave::Store();
+	if (!What.IsEmpty()) { BaseMsg = FString::Printf(TEXT("Banked at your base: %s"), *What); bBaseMsgOk = true; BaseMsgT = 3.5f; }
+	bBaseDirty = true;
+}
+
+void AXeniaCharacter::DropBag()
+{
+	if (!HasAuthority() || bIsBot || !IsPlayerControlled() || !CarriesAnything() || !AXeniaBase::Get(GetWorld())) return;
+	FVector At = GetActorLocation();
+	FHitResult H; FCollisionQueryParams Q(TEXT("XeniaBag"), false, this);
+	if (GetWorld()->LineTraceSingleByChannel(H, At, At - FVector(0, 0, 3000), ECC_WorldStatic, Q)) At = H.ImpactPoint;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AXeniaBag* Bag = GetWorld()->SpawnActor<AXeniaBag>(AXeniaBag::StaticClass(), FTransform(At), SP);
+	if (!Bag) return;
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	for (int32 t = 0; t < 4; ++t) { Bag->Ore[t] = Carry[t]; Carry[t] = 0; }
+	Bag->Guns = CarryGuns; Bag->NumGuns = CarryGuns.Num(); CarryGuns.Reset();
+	Bag->Owner = this; Bag->OwnerName = DisplayName(); Bag->ExpireAt = Now + AXeniaBag::BagSeconds;
+	LastBag = Bag; BagAt = At; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
+	UE_LOG(LogTemp, Log, TEXT("XeniaBag dropped owner=%s at=%s contents=%s"), *DisplayName(), *At.ToCompactString(), *BagWhat);
+	ClientBagDropped(BagWhat);
+}
+
+void AXeniaCharacter::ClientBagDropped_Implementation(const FString& What)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	for (int32& V : S->Carried) V = 0;
+	bool bLostEquipped = false;
+	for (const FXeniaGun& G : S->CarriedGuns)
+	{
+		const int32 I = S->Armory.IndexOfByKey(G);
+		if (I != INDEX_NONE) S->Armory.RemoveAt(I);
+		if (S->Loadout.bLootGun && S->Loadout.Gun == G) { S->Loadout.bLootGun = false; bLostEquipped = true; }
+	}
+	S->CarriedGuns.Reset();
+	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) Carry[t] = 0;
+	UXeniaSave::Store();
+	BaseMsg = FString::Printf(TEXT("You dropped your bag (%s) - get it back within 5 minutes"), *What); bBaseMsgOk = false; BaseMsgT = 6.f;
+	if (bLostEquipped) SendSavedLoadout();
+}
+
+void AXeniaCharacter::RecoverBag(const int32 In[4], const TArray<FXeniaGun>& Guns)
+{
+	for (int32 t = 0; t < 4; ++t) Carry[t] += In[t];
+	CarryGuns.Append(Guns);
+	ClientRecoverBag(In[0], In[1], In[2], In[3], Guns);
+}
+
+void AXeniaCharacter::ClientRecoverBag_Implementation(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	const int32 V[4] = { A, B, C, D };
+	for (int32 t = 0; t < 4; ++t) S->Carried[t] += V[t];
+	for (const FXeniaGun& G : Guns) { S->Armory.Add(G); S->CarriedGuns.Add(G); }
+	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) Carry[t] = S->Carried[t];
+	UXeniaSave::Store();
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->KillConfirm, GetActorLocation(), 0.7f, 0.f);
+}
+
+void AXeniaCharacter::ClearBagMarker(AXeniaBag* B)
+{
+	if (LastBag.Get() == B) { BagUntil = 0.f; BagWhat.Reset(); }
 }

@@ -1,0 +1,108 @@
+#include "XeniaBag.h"
+#include "XeniaCharacter.h"
+#include "XeniaGameState.h"
+#include "XeniaAssetHub.h"
+#include "XeniaFX.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
+#include "EngineUtils.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogXeniaBag, Log, All);
+
+AXeniaBag::AXeniaBag()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	bAlwaysRelevant = true;   // small, and the owner's marker should never pop
+	Pivot = CreateDefaultSubobject<USceneComponent>(TEXT("Pivot"));
+	RootComponent = Pivot;
+	auto Mk = [this](const TCHAR* N) { UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(N); C->SetupAttachment(Pivot); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(false); return C; };
+	Sack = Mk(TEXT("Sack")); Knot = Mk(TEXT("Knot")); Pillar = Mk(TEXT("Pillar"));
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(Pivot);
+	Light->SetRelativeLocation(FVector(0, 0, 120));
+	Light->SetIntensity(5000.f); Light->SetAttenuationRadius(700.f); Light->SetCastShadows(false);
+	Light->SetLightColor(FLinearColor(1.f, 0.6f, 0.2f));
+}
+
+void AXeniaBag::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaBag, Ore);
+	DOREPLIFETIME(AXeniaBag, NumGuns);
+	DOREPLIFETIME(AXeniaBag, OwnerName);
+	DOREPLIFETIME(AXeniaBag, ExpireAt);
+}
+
+int32 AXeniaBag::Value() const { int32 V = 0; for (int32 t = 0; t < 4; ++t) V += Ore[t] * Xenia::OreValue(t); return V; }
+
+FString AXeniaBag::Contents() const
+{
+	FString S;
+	for (int32 t = 0; t < 4; ++t) if (Ore[t] > 0) S += FString::Printf(TEXT("%s%d %s"), S.IsEmpty() ? TEXT("") : TEXT(", "), Ore[t], Xenia::OreShort(t));
+	if (NumGuns > 0) S += FString::Printf(TEXT("%s%d gun%s"), S.IsEmpty() ? TEXT("") : TEXT(", "), NumGuns, NumGuns > 1 ? TEXT("s") : TEXT(""));
+	return S.IsEmpty() ? FString(TEXT("empty")) : S;
+}
+
+void AXeniaBag::BeginPlay()
+{
+	Super::BeginPlay();
+	Build();
+}
+
+void AXeniaBag::Build()
+{
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub || bBuilt) return;
+	bBuilt = true;
+	// a squat canvas sack with a glowing knot, under a tall orange pillar you can see from far off
+	Sack->SetStaticMesh(Hub->Sphere); Sack->SetRelativeLocation(FVector(0, 0, 38)); Sack->SetRelativeScale3D(FVector(0.9f, 0.8f, 0.75f));
+	if (Hub->ColorMat) { UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Hub->ColorMat, this); M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.45f, 0.3f, 0.18f)); Sack->SetMaterial(0, M); }
+	Knot->SetStaticMesh(Hub->Cone); Knot->SetRelativeLocation(FVector(0, 0, 92)); Knot->SetRelativeScale3D(FVector(0.3f, 0.3f, 0.35f));
+	Knot->SetMaterial(0, AXeniaFX::Glow(this, FLinearColor(1.f, 0.55f, 0.15f), 4.f));
+	Pillar->SetStaticMesh(Hub->Cylinder); Pillar->SetRelativeLocation(FVector(0, 0, 1100)); Pillar->SetRelativeScale3D(FVector(0.12f, 0.12f, 20.f));
+	Pillar->SetMaterial(0, AXeniaFX::Glow(this, FLinearColor(1.f, 0.5f, 0.1f), 3.f));
+}
+
+void AXeniaBag::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	T += Dt;
+	if (!bBuilt) Build();
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const float Left = ExpireAt - Now;
+	// bob, and blink the pillar in the last 30 seconds
+	if (Sack) Sack->SetRelativeLocation(FVector(0, 0, 38 + 6.f * FMath::Sin(T * 2.5f)));
+	if (Pillar) Pillar->SetVisibility(Left > 30.f || FMath::Frac(T * 2.f) < 0.6f);
+	if (!HasAuthority()) return;
+	PickT -= Dt;
+	if (ExpireAt > 0.f && Left <= 0.f)
+	{
+		UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag expired owner=%s contents=%s"), *OwnerName, *Contents());
+		if (AXeniaGameState* G = GetWorld()->GetGameState<AXeniaGameState>()) G->AddFeed(FString::Printf(TEXT("%s's bag crumbled away"), *OwnerName));
+		if (AXeniaCharacter* O = Owner.Get()) O->ClearBagMarker(this);
+		Destroy();
+		return;
+	}
+	if (PickT > 0.f) return;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+	{
+		AXeniaCharacter* P = *It;
+		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
+		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 190.f * 190.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
+		// your cousin can carry your bag back for you: it always goes to its owner if they're still here
+		AXeniaCharacter* To = Owner.IsValid() && !Owner->IsPendingKillPending() ? Owner.Get() : P;
+		To->RecoverBag(Ore, Guns);
+		To->ClearBagMarker(this);
+		const FString Who = P == To ? FString(TEXT("")) : FString::Printf(TEXT(" (carried back by %s)"), *P->DisplayName());
+		To->ClientBaseMsg(FString::Printf(TEXT("Bag recovered: %s%s"), *Contents(), *Who), true);
+		if (P != To) P->ClientBaseMsg(FString::Printf(TEXT("You recovered %s's bag"), *OwnerName), true);
+		UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag recovered owner=%s by=%s contents=%s"), *OwnerName, *P->DisplayName(), *Contents());
+		AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 60), FLinearColor(1.f, 0.6f, 0.2f), 60.f, 0.3f, 10);
+		Destroy();
+		return;
+	}
+}
