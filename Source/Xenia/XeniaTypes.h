@@ -94,10 +94,23 @@ namespace Xenia
 	XENIA_API FXeniaGun RollGun(FRandomStream& R, int32 MinRarity, int32 Luck);
 	XENIA_API int32 GunScore(const FXeniaGun& G);           // for "is this better" checks
 
-	// ---- Rattler camps (fixed spots so the menu map can show them)
-	constexpr int32 NumCamps = 3;
+	// ---- Rattler camps (fixed spots so the menu map can show them). The last three are nests deep in the caves.
+	constexpr int32 NumSurfaceCamps = 3;
+	constexpr int32 NumCamps = 6;
 	XENIA_API const TCHAR* CampName(int32 I);
 	XENIA_API FVector2D CampSpot(int32 I);
+	inline bool CampInCave(int32 I) { return I >= NumSurfaceCamps; }
+	XENIA_API FVector CaveNestSpot(int32 I);   // world point ~1 m above the nest floor (cave camps only)
+
+	// ---- ore: the deeper you dig, the rarer the ore
+	constexpr int32 NumOreTiers = 4;
+	XENIA_API const TCHAR* OreName(int32 T);
+	XENIA_API const TCHAR* OreShort(int32 T);
+	XENIA_API FLinearColor OreColor(int32 T);
+	XENIA_API int32 OreValue(int32 T);          // stockpile value per unit (base / crafting currency)
+	XENIA_API float OreNodeHealth(int32 T);
+	XENIA_API int32 OreTierForDepth(float DepthCm);
+	XENIA_API const TCHAR* OreDepthLabel(int32 T);
 	// world XY -> 0..1 map UV (+X is up, +Y is right)
 	inline FVector2D MapUV(const FVector& W) { return FVector2D((W.Y + MapHalf) / (2 * MapHalf), (MapHalf - W.X) / (2 * MapHalf)); }
 }

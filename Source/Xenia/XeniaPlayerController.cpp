@@ -25,6 +25,7 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/CommandLine.h"
+#include "XeniaCave.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaPC, Log, All);
 
@@ -60,6 +61,7 @@ void AXeniaPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!IsLocalController()) return;
+	XeniaCaves::SpawnDecor(GetWorld());
 	static bool bBound = false;
 	if (!bBound && GEngine)
 	{
@@ -85,6 +87,7 @@ void AXeniaPlayerController::BeginPlay()
 void AXeniaPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
 	CloseMenu();
+	UXeniaSave::FlushIfDirty(1000.f);
 	Super::EndPlay(Reason);
 }
 
@@ -295,6 +298,7 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
 	if (!IsLocalController()) return;
+	UXeniaSave::FlushIfDirty(Dt);
 	if (ShowCam) TickShowcase(Dt);
 	if (bAuto) TickAutopilot(Dt);
 	if (bTour) TickMenuTour(Dt);

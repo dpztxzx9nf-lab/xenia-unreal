@@ -5,6 +5,8 @@
 #include "XeniaOreNode.h"
 #include "XeniaRattler.h"
 #include "XeniaCamp.h"
+#include "XeniaCave.h"
+#include "XeniaCaveData.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -80,12 +82,41 @@ void AXeniaHUD::DrawHUD()
 		const FString Ore = FString::Printf(TEXT("ORE  %d"), P->Ore);
 		GetTextSize(Ore, TW, TH, Big, S * 1.6f);
 		DrawText(Ore, FLinearColor(0.3f, 0.95f, 1.f), W - TW - 40 * S, H - 110 * S, Big, S * 1.6f);
+		// per-tier counts, rarest last
+		float OX = W - 40 * S;
+		for (int32 t = Xenia::NumOreTiers - 1; t >= 0; --t)
+		{
+			const FString Tt = FString::Printf(TEXT("%s %d"), Xenia::OreShort(t), P->OreCount[t]);
+			GetTextSize(Tt, TW, TH, Med, S);
+			OX -= TW;
+			DrawText(Tt, P->OreCount[t] > 0 ? Xenia::OreColor(t) : FLinearColor(0.5f, 0.5f, 0.55f, 0.8f), OX, H - 140 * S, Med, S);
+			OX -= 16 * S;
+		}
 		const FString K = FString::Printf(TEXT("KILLS  %d"), P->Kills);
 		GetTextSize(K, TW, TH, Big, S * 1.3f);
 		DrawText(K, FLinearColor(0.75f, 1.f, 0.2f), W - TW - 40 * S, H - 60 * S, Big, S * 1.3f);
 	}
 	if (P->OrePop > 0.f)
-		DrawText(FString::Printf(TEXT("+%d ore"), P->LastOreGain), FLinearColor(0.3f, 0.95f, 1.f, FMath::Min(1.f, P->OrePop)), CX + 24 * S, CY - 40 * S - (1.2f - P->OrePop) * 30 * S, Big, S * 1.2f);
+	{
+		FLinearColor OC = Xenia::OreColor(P->LastOreTier); OC.A = FMath::Min(1.f, P->OrePop);
+		DrawText(FString::Printf(TEXT("+%d %s"), P->LastOreGain, Xenia::OreName(P->LastOreTier)), OC, CX + 24 * S, CY - 40 * S - (1.2f - P->OrePop) * 30 * S, Big, S * 1.2f);
+	}
+
+	// underground: where am I, how deep, and what to do here
+	if (P->CaveT > 0.5f)
+	{
+		const int32 Ci = XeniaCaves::NearestCave(P->GetActorLocation(), 6000.f);
+		const float Depth = XeniaCaves::DepthBelowSurface(GetWorld(), P->GetActorLocation() - FVector(0, 0, 90)) / 100.f;
+		const int32 Tier = Xenia::OreTierForDepth(Depth * 100.f);
+		FLinearColor DC = Xenia::OreColor(Tier); DC.A = FMath::Clamp((P->CaveT - 0.5f) * 3.f, 0.f, 1.f);
+		const FString Where = FString::Printf(TEXT("%s   -   DEPTH %d m   -   %s"), Ci >= 0 ? *FString(XeniaCaveData::Caves[Ci].Name).ToUpper() : TEXT("UNDERGROUND"), FMath::RoundToInt(Depth), *FString(Xenia::OreName(Tier)).ToUpper());
+		DrawCentered(Where, 90 * S, Med, S * 1.15f, DC);
+		for (TActorIterator<AXeniaDigPlug> It(GetWorld()); It; ++It)
+			if (!It->bBroken && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 900.f)
+				DrawCentered(TEXT("CRACKED FLOOR  -  mine it (Right click / E) to dig deeper"), H * 0.62f, Med, S * 1.1f, Xenia::OreColor(2));
+		if (Ci >= 0 && XeniaCaveData::Caves[Ci].bPlug && FVector::Dist2D(XeniaCaveData::Caves[Ci].Updraft, P->GetActorLocation()) < 600.f && P->GetActorLocation().Z < XeniaCaveData::Caves[Ci].Updraft.Z + 400.f)
+			DrawCentered(TEXT("UPDRAFT  -  jump in to ride it back up"), H * 0.62f, Med, S * 1.1f, FLinearColor(0.5f, 0.9f, 1.f));
+	}
 
 	// mode / score (top-center)
 	if (GS)
@@ -227,6 +258,21 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		DrawLine(M.X - 6 * S, M.Y - 6 * S, M.X + 6 * S, M.Y + 6 * S, C, 3 * S); DrawLine(M.X + 6 * S, M.Y - 6 * S, M.X - 6 * S, M.Y + 6 * S, C, 3 * S);
 		const FString N = It->bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(It->CampIndex)) : FString::Printf(TEXT("%s  %d"), Xenia::CampName(It->CampIndex), It->Alive);
 		DrawText(N, C, M.X + 17 * S, M.Y - 9 * S, Med, S * 0.95f);
+	}
+	// cave entrances: a dark arch with the cave's deepest ore colour
+	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
+	{
+		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[c];
+		const FVector2D M = ToScreen(Cv.Mouth);
+		const FLinearColor CC = Xenia::OreColor(Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), Cv.Chamber - FVector(0, 0, 100))));
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.9f), M.X - 9 * S, M.Y - 7 * S, 18 * S, 14 * S);
+		for (int32 k = 0; k < 8; ++k)
+		{
+			const float A0 = PI + k * PI / 8, A1 = PI + (k + 1) * PI / 8;
+			DrawLine(M.X + FMath::Cos(A0) * 11 * S, M.Y + 4 * S + FMath::Sin(A0) * 11 * S, M.X + FMath::Cos(A1) * 11 * S, M.Y + 4 * S + FMath::Sin(A1) * 11 * S, CC, 3 * S);
+		}
+		DrawLine(M.X - 11 * S, M.Y + 4 * S, M.X - 11 * S, M.Y + 9 * S, CC, 3 * S); DrawLine(M.X + 11 * S, M.Y + 4 * S, M.X + 11 * S, M.Y + 9 * S, CC, 3 * S);
+		DrawText(FString::Printf(TEXT("%s (cave)"), Cv.Name), CC, M.X + 15 * S, M.Y - 2 * S, Med, S * 0.9f);
 	}
 	for (int32 i = 0; i < Xenia::NumRegions; ++i)
 	{

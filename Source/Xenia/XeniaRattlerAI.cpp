@@ -1,4 +1,5 @@
 #include "XeniaRattlerAI.h"
+#include "XeniaCave.h"
 #include "XeniaRattler.h"
 #include "XeniaCharacter.h"
 #include "XeniaCamp.h"
@@ -53,6 +54,7 @@ void UXeniaEQGen::GenerateItems(FEnvQueryInstance& QueryInstance) const
 	}
 	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(W);
 	const float Phase = FMath::FRand() * 30.f;
+	const float Up = XeniaCaves::CaveFactor(W, Center + FVector(0, 0, 60)) > 0.5f ? 220.f : 1500.f;   // under a cave roof: start below it
 	for (float R : Radii)
 		for (int32 a = 0; a < Angles; ++a)
 		{
@@ -61,7 +63,7 @@ void UXeniaEQGen::GenerateItems(FEnvQueryInstance& QueryInstance) const
 			FHitResult H;
 			FCollisionQueryParams Q(TEXT("XeniaEQ"), false);
 			for (TActorIterator<AXeniaCamp> It(W); It; ++It) Q.AddIgnoredActor(*It);   // ground, not the tops of camp rocks
-			if (W->LineTraceSingleByChannel(H, P + FVector(0, 0, 1500), P - FVector(0, 0, 2500), ECC_WorldStatic, Q)) P = H.ImpactPoint;
+			if (W->LineTraceSingleByChannel(H, P + FVector(0, 0, Up), P - FVector(0, 0, 2500), ECC_WorldStatic, Q)) P = H.ImpactPoint;
 			if (FMath::Abs(P.Z - Center.Z) > 450.f) continue;   // no ledges or pits
 			FNavLocation NL;
 			if (Nav && Nav->ProjectPointToNavigation(P, NL, FVector(120, 120, 200)) && FMath::Abs(NL.Location.Z - P.Z) < 150.f)

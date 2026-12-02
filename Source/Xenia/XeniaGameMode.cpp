@@ -8,6 +8,8 @@
 #include "XeniaSave.h"
 #include "XeniaCamp.h"
 #include "XeniaLoot.h"
+#include "XeniaCave.h"
+#include "XeniaCaveData.h"
 #include "GameFramework/PlayerState.h"
 #include "Camera/CameraComponent.h"
 #include "XeniaPlayerController.h"
@@ -45,7 +47,7 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else if (M == TEXT("duel")) Mode = EXeniaMode::Duel;
@@ -259,21 +261,21 @@ void AXeniaGameMode::StartPlay()
 		{1400, 500}, {1800, -900}, {600, -1600}, {-900, 1500}, {-1700, -600},
 		{3800, 2600}, {-3500, 3200}, {4200, -3600}, {-4400, -3000}, {600, 5200}, {7000, 400}, {-6800, 800}
 	};
-	const FLinearColor Tints[] = { {0.1f, 0.9f, 1.f}, {0.75f, 0.3f, 1.f}, {1.f, 0.65f, 0.1f} };
 	int32 i = 0;
 	for (const FVector2D& XY : OreSpots)
 	{
 		FVector G; GroundAt(XY, G);
-		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		SP.bDeferConstruction = false;
-		AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25)));
-		if (N) { N->Tint = Tints[i % 3]; N->Seed = 1000 + i * 7919; UGameplayStatics::FinishSpawningActor(N, FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25))); }
+		const FTransform T(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25));
+		AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), T);
+		if (N) { N->Tier = 0; N->Tint = Xenia::OreColor(0); N->Seed = 1000 + i * 7919; UGameplayStatics::FinishSpawningActor(N, T); }
 		++i;
 	}
+	SpawnCaves();
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
 	bCampTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest"));
-	if (bCampTest) bDemo = true;
+	bCaveTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
+	if (bCampTest || bCaveTest) bDemo = true;
 	if (Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop) SpawnCamps();
 	UpdateDuelBot();
 	if (Mode == EXeniaMode::Menu)
@@ -312,6 +314,7 @@ void AXeniaGameMode::Tick(float Dt)
 		}
 	}
 	if (bCampTest) { TickCampTest(Dt); return; }
+	if (bCaveTest) { TickCaveTest(Dt); return; }
 	if (bDemo) { TickDemo(Dt); return; }
 	if (DuelResetT > 0.f) { DuelResetT -= Dt; if (DuelResetT <= 0.f) ResetDuel(); }
 	if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount();
@@ -447,7 +450,8 @@ void AXeniaGameMode::SpawnCamps()
 	for (int32 i = 0; i < Xenia::NumCamps; ++i)
 	{
 		FVector G;
-		if (!GroundAt(Xenia::CampSpot(i), G)) G = FVector(Xenia::CampSpot(i), 0.f);
+		if (Xenia::CampInCave(i)) XeniaCaves::CaveFloor(GetWorld(), Xenia::CaveNestSpot(i), G);
+		else if (!GroundAt(Xenia::CampSpot(i), G)) G = FVector(Xenia::CampSpot(i), 0.f);
 		const FTransform T(FRotator(0, i * 70.f, 0), G);
 		if (AXeniaCamp* C = GetWorld()->SpawnActorDeferred<AXeniaCamp>(AXeniaCamp::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{
@@ -456,6 +460,169 @@ void AXeniaGameMode::SpawnCamps()
 		}
 	}
 	UE_LOG(LogXenia, Log, TEXT("XeniaCamps spawned=%d"), Xenia::NumCamps);
+}
+
+// ore by depth in the caves (tier from how far under the surface the node sits) and the dig plug
+void AXeniaGameMode::SpawnCaves()
+{
+	using namespace XeniaCaveData;
+	int32 Count[Xenia::NumOreTiers] = { 0, 0, 0, 0 };
+	for (int32 c = 0; c < NumCaves; ++c)
+	{
+		const FCave& C = Caves[c];
+		for (int32 k = 0; k < C.NumOres; ++k)
+		{
+			FVector G; XeniaCaves::CaveFloor(GetWorld(), C.Ores[k], G);
+			const int32 Tier = Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), G));
+			const FTransform T(FRotator(0, k * 61.f, 0), G - FVector(0, 0, 20));
+			if (AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), T))
+			{
+				N->Tier = (uint8)Tier; N->Tint = Xenia::OreColor(Tier); N->Seed = 5000 + c * 1000 + k * 7919;
+				UGameplayStatics::FinishSpawningActor(N, T);
+				++Count[Tier];
+			}
+		}
+		if (C.bPlug)
+		{
+			const FTransform T(C.Plug);
+			if (AXeniaDigPlug* P = GetWorld()->SpawnActorDeferred<AXeniaDigPlug>(AXeniaDigPlug::StaticClass(), T))
+			{
+				P->Radius = C.PlugR;
+				UGameplayStatics::FinishSpawningActor(P, T);
+			}
+		}
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaCaves ore fe=%d co=%d em=%d vo=%d"), Count[0], Count[1], Count[2], Count[3]);
+}
+
+// -XeniaCaveTest: an autopilot that walks into each cave, fights the nest, mines down through the tiers,
+// digs through the plug, and rides the updraft back up. Logs depth, ore and progress once a second.
+void AXeniaGameMode::TickCaveTest(float Dt)
+{
+	using namespace XeniaCaveData;
+	DemoT += Dt; CaveTestT += Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
+	if (!P || CaveTestCave >= NumCaves) return;
+	P->SetFiring(false); P->SetBeam(false);
+	if (P->bDead) { bCaveTestGo = false; return; }
+	const FCave& C = Caves[CaveTestCave];
+	AXeniaDigPlug* Plug = nullptr;
+	for (TActorIterator<AXeniaDigPlug> It(GetWorld()); It; ++It) Plug = *It;
+	auto Next = [&](const TCHAR* Why)
+	{
+		UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest done cave=%s why=%s t=%.0f"), C.Name, Why, CaveTestT);
+		++CaveTestCave; CaveTestStage = 0; CaveTestT = 0.f; bCaveTestGo = false;
+	};
+	if (DemoT < 3.f) return;
+	if (!bCaveTestGo)
+	{
+		// drop in on the surface 7 m outside the mouth, facing in
+		const FVector In = FRotator(0, C.MouthYaw, 0).Vector();
+		FVector G; GroundAt(FVector2D(C.Mouth - In * 700.f), G);
+		P->TeleportTo(G + FVector(0, 0, 120), In.Rotation());
+		PC->SetControlRotation(FRotator(-5, C.MouthYaw, 0));
+		bCaveTestGo = true; CaveTestT = 0.f; CaveLiftZ = -1e9f;
+		UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest go cave=%s"), C.Name);
+		return;
+	}
+	if (CaveTestT > 150.f) { Next(TEXT("timeout")); return; }
+	const FVector Me = P->GetActorLocation();
+	auto Steer = [&](const FVector& T) -> FVector
+	{
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(this, Me, T);
+		if (Path && Path->IsValid())
+			for (const FVector& Pt : Path->PathPoints) if (FVector::Dist(Pt, Me) > 120.f) return (Pt - Me).GetSafeNormal2D();
+		return (T - Me).GetSafeNormal2D();
+	};
+	auto MoveTo = [&](const FVector& T) { const FVector D = Steer(T); P->AddMovementInput(D, 1.f); PC->SetControlRotation(FRotator(-8, D.Rotation().Yaw, 0)); };
+	const FVector From = P->Cam->GetComponentLocation();
+	auto See = [&](AActor* A, const FVector& At) { FHitResult H; FCollisionQueryParams Q(TEXT("CaveTestLOS"), false, P); Q.AddIgnoredActor(A); return !GetWorld()->LineTraceSingleByChannel(H, From, At, ECC_Visibility, Q); };
+	// unstick
+	TestStuckT += Dt;
+	if (TestStuckT > 1.5f) { if (FVector::Dist2D(Me, TestLastPos) < 50.f && CaveTestStage != 2 && CaveTestStage != 4) P->Jump(); TestLastPos = Me; TestStuckT = 0.f; }
+	// 1) fight anything close that we can see
+	AXeniaRattler* Foe = nullptr; float FD = 2400.f;
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+		if (It->Health > 0.f) { const float D = FVector::Dist(It->GetActorLocation(), Me); if (D < FD && See(*It, It->GetActorLocation())) { FD = D; Foe = *It; } }
+	FString Doing;
+	if (Foe)
+	{
+		PC->SetControlRotation((Foe->GetActorLocation() + Foe->GetActorForwardVector() * 25.f - From).Rotation());
+		P->SetFiring(true);
+		if (FD > 1000.f) P->AddMovementInput(Steer(Foe->GetActorLocation()), 1.f);
+		Doing = TEXT("fight");
+	}
+	else
+	{
+		// 2) mine the nearest visible ore
+		AXeniaOreNode* Ore = nullptr; float OD = 1600.f;
+		for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
+		{
+			if (It->IsDepleted()) continue;
+			const FVector L = It->GetActorLocation() + FVector(0, 0, 70);
+			const float D = FVector::Dist(L, Me);
+			if (D < OD && FMath::Abs(L.Z - Me.Z) < 450.f && See(*It, L)) { OD = D; Ore = *It; }
+		}
+		AXeniaLootDrop* Loot = nullptr; float LD = 1500.f;
+		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
+			if (!It->For || It->For == P) { const float D = FVector::Dist(It->GetActorLocation(), Me); if (D < LD) { LD = D; Loot = *It; } }
+		if (Ore && CaveTestStage != 2 && CaveTestStage != 4)
+		{
+			const FVector L = Ore->GetActorLocation() + FVector(0, 0, 70);
+			PC->SetControlRotation((L - From).Rotation());
+			P->SetBeam(OD < 1400.f);
+			if (OD > 650.f) P->AddMovementInput(Steer(Ore->GetActorLocation()), 1.f);
+			Doing = FString::Printf(TEXT("mine %s"), Xenia::OreName(Ore->Tier));
+		}
+		else if (Loot && CaveTestStage != 2 && CaveTestStage != 4) { MoveTo(Loot->GetActorLocation()); Doing = TEXT("loot"); }
+		else
+		{
+			switch (CaveTestStage)
+			{
+			case 0:   // reach the (first) chamber
+				if (FVector::Dist(Me, C.Nest) > 450.f) { MoveTo(C.Nest); Doing = TEXT("to chamber"); }
+				else if (C.bPlug && Plug) { CaveTestStage = 1; UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest reached chamber, heading to plug")); }
+				else { Next(TEXT("chamber cleared and mined")); return; }
+				break;
+			case 1:   // dig through the plug
+				if (!Plug || Plug->bBroken) { CaveTestStage = 2; break; }
+				if (FVector::Dist2D(Me, Plug->GetActorLocation()) > 420.f) { MoveTo(Plug->GetActorLocation()); Doing = TEXT("to plug"); }
+				else { PC->SetControlRotation((Plug->GetActorLocation() + FVector(0, 0, 10) - From).Rotation()); P->SetBeam(true); Doing = FString::Printf(TEXT("dig %.0f"), Plug->Health); }
+				break;
+			case 2:   // drop down the shaft
+				if (Me.Z > C.Plug.Z - 600.f) { P->AddMovementInput((C.Plug - Me).GetSafeNormal2D(), 1.f); Doing = TEXT("drop"); }
+				else { CaveTestStage = 3; UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest dropped into the deep pocket z=%.0f depth=%.0f"), Me.Z, XeniaCaves::DepthBelowSurface(GetWorld(), Me)); }
+				break;
+			case 3:   // deep ore is mined by rule 2; then ride the updraft
+				if (FVector::Dist2D(Me, C.Updraft) > 110.f) { MoveTo(C.Updraft); Doing = TEXT("to vent"); }
+				else { P->Jump(); CaveTestStage = 4; CaveLiftZ = Me.Z; Doing = TEXT("jump vent"); }
+				break;
+			case 4:   // riding up
+				CaveLiftZ = FMath::Max(CaveLiftZ, Me.Z);
+				Doing = TEXT("riding");
+				if (Me.Z > C.Plug.Z + 50.f && P->GetCharacterMovement()->IsMovingOnGround())
+				{
+					UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest updraft ok top_z=%.0f landed=%s"), CaveLiftZ, *Me.ToCompactString());
+					Next(TEXT("rode the updraft out"));
+					return;
+				}
+				if (CaveTestT > 140.f || (P->GetCharacterMovement()->IsMovingOnGround() && Me.Z < C.Plug.Z - 600.f && P->GetVelocity().Z == 0.f && CaveLiftZ > Me.Z + 50.f))
+				{ CaveTestStage = 3; UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest updraft fell back top_z=%.0f"), CaveLiftZ); }
+				break;
+			}
+		}
+	}
+	DemoLogT -= Dt;
+	if (DemoLogT <= 0.f)
+	{
+		DemoLogT = 1.f;
+		int32 Alive = 0;
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->Health > 0.f && It->CampIndex == Xenia::NumSurfaceCamps + CaveTestCave) ++Alive;
+		UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest t=%.0f cave=%s stage=%d doing=\"%s\" z=%.0f depth=%.0f cavet=%.2f nest_alive=%d hp=%.0f ore_value=%d fe=%d co=%d em=%d vo=%d plug=%s fps=%.0f"),
+			CaveTestT, C.Name, CaveTestStage, *Doing, Me.Z, XeniaCaves::DepthBelowSurface(GetWorld(), Me), P->CaveT, Alive, P->Health, P->Ore,
+			P->OreCount[0], P->OreCount[1], P->OreCount[2], P->OreCount[3], Plug ? (Plug->bBroken ? TEXT("broken") : *FString::Printf(TEXT("%.0f"), Plug->Health)) : TEXT("-"), 1.f / FMath::Max(Dt, 0.0001f));
+	}
 }
 
 void AXeniaGameMode::ReportNoise(const FVector& Loc, float Radius, AActor* Source)
@@ -533,7 +700,7 @@ void AXeniaGameMode::TickCampTest(float Dt)
 		else if (TestCleared <= TestCamp)
 		{
 			TestCleared = TestCamp + 1;
-			if (TestCamp + 1 < Xenia::NumCamps) { TestCamp++; TestIdleT = 4.f; }
+			if (TestCamp + 1 < Xenia::NumSurfaceCamps) { TestCamp++; TestIdleT = 4.f; }
 		}
 	}
 	DemoLogT -= Dt;

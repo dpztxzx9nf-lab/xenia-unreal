@@ -56,6 +56,7 @@ void AXeniaCamp::BuildProps()
 	if (!Hub) return;
 	bPropsBuilt = true;
 	FRandomStream S(4100 + CampIndex * 77);
+	const bool bCave = Xenia::CampInCave(CampIndex);
 	auto Add = [&](UStaticMesh* M, const FVector& Loc, const FVector& Sc, const FRotator& Rot, UMaterialInterface* Mat, bool bCollide)
 	{
 		if (!M) return (UStaticMeshComponent*)nullptr;
@@ -73,14 +74,15 @@ void AXeniaCamp::BuildProps()
 		FHitResult H;
 		const FVector W = GetActorTransform().TransformPosition(Loc);
 		FCollisionQueryParams Q; Q.AddIgnoredActor(this);
-		if (GetWorld()->LineTraceSingleByChannel(H, W + FVector(0, 0, 1200), W - FVector(0, 0, 1500), ECC_WorldStatic, Q))
+		const float Up = bCave ? 150.f : 1200.f;   // in a cave, start under the ceiling
+		if (GetWorld()->LineTraceSingleByChannel(H, W + FVector(0, 0, Up), W - FVector(0, 0, 1500), ECC_WorldStatic, Q))
 			C->SetWorldLocation(FVector(W.X, W.Y, H.ImpactPoint.Z + Loc.Z));
 		Props.Add(C);
 		return C;
 	};
 	// six cover rocks on a ring with wide gaps between them (cover for spitters and for the player,
 	// never a wall: every rock is ~60 degrees from the next so there is always a way in)
-	const int32 NumRocks = 6;
+	const int32 NumRocks = bCave ? 0 : 6;   // cave nests use the cave walls as cover
 	for (int32 i = 0; i < NumRocks; ++i)
 	{
 		const float Ang = (i + S.FRandRange(-0.12f, 0.12f)) * 2.f * PI / NumRocks;
@@ -91,11 +93,11 @@ void AXeniaCamp::BuildProps()
 	}
 	// crystal spires (landmarks you can spot from afar)
 	UMaterialInstanceDynamic* Glow = AXeniaFX::Glow(this, FLinearColor(1.f, 0.16f, 0.04f), 1.6f);
-	for (int32 i = 0; i < 4; ++i)
+	for (int32 i = 0; i < (bCave ? 3 : 4); ++i)
 	{
 		const float Ang = S.FRandRange(0, 2 * PI);
-		const float R = S.FRandRange(300.f, 700.f);
-		Add(Hub->Crystal ? Hub->Crystal.Get() : Hub->Cone.Get(), FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, 0), FVector(1.2f, 1.2f, S.FRandRange(3.5f, 6.f)), FRotator(S.FRandRange(-12, 12), 0, S.FRandRange(-12, 12)), Glow, true);
+		const float R = bCave ? S.FRandRange(250.f, 450.f) : S.FRandRange(300.f, 700.f);
+		Add(Hub->Crystal ? Hub->Crystal.Get() : Hub->Cone.Get(), FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, 0), FVector(1.2f, 1.2f, bCave ? S.FRandRange(1.8f, 2.8f) : S.FRandRange(3.5f, 6.f)), FRotator(S.FRandRange(-12, 12), 0, S.FRandRange(-12, 12)), Glow, true);
 	}
 	// the nest: a glowing egg pile
 	for (int32 i = 0; i < 6; ++i)
@@ -104,9 +106,10 @@ void AXeniaCamp::BuildProps()
 
 AXeniaRattler* AXeniaCamp::SpawnMember(int32 Kind, const FVector2D& Offset)
 {
-	FVector P = GetActorLocation() + FVector(Offset, 0.f);
+	const bool bCave = Xenia::CampInCave(CampIndex);
+	FVector P = GetActorLocation() + FVector(bCave ? Offset * 0.6f : Offset, 0.f);
 	FHitResult H;
-	if (GetWorld()->LineTraceSingleByChannel(H, P + FVector(0, 0, 1500), P - FVector(0, 0, 2500), ECC_WorldStatic)) P = H.ImpactPoint;
+	if (GetWorld()->LineTraceSingleByChannel(H, P + FVector(0, 0, bCave ? 150 : 1500), P - FVector(0, 0, 2500), ECC_WorldStatic)) P = H.ImpactPoint;
 	P.Z += Kind == (int32)ERattlerKind::Alpha ? 110.f : 80.f;
 	const FTransform T(FRotator(0, FMath::FRand() * 360.f, 0), P);
 	AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
@@ -126,7 +129,9 @@ void AXeniaCamp::Populate()
 	AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	const int32 Humans = GM ? FMath::Max(1, GM->HumanCount()) : 1;
 	const int32 Pack = Humans > 1 ? 5 : 3;   // co-op: bigger pack (and tougher, via Scale)
-	SpawnMember((int32)ERattlerKind::Alpha, FVector2D(0, 0));
+	// cave nests: the two shallower ones are leaderless broods, the deepest has an Alpha
+	if (!Xenia::CampInCave(CampIndex) || CampIndex == Xenia::NumCamps - 1) SpawnMember((int32)ERattlerKind::Alpha, FVector2D(0, 0));
+	else SpawnMember((int32)ERattlerKind::Biter, FVector2D(0, 0));
 	for (int32 i = 0; i < Pack; ++i)
 	{
 		const float Ang = i * 2.f * PI / Pack;
@@ -164,7 +169,8 @@ void AXeniaCamp::Alert(AActor* Toward, const TCHAR* Why)
 void AXeniaCamp::HearNoise(const FVector& Loc, float Radius, AActor* Source)
 {
 	if (bCleared || bAlert) return;
-	if (FVector::Dist2D(Loc, GetActorLocation()) < Radius) Alert(Source, TEXT("gunfire"));
+	const float D = Xenia::CampInCave(CampIndex) ? FVector::Dist(Loc, GetActorLocation()) * 1.6f : FVector::Dist2D(Loc, GetActorLocation());   // rock muffles
+	if (D < Radius) Alert(Source, TEXT("gunfire"));
 }
 
 void AXeniaCamp::OnMemberHurt(AXeniaRattler* R, AXeniaCharacter* By)
@@ -224,7 +230,7 @@ void AXeniaCamp::Tick(float Dt)
 		{
 			// don't pop a pack on top of someone
 			bool bNear = false;
-			for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bIsBot && FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 3000.f) bNear = true;
+			for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bIsBot && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 3000.f) bNear = true;
 			if (bNear) RespawnT = 10.f; else Populate();
 		}
 		return;
@@ -246,7 +252,7 @@ void AXeniaCamp::Tick(float Dt)
 	{
 		ScanT = 0.4f;
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
-			if (!It->bIsBot && !It->bDead && FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 2600.f) { Alert(*It, TEXT("proximity")); break; }
+			if (!It->bIsBot && !It->bDead && (Xenia::CampInCave(CampIndex) ? FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 1900.f : FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 2600.f)) { Alert(*It, TEXT("proximity")); break; }
 	}
 	// a pack that lost everyone calms down
 	if (bAlert && ScanT <= 0.f)
@@ -254,7 +260,7 @@ void AXeniaCamp::Tick(float Dt)
 		ScanT = 1.f;
 		bool bAny = false;
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
-			if (!It->bIsBot && !It->bDead && FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 7000.f) bAny = true;
+			if (!It->bIsBot && !It->bDead && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 7000.f) bAny = true;
 		if (!bAny) bAlert = false;
 	}
 }
