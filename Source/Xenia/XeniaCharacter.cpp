@@ -35,6 +35,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "XeniaFeel.h"
+#include "XeniaItems.h"
+#include "GameFramework/GameModeBase.h"
 
 static const FLinearColor TracerCol(0.25f, 0.95f, 1.0f);
 static const FLinearColor BeamCol(1.0f, 0.55f, 0.1f);
@@ -149,6 +151,19 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BeamWear, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, ShotsTaken, COND_OwnerOnly);
 	DOREPLIFETIME(AXeniaCharacter, bReloading);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Inv, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Stash, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Blueprint, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, HotSel);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, bItems, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, bHoldingGun);
+	DOREPLIFETIME(AXeniaCharacter, Shield);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, ItemUseT, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, ItemUseDur, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, StimT, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, ProtectLeft);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, PackSlots, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, CurAttach);
 }
 
 void AXeniaCharacter::BeginPlay()
@@ -195,7 +210,13 @@ void AXeniaCharacter::ApplyLook()
 void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 {
 	const FString AccountName = Loadout.Name;
+	const FXeniaLoadout Before = Loadout;
 	Loadout = L;
+	if (bItems)
+	{
+		// v0.8: the gun in your hands is the hotbar item, never whatever the loadout screen says (no free spawns)
+		Loadout.Weapon = Before.Weapon; Loadout.bLootGun = Before.bLootGun; Loadout.Gun = Before.Gun;
+	}
 	Loadout.Weapon = FMath::Min<uint8>(L.Weapon, Xenia::NumWeapons - 1);
 	Loadout.Perk = FMath::Min<uint8>(L.Perk, Xenia::NumPerks - 1);
 	Loadout.Gun.Maker = FMath::Min<uint8>(L.Gun.Maker, Xenia::NumMakers - 1);
@@ -203,7 +224,7 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 	Loadout.Gun.Rarity = FMath::Min<uint8>(L.Gun.Rarity, Xenia::NumRarities - 1);
 	Loadout.Gun.Perk = FMath::Min<uint8>(L.Gun.Perk, Xenia::NumGunPerks - 1);
 	// a joined client may only use loot guns its sealed profile vouched for or the host issued this session
-	if (Loadout.bLootGun && !bIsBot && IsPlayerControlled() && !IsLocallyControlled() && !KnownGuns.Contains(Loadout.Gun))
+	if (!bItems && Loadout.bLootGun && !bIsBot && IsPlayerControlled() && !IsLocallyControlled() && !KnownGuns.Contains(Loadout.Gun))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("XeniaTrust %s loot gun not vouched for: using the stock weapon"), *L.Name);
 		Loadout.bLootGun = false;
@@ -225,10 +246,10 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 		if (*It != this && It->Loadout.Name == Loadout.Name) { Loadout.Name = Loadout.Name.Left(14) + TEXT(" 2"); break; }
 	ApplyStats();
 	ApplyLook();
-	ReseatMag();
+	if (!bItems) ReseatMag();
 }
 
-void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { SetLoadoutServer(L); }
+void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { if (RpcGate(TEXT("ServerSetLoadout"))) SetLoadoutServer(L); }
 
 void AXeniaCharacter::SendSavedLoadout()
 {
@@ -242,10 +263,12 @@ void AXeniaCharacter::SendSavedLoadout()
 void AXeniaCharacter::RefreshWeapon()
 {
 	CurWeapon = Loadout.bLootGun ? Xenia::GunStats(Loadout.Gun) : Xenia::Weapon(Loadout.Weapon);
+	if (CurAttach) Xenia::ApplyAttach(CurWeapon, CurAttach);
 }
 
 FString AXeniaCharacter::WeaponLabel() const
 {
+	if (bItems) { const FXeniaItem* H = Held(); return H ? Xenia::ItemLabel(*H) : FString(TEXT("Empty hands")); }
 	if (!Loadout.bLootGun) return Xenia::Weapon(Loadout.Weapon).Name;
 	return FString::Printf(TEXT("%s %s  [%s]"), Xenia::RarityName(Loadout.Gun.Rarity), *Xenia::GunName(Loadout.Gun), Xenia::GunPerkName(Loadout.Gun.Perk));
 }
@@ -359,6 +382,14 @@ void AXeniaCharacter::BindActionKeys()
 	IC->BindKey(XS::GetKey(XS::Rotate), IE_Pressed, this, &AXeniaCharacter::BuildRotate);
 	IC->BindKey(XS::GetKey(XS::Remove), IE_Pressed, this, &AXeniaCharacter::RemoveDown);
 	IC->BindKey(XS::GetKey(XS::Interact), IE_Pressed, this, &AXeniaCharacter::InteractDown);
+	// v0.8 hotbar: 1-6 pick a slot (the wheel and Q step through them outside build mode)
+	const FKey Num[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
+	for (int32 i = 0; i < Xenia::HotSlots; ++i)
+	{
+		FInputKeyBinding KB(FInputChord(Num[i]), IE_Pressed);
+		KB.KeyDelegate.GetDelegateForManualSet().BindLambda([this, i]() { if (!bBuild) SelectSlot(i); });
+		IC->KeyBindings.Add(KB);
+	}
 }
 
 void AXeniaCharacter::Move(float F, float R)
@@ -565,6 +596,7 @@ void AXeniaCharacter::ServerFire_Implementation(FVector_NetQuantize Start, const
 void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVector>& Dirs)
 {
 	// the server's magazine is the only one that counts (anti-cheat): no round, no shot
+	if (!bIsBot && !HoldingGun()) return;   // v0.8: a heal or gadget in hand
 	if (!bIsBot)
 	{
 		if (Mag < 0) ReseatMag();
@@ -684,8 +716,8 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 		{
 			const float Was = BeamWear;
 			BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
-			if (Was > 0.f && BeamWear <= 0.f) ClientBaseMsg(TEXT("Mining beam worn out: it mines slowly until you repair it at a Workbench"), false);
-			else if (Was > 20.f && BeamWear <= 20.f) ClientBaseMsg(TEXT("Mining beam at 20%: repair it at a Workbench"), false);
+			if (Was > 0.f && BeamWear <= 0.f) ClientBaseMsg(TEXT("Mining beam worn out: it mines slowly until you repair it at a Gear Bench"), false);
+			else if (Was > 20.f && BeamWear <= 20.f) ClientBaseMsg(TEXT("Mining beam at 20%: repair it at a Gear Bench"), false);
 		}
 		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn : 20.f;
 		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
@@ -759,7 +791,25 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	if (!HasAuthority() || bDead || Amount <= 0.f) return 0.f;
 	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
 	bool bCrit = false;
-	if (Shooter)
+	const bool bBlast = Ev.DamageTypeClass && Ev.DamageTypeClass->IsChildOf(UXeniaBlastDamage::StaticClass());
+	if (Shooter && Shooter != this && PvPAllowed(Shooter))
+	{
+		// new-player protection (v0.8): attacking another player ends your own; a protected player can't be hurt by players
+		if (Shooter->IsProtected()) Shooter->EndProtection(TEXT("you attacked a player"));
+		if (IsProtected())
+		{
+			if (Shooter->IsPlayerControlled()) Shooter->ClientBaseMsg(FString::Printf(TEXT("%s is a new player (protected for their first hour)"), *DisplayName()), false);
+			return 0.f;
+		}
+	}
+	if (Shooter && bBlast)
+	{
+		// a grenade keeps its own numbers; against players the PvP rules still apply
+		if (Shooter != this && !PvPAllowed(Shooter)) return 0.f;
+		if (Shooter == this) Amount *= 0.5f;   // your own grenade stings
+		else { LastPvPAttacker = Shooter; LastPvPHitAt = GetWorld()->GetTimeSeconds(); }
+	}
+	else if (Shooter)
 	{
 		// open PvP (v0.7): only in the always-on world, and never inside the safe zone round the landing site
 		// (neither the shooter nor the target may be in it, so nobody can snipe out of spawn)
@@ -779,6 +829,8 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 		LastPvPAttacker = Shooter; LastPvPHitAt = GetWorld()->GetTimeSeconds();
 	}
 	else if (const AXeniaGameMode* GM2 = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) Amount *= GM2->TestArmor();
+	if (Shield > 0.f) { const float Soak = FMath::Min(Shield, Amount); Shield -= Soak; Amount -= Soak; if (Amount <= 0.f) { ClientHurt(Soak, Causer ? Causer->GetActorLocation() : GetActorLocation()); if (Shooter && Shooter != this && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(false, false, GetActorLocation(), this); return Soak; } }
+	if (ItemUseT > 0.f && UseKind == Xenia::IT_MedKit) { ItemUseT = 0.f; ItemUseDur = 0.f; ClientBaseMsg(TEXT("Healing interrupted"), false); }
 	Health = FMath::Max(0.f, Health - Amount);
 	static const bool bDmgLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
 	if (bDmgLog) UE_LOG(LogTemp, Log, TEXT("XeniaHurt amount=%.0f causer=%s at=%s"), Amount, *GetNameSafe(Causer), Causer ? *Causer->GetActorLocation().ToCompactString() : TEXT("-"));
@@ -808,7 +860,9 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 		AXeniaCharacter* KillerChar = Cast<AXeniaCharacter>(Causer);
 		bPvPDeath = KillerChar && KillerChar != this && !KillerChar->bIsBot;
 	}
-	DropBag();
+	if (bItems) { SyncHeldMag(); InvBeforeDeath = Inv; ItemUseT = 0.f; ItemUseDur = 0.f; Shield = 0.f; StimT = 0.f; }
+	if (IsProtected()) ClientBaseMsg(TEXT("New-player protection: you kept everything you were carrying"), true);
+	else DropBag();
 	bFiring = bBeam = false; bBeamOn = false;
 	OnRep_Dead();
 	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->OnCharacterKilled(this, Causer);
@@ -852,6 +906,13 @@ void AXeniaCharacter::Respawn()
 	bDead = false;
 	OnRep_Dead();
 	TeleportForRespawn(Loc, Yaw);
+	if (bItems)
+	{
+		// back with whatever you kept: slot 1 (insured) first, else the first gun you still have
+		int32 Pick = 0;
+		if (!(Inv.IsValidIndex(0) && Inv[0].Kind == Xenia::IT_Gun)) for (int32 i = 1; i < Xenia::HotSlots; ++i) if (Inv.IsValidIndex(i) && Inv[i].Kind == Xenia::IT_Gun) { Pick = i; break; }
+		EquipSlot(Pick);
+	}
 }
 
 void AXeniaCharacter::Landed(const FHitResult& Hit)
@@ -880,6 +941,7 @@ void AXeniaCharacter::Tick(float Dt)
 	{
 		if (EmberT > 0.f) EmberT = FMath::Max(0.f, EmberT - Dt);
 		TickAmmoServer(Dt);
+		if (bItems) TickItemsServer(Dt);
 		if (bDead) { DeadTimer -= Dt; if (DeadTimer <= 0.f) Respawn(); }
 		else
 		{
@@ -913,7 +975,8 @@ void AXeniaCharacter::Tick(float Dt)
 	// while shooting/mining, face the camera direction (shooter style); otherwise face movement
 	M->bOrientRotationToMovement = !bAimNow;
 	M->bUseControllerDesiredRotation = bAimNow;
-	const float SpeedMul = (Loadout.Perk == 1 ? 1.12f : 1.f) * (GunPerk() == Xenia::GP_Swift ? 1.f + 0.1f * GunPerkF() : 1.f);
+	const float SpeedMul = (Loadout.Perk == 1 ? 1.12f : 1.f) * (GunPerk() == Xenia::GP_Swift ? 1.f + 0.1f * GunPerkF() : 1.f) * (StimT > 0.f ? 1.22f : 1.f) * (ItemUseT > 0.f ? 0.55f : 1.f);
+	if (Gun && Gun->IsVisible() != bHoldingGun) Gun->SetVisibility(bHoldingGun);
 	M->MaxWalkSpeed = (bAdsNow ? 330.f : (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f))) * SpeedMul;   // aiming down sights: slow and steady
 
 	if (bLocal)
@@ -1036,6 +1099,13 @@ void AXeniaCharacter::WriteLedger()
 	E.Ammo = SrvAmmo; E.Tut = Tut;
 	E.Rounds = FMath::Min(Xenia::MaxRounds, Rounds + StoredMagRounds()); E.MagRounds = FMath::Max(0, Mag); E.BeamWear = BeamWear;
 	E.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
+	if (bItems)
+	{
+		SyncHeldMag();
+		E.bItemsInit = true; E.Inv = Inv; E.Stash = Stash; E.Blueprint = Blueprint; E.PackSlots = PackSlots;
+		E.InvAtLogin = InvAtLogin; E.InvBeforeDeath = InvBeforeDeath; E.PlaySeconds = PlaySeconds; E.bProtectOff = bProtectOff;
+		E.MagRounds = 0; E.Rounds = FMath::Min(Xenia::MaxRounds, Rounds);   // magazines live in the gun items
+	}
 	UXeniaSave::Get()->Ledger.Add(AccountId, E);
 	UXeniaSave::MarkDirty();
 }
@@ -1060,6 +1130,8 @@ void AXeniaCharacter::LoadLedger(const FString& Id, const FString& Name)
 	SetLoadoutServer(Loadout);
 	SetAmmoState(E.Rounds, E.MagRounds, E.BeamWear);
 	E.Rounds = Rounds; E.MagRounds = Mag; E.BeamWear = BeamWear;
+	InitItems(E);   // v0.8 real items (first time: a starter kit, and old Armory guns move into the Storage Crate)
+	E.bItemsInit = true; E.Inv = Inv; E.Stash = Stash; E.PackSlots = PackSlots; E.InvAtLogin = InvAtLogin;
 	UXeniaSave::Get()->Ledger.Add(Id, E);
 	UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s record: mag=%d reserve=%d beam=%.0f"), *Name, Mag, Rounds, BeamWear);
 	ClientWallet(E, UXeniaSave::Get()->Ledger.Num() > 0 && E.LastSeenUnix > 0 ? FString::Printf(TEXT("Welcome back, %s."), *Name) : FString::Printf(TEXT("Welcome to the Xenia server, %s. Everything you earn here is kept by the server."), *Name));
@@ -1136,7 +1208,7 @@ void AXeniaCharacter::ClientAmmo_Implementation(int32 Delta)
 
 const uint8* AXeniaCharacter::Palette(int32& Num)
 {
-	static const uint8 P[] = { XeniaBase::P_Floor, XeniaBase::P_Wall, XeniaBase::P_Door, XeniaBase::P_Turret, XeniaBase::P_Workbench, XeniaBase::P_Drill, XeniaBase::P_Refinery, XeniaBase::P_Tandem };
+	static const uint8 P[] = { XeniaBase::P_Floor, XeniaBase::P_Wall, XeniaBase::P_Door, XeniaBase::P_Turret, XeniaBase::P_Workbench, XeniaBase::P_Crate, XeniaBase::P_Drill, XeniaBase::P_Refinery, XeniaBase::P_Tandem };
 	Num = UE_ARRAY_COUNT(P);
 	return P;
 }
@@ -1234,7 +1306,7 @@ bool AXeniaCharacter::CraftReady(FString& Why) const
 {
 	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
 		if (It->Type == XeniaBase::P_Workbench && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < XeniaBase::CraftRange) return true;
-	Why = TEXT("Stand at a Workbench to craft");
+	Why = TEXT("Stand at a Gear Bench to craft");
 	return false;
 }
 
@@ -1299,18 +1371,18 @@ bool AXeniaCharacter::StartReloadServer()
 	if (bDead || bReloading || bIsBot) return false;
 	if (Mag < 0) ReseatMag();
 	if (Mag >= MagSize()) return false;
-	if (Rounds <= 0 && !InfiniteRounds()) { ClientBaseMsg(TEXT("Out of rounds: loot Rattlers or craft an ammo box at a Workbench"), false); return false; }
+	if (Rounds <= 0 && !InfiniteRounds()) { ClientBaseMsg(TEXT("Out of rounds: loot Rattlers or craft an ammo box at a Gear Bench"), false); return false; }
 	bReloading = true;
 	ReloadDur = ReloadLeft = FMath::Max(0.3f, Weapon().Reload);
 	return true;
 }
 
-void AXeniaCharacter::ServerReload_Implementation() { StartReloadServer(); }
+void AXeniaCharacter::ServerReload_Implementation() { if (RpcGate(TEXT("ServerReload"))) StartReloadServer(); }
 
 void AXeniaCharacter::StartReload()
 {
 	if (bDead || bReloading || LocalReloadT > 0.f || ShownMag() >= MagSize()) return;
-	if (Rounds <= 0 && !InfiniteRounds()) { BaseMsg = TEXT("Out of rounds: loot Rattlers or craft an ammo box at a Workbench"); bBaseMsgOk = false; BaseMsgT = 2.5f; return; }
+	if (Rounds <= 0 && !InfiniteRounds()) { BaseMsg = TEXT("Out of rounds: loot Rattlers or craft an ammo box at a Gear Bench"); bBaseMsgOk = false; BaseMsgT = 2.5f; return; }
 	LocalReloadDur = LocalReloadT = FMath::Max(0.3f, Weapon().Reload);   // the bar starts at once; the server runs the real clock
 	if (HasAuthority()) StartReloadServer(); else ServerReload();
 }
@@ -1378,6 +1450,7 @@ void AXeniaCharacter::DoUseAmmo()
 
 void AXeniaCharacter::ServerBuild_Implementation(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At)
 {
+	if (!RpcGate(TEXT("ServerBuild"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	if (!B || bDead || FVector::Dist(At, GetActorLocation()) > 3500.f) return;
 	FString Msg;
@@ -1387,6 +1460,7 @@ void AXeniaCharacter::ServerBuild_Implementation(uint8 Type, int32 X, int32 Y, u
 
 void AXeniaCharacter::ServerRemovePiece_Implementation(AXeniaPiece* P)
 {
+	if (!RpcGate(TEXT("ServerRemovePiece"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	if (!B || !P || FVector::Dist(P->GetActorLocation(), GetActorLocation()) > 3500.f) return;
 	FString Msg; const bool bOk = B->TryRemove(this, P, Msg);
@@ -1395,6 +1469,7 @@ void AXeniaCharacter::ServerRemovePiece_Implementation(AXeniaPiece* P)
 
 void AXeniaCharacter::ServerUpgradePiece_Implementation(AXeniaPiece* P)
 {
+	if (!RpcGate(TEXT("ServerUpgradePiece"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	if (!B) return;
 	FString Msg; const bool bOk = B->TryUpgrade(this, P, Msg);
@@ -1403,6 +1478,7 @@ void AXeniaCharacter::ServerUpgradePiece_Implementation(AXeniaPiece* P)
 
 void AXeniaCharacter::ServerCoreUp_Implementation()
 {
+	if (!RpcGate(TEXT("ServerCoreUp"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	if (!B) return;
 	FString Msg; const bool bOk = B->TryCoreUp(this, Msg);
@@ -1411,9 +1487,10 @@ void AXeniaCharacter::ServerCoreUp_Implementation()
 
 void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 {
+	if (!RpcGate(TEXT("ServerCraft"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	FString Msg;
-	if (!B || !B->bClaimed) { ClientBaseMsg(TEXT("Claim a plot and build a Workbench first"), false); return; }
+	if (!B || !B->bClaimed) { ClientBaseMsg(TEXT("Claim a plot and build a Gear Bench first"), false); return; }
 	if (!CraftReady(Msg)) { ClientBaseMsg(Msg, false); return; }
 	int32 C[4];
 	if (Kind == 0)   // forge a gun: A = type, B = rarity
@@ -1422,12 +1499,14 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 		if (B->CoreTier < XeniaBase::GunTier(Rar)) { ClientBaseMsg(FString::Printf(TEXT("%s guns need core tier %d"), Xenia::RarityName(Rar), XeniaBase::GunTier(Rar)), false); return; }
 		XeniaBase::GunCost(Rar, C);
 		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
-		Spend(C);
 		FRandomStream R(FMath::Rand());
 		FXeniaGun G = Xenia::RollGun(R, Rar, 0);
 		G.Type = (uint8)Type; G.Rarity = (uint8)Rar;
+		if (bItems && !CanAdd(Xenia::MakeGunItem(G))) { ClientBaseMsg(TEXT("No room: free a hotbar or backpack slot (Tab)"), false); return; }
+		Spend(C);
 		NoteKnownGun(G);
-		ClientGetLoot(G, false);
+		if (bItems) AddItem(Xenia::MakeGunItem(G), TEXT("craft"));
+		else ClientGetLoot(G, false);
 		ClientBaseMsg(FString::Printf(TEXT("Forged: %s %s"), Xenia::RarityName(Rar), *Xenia::GunName(G)), true);
 		if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("%s forged a %s %s"), *DisplayName(), Xenia::RarityName(Rar), *Xenia::GunName(G)));
 		UE_LOG(LogTemp, Log, TEXT("XeniaCraft gun rarity=%s name=%s"), Xenia::RarityName(Rar), *Xenia::GunName(G));
@@ -1486,6 +1565,7 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 
 void AXeniaCharacter::ServerUseAmmo_Implementation()
 {
+	if (!RpcGate(TEXT("ServerUseAmmo"))) return;
 	if (bServerLedger) { if (SrvAmmo <= 0) return; --SrvAmmo; }
 	EmberT = XeniaBase::EmberRoundsSeconds;
 	ClientBaseMsg(TEXT("Charged Rounds loaded: +20% damage for 4 minutes"), true);
@@ -1493,6 +1573,7 @@ void AXeniaCharacter::ServerUseAmmo_Implementation()
 
 void AXeniaCharacter::ServerRepairAll_Implementation()
 {
+	if (!RpcGate(TEXT("ServerRepairAll"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	if (!B || !B->bClaimed) return;
 	FString Msg; const bool bOk = B->TryRepairAll(this, Msg);
@@ -1557,6 +1638,7 @@ void AXeniaCharacter::DropBag()
 	const int32 Was[4] = { Carry[0], Carry[1], Carry[2], Carry[3] };
 	for (int32 t = 0; t < 4; ++t) { Bag->Ore[t] = Carry[t]; Carry[t] = 0; }
 	Bag->Guns = CarryGuns; Bag->NumGuns = CarryGuns.Num(); CarryGuns.Reset();
+	if (bItems) MoveItemsToCapsule(Bag);
 	Bag->Owner = this; Bag->OwnerName = DisplayName(); Bag->ExpireAt = Now + AXeniaBag::BagSeconds;
 	Bag->bPvPDrop = bPvPDeath;
 	LastBag = Bag; BagAt = At; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
@@ -1723,4 +1805,513 @@ void AXeniaCharacter::TickTut(float Dt)
 		const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 		if (B->NextRaidAt <= 0.f || B->NextRaidAt > Now + 120.f) B->NextRaidAt = Now + 120.f;
 	}
+}
+
+// ================================================================== v0.8 real items: hotbar, backpack, Storage Crate, Gear Bench
+// The server owns every item. Guns, heals and gadgets are things you carry (and lose in your loot capsule when you go
+// down), never free spawns: the loadout screen only changes your look, and a saved loadout is a blueprint the Gear
+// Bench restocks from your crate or by crafting.
+
+bool AXeniaCharacter::RpcGate(const TCHAR* What)
+{
+	const UWorld* W = GetWorld();
+	if (!W) return true;
+	const float Now = W->GetRealTimeSeconds();
+	RpcTokens = FMath::Min(20.f, RpcTokens + (Now - RpcLastT) * 8.f);
+	RpcLastT = Now;
+	if (RpcTokens < 1.f)
+	{
+		if (RpcDropped++ % 50 == 0) UE_LOG(LogTemp, Warning, TEXT("XeniaRpcLimit %s acct=%s call=%s dropped=%d"), *DisplayName(), *AccountId, What, RpcDropped);
+		return false;
+	}
+	RpcTokens -= 1.f;
+	return true;
+}
+
+void AXeniaCharacter::InitItems(const FXeniaLedger& E)
+{
+	bItems = true;
+	PackSlots = FMath::Clamp(E.PackSlots, Xenia::BasePack, Xenia::MaxPack);
+	if (E.bItemsInit)
+	{
+		Inv = E.Inv; Stash = E.Stash; Blueprint = E.Blueprint; InvBeforeDeath = E.InvBeforeDeath;
+		PlaySeconds = E.PlaySeconds; bProtectOff = E.bProtectOff;
+	}
+	else
+	{
+		// first time on real items: a starter kit. Anything from the old Armory waits in the Storage Crate.
+		Inv.Reset(); Stash.Reset(); Blueprint.Reset();
+		Inv.SetNum(InvSize());
+		Inv[0] = Loadout.bLootGun ? Xenia::MakeGunItem(Loadout.Gun) : Xenia::MakeStockGun(Loadout.Weapon);
+		Inv[0].Mag = -1;   // full
+		Inv[1] = Xenia::MakeItem(Xenia::IT_MedKit, 2);
+		Inv[2] = Xenia::MakeItem(Xenia::IT_Grenade, 1);
+		for (const FXeniaGun& G : KnownGuns) { if (Stash.Num() >= Xenia::MaxStash) break; if (Loadout.bLootGun && G == Loadout.Gun) continue; Stash.Add(Xenia::MakeGunItem(G)); }
+		for (const FXeniaGun& G : CarryGuns) { if (Stash.Num() >= Xenia::MaxStash) break; Stash.Add(Xenia::MakeGunItem(G)); }
+		CarryGuns.Reset();
+		// players who were here before v0.8 aren't new: no protection for them
+		PlaySeconds = E.LastSeenUnix > 0 ? Xenia::ProtectSeconds : 0.f;
+		bProtectOff = false;
+	}
+	Inv.SetNum(InvSize());
+	for (FXeniaItem& It : Inv) { if (It.IsEmpty()) It = FXeniaItem(); else if (!It.Uid) It.Uid = XeniaItems::NewUid(); }
+	for (FXeniaItem& It : Stash) if (!It.Uid) It.Uid = XeniaItems::NewUid();
+	if (!E.bItemsInit)
+	{
+		for (const FXeniaItem& It : Inv) if (!It.IsEmpty()) XeniaItems::Log(this, TEXT("starter"), It);
+		for (const FXeniaItem& It : Stash) XeniaItems::Log(this, TEXT("migrate_armory"), It);
+	}
+	InvAtLogin = Inv;
+	ProtectLeft = (!bProtectOff && PlaySeconds < Xenia::ProtectSeconds) ? Xenia::ProtectSeconds - PlaySeconds : 0.f;
+	EquippedUid = 0; HotSel = 0;
+	EquipSlot(0);
+	UE_LOG(LogTemp, Log, TEXT("XeniaItems %s init inv=%d stash=%d pack=%d protect=%.0f"), *DisplayName(), Inv.FilterByPredicate([](const FXeniaItem& I) { return !I.IsEmpty(); }).Num(), Stash.Num(), PackSlots, ProtectLeft);
+}
+
+void AXeniaCharacter::StartTestItems()
+{
+	FXeniaLedger E;
+	InitItems(E);
+}
+
+bool AXeniaCharacter::CanAdd(const FXeniaItem& It) const
+{
+	if (It.IsEmpty()) return false;
+	const int32 Stack = Xenia::ItemStack(It.Kind);
+	int32 Room = 0;
+	for (int32 i = 0; i < InvSize() && i < Inv.Num(); ++i)
+	{
+		if (Inv[i].IsEmpty()) Room += Stack;
+		else if (Stack > 1 && Inv[i].Kind == It.Kind) Room += FMath::Max(0, Stack - Inv[i].Count);
+		if (Room >= It.Count) return true;
+	}
+	return Room >= It.Count;
+}
+
+bool AXeniaCharacter::AddItem(FXeniaItem It, const TCHAR* Why)
+{
+	if (!HasAuthority() || !bItems || It.IsEmpty()) return false;
+	Inv.SetNum(InvSize());
+	if (!CanAdd(It)) return false;
+	if (!It.Uid) It.Uid = XeniaItems::NewUid();
+	XeniaItems::Log(this, Why, It);
+	const int32 Stack = Xenia::ItemStack(It.Kind);
+	const bool bHeldWasEmpty = !Held();
+	if (Stack > 1)
+		for (int32 i = 0; i < Inv.Num() && It.Count > 0; ++i)
+			if (!Inv[i].IsEmpty() && Inv[i].Kind == It.Kind && Inv[i].Count < Stack) { const int32 N = FMath::Min(Stack - Inv[i].Count, It.Count); Inv[i].Count += N; It.Count -= N; }
+	for (int32 i = 0; i < Inv.Num() && It.Count > 0; ++i)
+		if (Inv[i].IsEmpty())
+		{
+			FXeniaItem Put = It; Put.Count = FMath::Min(Stack, It.Count); It.Count -= Put.Count;
+			if (It.Count > 0) Put.Uid = XeniaItems::NewUid();
+			Inv[i] = Put;
+		}
+	if (bHeldWasEmpty && Held()) EquipSlot(HotSel);
+	return true;
+}
+
+bool AXeniaCharacter::StashAdd(FXeniaItem It)
+{
+	if (It.IsEmpty()) return false;
+	const int32 Stack = Xenia::ItemStack(It.Kind);
+	if (Stack > 1)
+		for (FXeniaItem& S : Stash)
+			if (S.Kind == It.Kind && S.Count < Stack) { const int32 N = FMath::Min(Stack - S.Count, It.Count); S.Count += N; It.Count -= N; if (It.Count <= 0) return true; }
+	if (Stash.Num() >= Xenia::MaxStash) return false;
+	Stash.Add(It);
+	return true;
+}
+
+void AXeniaCharacter::SyncHeldMag()
+{
+	if (!HasAuthority() || !bItems || !EquippedUid) return;
+	for (FXeniaItem& It : Inv) if (It.Uid == EquippedUid && It.Kind == Xenia::IT_Gun) { if (Mag >= 0) It.Mag = Mag; return; }
+}
+
+void AXeniaCharacter::EquipSlot(int32 Slot)
+{
+	if (!HasAuthority() || !bItems) return;
+	Inv.SetNum(InvSize());
+	SyncHeldMag();
+	HotSel = (uint8)FMath::Clamp(Slot, 0, Xenia::HotSlots - 1);
+	ItemUseT = ItemUseDur = 0.f;
+	const FXeniaItem* H = Held();
+	if (H && H->Kind == Xenia::IT_Gun)
+	{
+		const bool bSame = H->Uid == EquippedUid;
+		if (Xenia::IsStockGun(H->Gun)) { Loadout.bLootGun = false; Loadout.Weapon = H->Gun.Type; }
+		else { Loadout.bLootGun = true; Loadout.Gun = H->Gun; }
+		CurAttach = H->Attach;
+		RefreshWeapon();
+		ApplyStats();
+		if (!bSame)
+		{
+			bReloading = false; ReloadLeft = 0.f;
+			Mag = H->Mag < 0 || InfiniteRounds() ? MagSize() : FMath::Min(H->Mag, MagSize());
+			SeatedGun = GunIdentity(Loadout);
+			EquippedUid = H->Uid;
+			// switching never refills the magazine for free: a part-empty gun needs a normal timed reload
+			if (!InfiniteRounds() && Mag < MagSize() && Rounds > 0 && !bDead) StartReloadServer();
+		}
+		else if (Mag > MagSize()) { Rounds = FMath::Min(Xenia::MaxRounds, Rounds + Mag - MagSize()); Mag = MagSize(); }
+	}
+	else
+	{
+		EquippedUid = 0; CurAttach = 0; bReloading = false; ReloadLeft = 0.f;
+	}
+	bHoldingGun = HoldingGun();
+}
+
+void AXeniaCharacter::SelectSlot(int32 Slot)
+{
+	if (!bItems || bDead || Slot < 0 || Slot >= Xenia::HotSlots) return;
+	if (Slot == HotSel && HasAuthority()) return;
+	HotSel = (uint8)Slot;   // shows at once; the server confirms
+	bFiring = false;
+	if (HasAuthority()) EquipSlot(Slot); else ServerSelectSlot((uint8)Slot);
+}
+
+void AXeniaCharacter::NextSlot(int32 Dir)
+{
+	if (!bItems) return;
+	SelectSlot((HotSel + Xenia::HotSlots + (Dir >= 0 ? 1 : -1)) % Xenia::HotSlots);
+}
+
+void AXeniaCharacter::UseHeld()
+{
+	if (!bItems || bDead) return;
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	if (Now < ItemLocalNext) return;
+	ItemLocalNext = Now + 0.25f;
+	if (HasAuthority()) UseItemServer(); else ServerUseItem();
+}
+
+void AXeniaCharacter::ServerSelectSlot_Implementation(uint8 Slot) { if (RpcGate(TEXT("ServerSelectSlot")) && Slot < Xenia::HotSlots) EquipSlot(Slot); }
+void AXeniaCharacter::ServerUseItem_Implementation() { if (RpcGate(TEXT("ServerUseItem"))) UseItemServer(); }
+
+static void ConsumeOne(AXeniaCharacter* C, int32 Slot, const TCHAR* Why)
+{
+	FXeniaItem& It = C->Inv[Slot];
+	FXeniaItem One = It; One.Count = 1;
+	XeniaItems::Log(C, Why, One);
+	if (--It.Count <= 0) It = FXeniaItem();
+	C->bHoldingGun = C->HoldingGun();
+}
+
+void AXeniaCharacter::UseItemServer()
+{
+	if (!HasAuthority() || !bItems || bDead) return;
+	const FXeniaItem* H = Held();
+	if (!H || H->Kind == Xenia::IT_Gun) return;
+	const UWorld* W = GetWorld();
+	const float Now = W->GetTimeSeconds();
+	if (Now < ItemCd) return;
+	ItemCd = Now + 0.5f;
+	switch (H->Kind)
+	{
+	case Xenia::IT_MedKit:
+		if (Health >= MaxHealth) { ClientBaseMsg(TEXT("Already at full health"), false); return; }
+		if (ItemUseT > 0.f) return;
+		UseKind = Xenia::IT_MedKit; ItemUseT = ItemUseDur = 3.f; return;
+	case Xenia::IT_Shield:
+		if (Shield >= Xenia::MaxShield) { ClientBaseMsg(TEXT("Shield is full"), false); return; }
+		if (ItemUseT > 0.f) return;
+		UseKind = Xenia::IT_Shield; ItemUseT = ItemUseDur = 1.5f; return;
+	case Xenia::IT_Stim:
+		ConsumeOne(this, HotSel, TEXT("use"));
+		Health = FMath::Min(MaxHealth, Health + 25.f); StimT = 6.f;
+		return;
+	case Xenia::IT_Grenade:
+	{
+		const FRotator Aim = GetBaseAimRotation();
+		const FVector From = Muzzle() + Aim.Vector() * 40.f;
+		FActorSpawnParameters SP; SP.Owner = this; SP.Instigator = this; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AXeniaGrenade* G = GetWorld()->SpawnActor<AXeniaGrenade>(AXeniaGrenade::StaticClass(), From, FRotator::ZeroRotator, SP))
+		{
+			G->Vel = Aim.Vector() * 1500.f + FVector(0, 0, 350.f) + GetVelocity() * 0.5f;
+			G->Thrower = this;
+			ConsumeOne(this, HotSel, TEXT("use"));
+			UE_LOG(LogTemp, Log, TEXT("XeniaItems %s threw a grenade"), *DisplayName());
+		}
+		return;
+	}
+	case Xenia::IT_Cover:
+	{
+		const float Yaw = GetControlRotation().Yaw;
+		FVector At = GetActorLocation() + FRotator(0, Yaw, 0).Vector() * 220.f;
+		FHitResult GH; FCollisionQueryParams Q(TEXT("CoverGround"), false, this);
+		if (W->LineTraceSingleByChannel(GH, At + FVector(0, 0, 150), At - FVector(0, 0, 600), ECC_WorldStatic, Q)) At = GH.ImpactPoint;
+		else { ClientBaseMsg(TEXT("No ground there for cover"), false); return; }
+		FActorSpawnParameters SP; SP.Owner = this; SP.Instigator = this; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+		if (GetWorld()->SpawnActor<AXeniaCover>(AXeniaCover::StaticClass(), At + FVector(0, 0, 92.f), FRotator(0, Yaw + 90.f, 0), SP))
+		{
+			ConsumeOne(this, HotSel, TEXT("use"));
+			UE_LOG(LogTemp, Log, TEXT("XeniaItems %s placed cover"), *DisplayName());
+		}
+		else ClientBaseMsg(TEXT("No room for cover there"), false);
+		return;
+	}
+	default: return;
+	}
+}
+
+void AXeniaCharacter::FinishUse()
+{
+	const FXeniaItem* H = Held();
+	if (!H || H->Kind != UseKind) return;
+	ConsumeOne(this, HotSel, TEXT("use"));
+	if (UseKind == Xenia::IT_MedKit) Health = FMath::Min(MaxHealth, Health + 60.f);
+	else if (UseKind == Xenia::IT_Shield) Shield = FMath::Min(Xenia::MaxShield, Shield + 25.f);
+	UE_LOG(LogTemp, Log, TEXT("XeniaItems %s used %s hp=%.0f shield=%.0f"), *DisplayName(), Xenia::ItemName(UseKind), Health, Shield);
+	UseKind = 0;
+}
+
+void AXeniaCharacter::TickItemsServer(float Dt)
+{
+	if (Inv.Num() != InvSize()) Inv.SetNum(InvSize());
+	if (FullMsgT > 0.f) FullMsgT -= Dt;
+	if (StimT > 0.f) StimT = FMath::Max(0.f, StimT - Dt);
+	if (!bDead && IsPlayerControlled()) PlaySeconds += Dt;
+	const float P = (!bProtectOff && PlaySeconds < Xenia::ProtectSeconds) ? Xenia::ProtectSeconds - PlaySeconds : 0.f;
+	if (ProtectLeft > 0.f && P <= 0.f && !bProtectOff) ClientBaseMsg(TEXT("Your new-player protection has ended. Players can hurt you now."), false);
+	if (FMath::Abs(P - ProtectLeft) > 1.f || P == 0.f) ProtectLeft = P;
+	if (ItemUseT > 0.f)
+	{
+		const FXeniaItem* H = Held();
+		if (bDead || !H || H->Kind != UseKind) { ItemUseT = ItemUseDur = 0.f; }
+		else if ((ItemUseT -= Dt) <= 0.f) { ItemUseT = ItemUseDur = 0.f; FinishUse(); }
+	}
+	const bool bG = HoldingGun();
+	if (bHoldingGun != bG) bHoldingGun = bG;
+}
+
+void AXeniaCharacter::EndProtection(const TCHAR* Why)
+{
+	if (!IsProtected()) return;
+	bProtectOff = true; ProtectLeft = 0.f;
+	ClientBaseMsg(FString::Printf(TEXT("New-player protection ended: %s"), Why), false);
+	UE_LOG(LogTemp, Log, TEXT("XeniaProtect %s ended (%s)"), *DisplayName(), Why);
+}
+
+void AXeniaCharacter::ServerMoveItem_Implementation(uint8 From, uint8 To)
+{
+	if (!RpcGate(TEXT("ServerMoveItem")) || !bItems || bDead) return;
+	Inv.SetNum(InvSize());
+	if (From >= Inv.Num() || To >= Inv.Num() || From == To) return;
+	SyncHeldMag();
+	FXeniaItem& A = Inv[From]; FXeniaItem& B = Inv[To];
+	const int32 Stack = Xenia::ItemStack(A.Kind);
+	if (!A.IsEmpty() && !B.IsEmpty() && A.Kind == B.Kind && Stack > 1 && B.Count < Stack)
+	{
+		const int32 N = FMath::Min(Stack - B.Count, A.Count); B.Count += N; A.Count -= N;
+		if (A.Count <= 0) A = FXeniaItem();
+	}
+	else Swap(A, B);
+	XeniaItems::LogText(FString::Printf(TEXT("move acct=%s name=%s from=%d to=%d"), *AccountId, *DisplayName(), From, To));
+	EquipSlot(HotSel);
+}
+
+void AXeniaCharacter::ServerDropItem_Implementation(uint8 Slot)
+{
+	if (!RpcGate(TEXT("ServerDropItem")) || !bItems || bDead || Slot >= Inv.Num() || Inv[Slot].IsEmpty()) return;
+	SyncHeldMag();
+	FXeniaItem It = Inv[Slot];
+	Inv[Slot] = FXeniaItem();
+	const FVector At = GetActorLocation() + GetActorForwardVector() * 120.f - FVector(0, 0, 60.f);
+	AXeniaLootDrop* D = GetWorld()->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), FTransform(At));
+	if (D)
+	{
+		D->Full = It;
+		if (It.Kind == Xenia::IT_Gun) D->Gun = It.Gun; else { D->ItemKind = It.Kind; D->ItemCount = It.Count; }
+		D->FinishSpawning(FTransform(At));
+	}
+	XeniaItems::Log(this, TEXT("drop"), It);
+	EquipSlot(HotSel);
+}
+
+bool AXeniaCharacter::NearPiece(uint8 Type, float Range) const
+{
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+		if (It->Type == Type && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < Range) return true;
+	return false;
+}
+
+void AXeniaCharacter::ServerStoreItem_Implementation(uint8 Slot)
+{
+	if (!RpcGate(TEXT("ServerStoreItem")) || !bItems || bDead || Slot >= Inv.Num() || Inv[Slot].IsEmpty()) return;
+	if (!NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange)) { ClientBaseMsg(TEXT("Stand at your Storage Crate to store items"), false); return; }
+	SyncHeldMag();
+	if (!StashAdd(Inv[Slot])) { ClientBaseMsg(TEXT("Storage Crate is full"), false); return; }
+	XeniaItems::Log(this, TEXT("store"), Inv[Slot]);
+	Inv[Slot] = FXeniaItem();
+	EquipSlot(HotSel);
+}
+
+void AXeniaCharacter::ServerTakeStash_Implementation(uint8 Index)
+{
+	if (!RpcGate(TEXT("ServerTakeStash")) || !bItems || bDead || !Stash.IsValidIndex(Index)) return;
+	if (!NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange)) { ClientBaseMsg(TEXT("Stand at your Storage Crate to take items"), false); return; }
+	const FXeniaItem It = Stash[Index];
+	if (!CanAdd(It)) { ClientBaseMsg(TEXT("No room: free a hotbar or backpack slot"), false); return; }
+	Stash.RemoveAt(Index);
+	AddItem(It, TEXT("take"));
+}
+
+void AXeniaCharacter::ServerBench_Implementation(uint8 Op, uint8 A, uint8 B)
+{
+	if (!RpcGate(TEXT("ServerBench")) || !bItems || bDead) return;
+	bool bOk = false;
+	const FString Msg = BenchOp(Op, A, B, bOk);
+	if (!Msg.IsEmpty()) ClientBaseMsg(Msg, bOk);
+}
+
+FString AXeniaCharacter::BenchOp(uint8 Op, uint8 A, uint8 B, bool& bOk)
+{
+	bOk = false;
+	if (!NearPiece(XeniaBase::P_Workbench, XeniaBase::CraftRange)) return TEXT("Stand at your Gear Bench");
+	Inv.SetNum(InvSize());
+	int32 C[4] = { 0, 0, 0, 0 };
+	switch (Op)
+	{
+	case 0:   // craft a heal or gadget
+	{
+		if (A <= Xenia::IT_Gun || A >= Xenia::NumItemKinds) return FString();
+		Xenia::ItemCost(A, C);
+		if (!CanAfford(C)) return FString::Printf(TEXT("%s needs %s"), Xenia::ItemName(A), *XeniaBase::CostText(C));
+		const FXeniaItem It = Xenia::MakeItem(A, 1);
+		if (!CanAdd(It)) return TEXT("No room: free a hotbar or backpack slot");
+		Spend(C); AddItem(It, TEXT("craft"));
+		bOk = true; return FString::Printf(TEXT("Crafted a %s"), Xenia::ItemName(A));
+	}
+	case 1:   // rarity up the gun in slot A
+	{
+		if (!Inv.IsValidIndex(A) || Inv[A].Kind != Xenia::IT_Gun) return TEXT("Pick a gun to upgrade");
+		FXeniaItem& It = Inv[A];
+		const int32 To = It.Gun.Rarity + 1;
+		if (To >= Xenia::NumRarities) return TEXT("Already the best rarity");
+		const AXeniaBase* Bs = AXeniaBase::Get(GetWorld());
+		const int32 Need = FMath::Max(1, To);
+		if (!Bs || Bs->CoreTier < Need) return FString::Printf(TEXT("%s guns need a tier %d core"), Xenia::RarityName(To), Need);
+		Xenia::RarityUpCost(To, C);
+		if (!CanAfford(C)) return FString::Printf(TEXT("Upgrade to %s needs %s"), Xenia::RarityName(To), *XeniaBase::CostText(C));
+		Spend(C);
+		SyncHeldMag();
+		FXeniaGun G = It.Gun;
+		if (Xenia::IsStockGun(G)) { FRandomStream R(FMath::Rand()); const uint8 Ty = G.Type; G = Xenia::RollGun(R, To, 0); G.Type = Ty; }
+		G.Rarity = (uint8)To;
+		It.Gun = G;
+		XeniaItems::Log(this, TEXT("rarity_up"), It);
+		NoteKnownGun(G);
+		EquippedUid = (A == HotSel) ? 0 : EquippedUid;   // re-seat with the new stats (keeps its magazine)
+		EquipSlot(HotSel);
+		bOk = true; return FString::Printf(TEXT("Upgraded to %s"), Xenia::RarityName(To));
+	}
+	case 2:   // fit attachment B to the gun in slot A
+	{
+		if (!Inv.IsValidIndex(A) || Inv[A].Kind != Xenia::IT_Gun) return TEXT("Pick a gun for the attachment");
+		if (B == 0 || B >= Xenia::NumAttach) return FString();
+		if (Inv[A].Attach == B) return TEXT("Already fitted");
+		Xenia::AttachCost(B, C);
+		if (!CanAfford(C)) return FString::Printf(TEXT("%s needs %s"), Xenia::AttachName(B), *XeniaBase::CostText(C));
+		Spend(C);
+		SyncHeldMag();
+		Inv[A].Attach = B;
+		XeniaItems::Log(this, TEXT("attach"), Inv[A]);
+		if (A == HotSel) EquippedUid = 0;
+		EquipSlot(HotSel);
+		bOk = true; return FString::Printf(TEXT("Fitted %s"), Xenia::AttachName(B));
+	}
+	case 3:   // save the hotbar as the loadout blueprint
+	{
+		Blueprint.Reset();
+		for (int32 i = 0; i < Xenia::HotSlots; ++i) { FXeniaItem T = Inv[i]; T.Mag = 0; T.Uid = 0; Blueprint.Add(T); }
+		bOk = true; return TEXT("Loadout blueprint saved: Restock refills your hotbar from the crate, or crafts what's missing");
+	}
+	case 4: return Restock(bOk);
+	case 5:   // backpack +2
+	{
+		if (PackSlots >= Xenia::MaxPack) return TEXT("Backpack is as big as it gets");
+		Xenia::PackCost(PackSlots, C);
+		if (!CanAfford(C)) return FString::Printf(TEXT("Bigger backpack needs %s"), *XeniaBase::CostText(C));
+		Spend(C); PackSlots += 2; Inv.SetNum(InvSize());
+		bOk = true; return FString::Printf(TEXT("Backpack now holds %d"), PackSlots);
+	}
+	default: return FString();
+	}
+}
+
+FString AXeniaCharacter::Restock(bool& bOk)
+{
+	bOk = false;
+	if (Blueprint.Num() == 0) return TEXT("No blueprint yet: set up your hotbar and press Save blueprint");
+	const bool bCrate = NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange * 3.f);
+	int32 FromCrate = 0, Crafted = 0, Missing = 0;
+	for (int32 i = 0; i < Xenia::HotSlots && i < Blueprint.Num(); ++i)
+	{
+		const FXeniaItem& Want = Blueprint[i];
+		if (Want.IsEmpty()) continue;
+		FXeniaItem& Have = Inv[i];
+		if (!Have.IsEmpty() && Have.Kind != Want.Kind) { ++Missing; continue; }   // the slot holds something else; leave it
+		if (Want.Kind == Xenia::IT_Gun)
+		{
+			if (!Have.IsEmpty()) continue;
+			int32 Pick = INDEX_NONE;
+			if (bCrate) for (int32 s = 0; s < Stash.Num(); ++s) if (Stash[s].Kind == Xenia::IT_Gun && Stash[s].Gun == Want.Gun) { Pick = s; break; }
+			if (bCrate && Pick == INDEX_NONE) for (int32 s = 0; s < Stash.Num(); ++s) if (Stash[s].Kind == Xenia::IT_Gun && Stash[s].Gun.Type == Want.Gun.Type) { Pick = s; break; }
+			if (Pick != INDEX_NONE) { Have = Stash[Pick]; Stash.RemoveAt(Pick); XeniaItems::Log(this, TEXT("restock_crate"), Have); ++FromCrate; continue; }
+			int32 C[4]; Xenia::ItemCost(Xenia::IT_Gun, C);
+			if (CanAfford(C)) { Spend(C); Have = Xenia::MakeStockGun(Want.Gun.Type); Have.Uid = XeniaItems::NewUid(); Have.Mag = 0; XeniaItems::Log(this, TEXT("restock_craft"), Have); ++Crafted; }
+			else ++Missing;
+			continue;
+		}
+		const int32 Target = FMath::Min(Want.Count, Xenia::ItemStack(Want.Kind));
+		int32 Need = Target - (Have.IsEmpty() ? 0 : Have.Count);
+		if (Need <= 0) continue;
+		if (Have.IsEmpty()) { Have = Xenia::MakeItem(Want.Kind, 0); Have.Uid = XeniaItems::NewUid(); }
+		if (bCrate)
+			for (int32 s = Stash.Num() - 1; s >= 0 && Need > 0; --s)
+				if (Stash[s].Kind == Want.Kind)
+				{
+					const int32 N = FMath::Min(Need, Stash[s].Count);
+					Have.Count += N; Stash[s].Count -= N; Need -= N; FromCrate += N;
+					if (Stash[s].Count <= 0) Stash.RemoveAt(s);
+				}
+		int32 C[4]; Xenia::ItemCost(Want.Kind, C);
+		while (Need > 0 && CanAfford(C)) { Spend(C); ++Have.Count; --Need; ++Crafted; }
+		if (Need > 0) Missing += Need;
+		if (Have.Count <= 0) Have = FXeniaItem(); else XeniaItems::Log(this, TEXT("restock"), Have);
+	}
+	EquipSlot(HotSel);
+	bOk = Missing == 0;
+	return FString::Printf(TEXT("Restocked: %d from the crate, %d crafted%s"), FromCrate, Crafted, Missing ? *FString::Printf(TEXT(", %d missing (not enough ore)"), Missing) : TEXT(""));
+}
+
+int32 AXeniaCharacter::RestoreInv(bool bDeath)
+{
+	if (!HasAuthority() || !bItems) return -1;
+	const TArray<FXeniaItem>& Src = bDeath ? InvBeforeDeath : InvAtLogin;
+	if (Src.Num() == 0) return 0;
+	Inv = Src; Inv.SetNum(InvSize());
+	int32 N = 0;
+	for (const FXeniaItem& It : Inv) if (!It.IsEmpty()) { ++N; XeniaItems::Log(this, bDeath ? TEXT("admin_restore_death") : TEXT("admin_restore_login"), It); }
+	EquippedUid = 0;
+	EquipSlot(0);
+	return N;
+}
+
+void AXeniaCharacter::MoveItemsToCapsule(AXeniaBag* Bag)
+{
+	// v0.8: everything you carry goes in the loot capsule, except the insured slot 1
+	if (!Bag) return;
+	SyncHeldMag();
+	for (int32 i = 0; i < Inv.Num(); ++i)
+	{
+		if (i == Xenia::InsuredSlot || Inv[i].IsEmpty()) continue;
+		Bag->Items.Add(Inv[i]);
+		XeniaItems::Log(this, TEXT("death_drop"), Inv[i], FString::Printf(TEXT("pvp=%d"), bPvPDeath ? 1 : 0));
+		Inv[i] = FXeniaItem();
+	}
+	Bag->NumItems = Bag->Items.Num(); Bag->OwnerAccount = AccountId;
+	EquippedUid = 0;
 }

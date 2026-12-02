@@ -1,8 +1,8 @@
-# v0.3 handoff: package Shipping and STAGE it (never touches C:\Projects\Xenia or the Desktop).
-# Then: install-staged.ps1 swaps the stage into C:\Projects\Xenia only when Xenia isn't running;
+# v0.3 handoff: package Shipping and STAGE it (never touches the install folder or the Desktop).
+# Then: install-staged.ps1 swaps the stage into the install folder only when Xenia isn't running;
 # shiptests.ps1 runs the packaged tests (only when nobody is playing).
 param([string]$Zip)
-$u='C:\Users\Golf\engine-test\unreal'; $f="$u\fastiter"; . "$f\paths.ps1"
+$u = if ($env:XENIA_WORK) { $env:XENIA_WORK } else { Split-Path (Split-Path (Split-Path $PSScriptRoot)) }; $f="$u\fastiter"; . "$f\paths.ps1"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
 if ($Zip) { & "$u\compile.ps1" -Zip $Zip }
 $sw=[Diagnostics.Stopwatch]::StartNew()

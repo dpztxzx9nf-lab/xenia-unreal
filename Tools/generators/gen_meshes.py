@@ -1,5 +1,7 @@
 import numpy as np, json, base64, struct, math, os
-OUT = '/workspace/xenia-unreal-slice/assets/mesh'
+import os
+ROOT = os.environ.get('XENIA_SLICE_ROOT', os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
+OUT = os.path.join(ROOT, 'assets', 'mesh')
 rng = np.random.default_rng(42)
 
 def write_gltf(name, pos, nrm, uv, idx):
@@ -194,4 +196,4 @@ for j in range(N-1):
 tri = np.array(tri)
 write_gltf('SM_Terrain', pos, smooth_normals(pos, tri), np.stack([X.ravel()/4, Z.ravel()/4], 1), tri)
 print('height range', h.min(), h.max(), 'center', h[(N*N)//2])
-np.save('/workspace/xenia-unreal-slice/assets/terrain_h.npy', h.reshape(N, N))
+np.save(os.path.join(ROOT, 'assets', 'terrain_h.npy'), h.reshape(N, N))

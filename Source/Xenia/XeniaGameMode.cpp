@@ -13,6 +13,8 @@
 #include "XeniaBase.h"
 #include "XeniaBag.h"
 #include "XeniaAccount.h"
+#include "XeniaItems.h"
+#include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Engine/OverlapResult.h"
 #include "Components/StaticMeshComponent.h"
@@ -57,9 +59,9 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
 	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test"))) && !Xenia::IsServerProcess();
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
@@ -107,6 +109,7 @@ void AXeniaGameMode::PreLogin(const FString& Options, const FString& Address, co
 	if (!XeniaTicket::Check(UGameplayStatics::ParseOption(Options, TEXT("XT")), Id, Name, Why)) { ErrorMessage = Why; UE_LOG(LogXenia, Log, TEXT("XeniaServer refused a join: %s"), *Why); return; }
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 		if (const AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(It->Get()); PC && PC->AccountId == Id) { ErrorMessage = TEXT("You're already in the Xenia server on another PC."); return; }
+	if (const FString* Ban = UXeniaSave::Get()->Bans.Find(Id)) { ErrorMessage = FString::Printf(TEXT("This account is banned from the Xenia server%s"), Ban->IsEmpty() ? TEXT(".") : *FString::Printf(TEXT(": %s"), **Ban)); UE_LOG(LogXenia, Log, TEXT("XeniaServer refused banned account %s"), *Name); return; }
 }
 
 FString AXeniaGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
@@ -149,7 +152,7 @@ void AXeniaGameMode::TickRestart(float Dt)
 		if (RestartLeft <= M && RestartWarned > M) { RestartWarned = M; Warn(M); break; }
 	if (RestartLeft <= 0.f)
 	{
-		WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store();
+		SealAllCapsules(); WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store();
 		UE_LOG(LogXenia, Log, TEXT("XeniaServer restarting now (world saved)"));
 		RestartLeft = 1e9f;   // once
 		FPlatformMisc::RequestExit(false, TEXT("XeniaServer restart"));
@@ -203,7 +206,7 @@ void AXeniaGameMode::TickIdle(float Dt)
 
 void AXeniaGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (bServerWorld) { WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store(); UE_LOG(LogXenia, Log, TEXT("XeniaServer saved the world on shutdown")); }
+	if (bServerWorld) { SealAllCapsules(); WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store(); UE_LOG(LogXenia, Log, TEXT("XeniaServer saved the world on shutdown")); }
 	Super::EndPlay(Reason);
 }
 
@@ -341,7 +344,7 @@ void AXeniaGameMode::StartPlay()
 		GS->Mode = Mode;
 		GS->Humans = HumanCount();
 		GS->bRange = bRange && !bServerWorld;
-		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")));
+		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")));
 	}
 	// ore nodes in a loose ring around the landing site, plus a few farther out
 	const FVector2D OreSpots[] = {
@@ -402,6 +405,7 @@ void AXeniaGameMode::Tick(float Dt)
 		// the always-on world saves itself: player ledgers every 30 s, and the world file whenever something changed
 		if ((LedgerT -= Dt) <= 0.f) { LedgerT = 30.f; WriteAllLedgers(); }
 		TickRestart(Dt);
+		TickAdmin(Dt);
 		TickHealth(Dt);
 		TickIdle(Dt);
 		UXeniaSave::FlushIfDirty(Dt);
@@ -1108,4 +1112,153 @@ void AXeniaGameMode::TickRaidTest(AXeniaCharacter* P, APlayerController* PC, AXe
 	case 3027: L(FString::Printf(TEXT("deposited fe_gain=%d guns=%d"), P->Bank[0] - BankBefore, P->CarryGuns.Num())); BaseView(P, PC, B); UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest done")); BaseStep = 1000; return;
 	}
 	++BaseStep;
+}
+
+// ------------------------------------------------------------------ v0.8 admin console + capsules on shutdown
+FString AXeniaGameMode::ControlDir() const
+{
+	FString Dir; if (!FParse::Value(FCommandLine::Get(), TEXT("XeniaControlDir="), Dir)) Dir = FPaths::ProjectSavedDir();
+	return Dir;
+}
+
+void AXeniaGameMode::SealAllCapsules()
+{
+	// a restart must never eat a loot capsule: everything still lying out goes home first
+	TArray<AXeniaBag*> Bags;
+	for (TActorIterator<AXeniaBag> It(GetWorld()); It; ++It) if (It->Items.Num() > 0) Bags.Add(*It);
+	for (AXeniaBag* B : Bags) B->SealAndReturn();
+	if (Bags.Num()) UE_LOG(LogXenia, Log, TEXT("XeniaServer sealed %d loot capsules before saving"), Bags.Num());
+}
+
+void AXeniaGameMode::TickAdmin(float Dt)
+{
+	if ((AdminCheckT -= Dt) > 0.f) return;
+	AdminCheckT = 1.f;
+	const FString F = ControlDir() / TEXT("admin-cmd");
+	if (!IFileManager::Get().FileExists(*F)) return;
+	FString Txt; FFileHelper::LoadFileToString(Txt, *F); IFileManager::Get().Delete(*F, false, true, true);
+	TArray<FString> Lines; Txt.ParseIntoArrayLines(Lines);
+	FString Out;
+	for (const FString& L0 : Lines)
+	{
+		const FString L = L0.TrimStartAndEnd();
+		if (L.IsEmpty() || L.StartsWith(TEXT("#"))) continue;
+		const FString R = RunAdmin(L);
+		UE_LOG(LogXenia, Log, TEXT("XeniaAdmin %s -> %s"), *L.Left(120), *R);
+		Out += FString::Printf(TEXT("[%s] %s\n  %s\n"), *FDateTime::UtcNow().ToIso8601(), *L.Left(200), *R.Replace(TEXT("\n"), TEXT("\n  ")));
+	}
+	FFileHelper::SaveStringToFile(Out, *(ControlDir() / TEXT("admin-out")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+	UXeniaSave::Store();
+}
+
+AXeniaCharacter* AXeniaGameMode::FindPlayer(const FString& Who) const
+{
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (!It->bIsBot && It->IsPlayerControlled() && (It->DisplayName().Equals(Who, ESearchCase::IgnoreCase) || It->AccountId == Who)) return *It;
+	return nullptr;
+}
+
+FString AXeniaGameMode::RunAdmin(const FString& Line)
+{
+	TArray<FString> A; Line.ParseIntoArrayWS(A);
+	if (A.Num() == 0) return TEXT("empty");
+	const FString Cmd = A[0].ToLower();
+	auto Rest = [&A](int32 From) { FString S; for (int32 i = From; i < A.Num(); ++i) S += (S.IsEmpty() ? TEXT("") : TEXT(" ")) + A[i]; return S; };
+	AXeniaGameState* GS = XGS();
+	if (Cmd == TEXT("players"))
+	{
+		FString S;
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+			if (!It->bIsBot && It->IsPlayerControlled())
+			{
+				FString Inv;
+				for (int32 i = 0; i < It->Inv.Num(); ++i) if (!It->Inv[i].IsEmpty()) Inv += FString::Printf(TEXT(" [%d]%s"), i, *Xenia::ItemLog(It->Inv[i]));
+				S += FString::Printf(TEXT("%s acct=%s hp=%.0f protect=%.0f stash=%d inv:%s\n"), *It->DisplayName(), *It->AccountId, It->Health, It->ProtectLeft, It->Stash.Num(), *Inv);
+			}
+		return S.IsEmpty() ? FString(TEXT("nobody online")) : S;
+	}
+	if (Cmd == TEXT("announce"))
+	{
+		const FString Msg = Rest(1).Left(160);
+		if (Msg.IsEmpty() || !GS) return TEXT("usage: announce <text>");
+		GS->ShowBanner(Msg, 8.f); GS->AddFeed(Msg);
+		return TEXT("ok");
+	}
+	if (Cmd == TEXT("unban"))
+	{
+		if (A.Num() < 2) return TEXT("usage: unban <account id>");
+		return UXeniaSave::Get()->Bans.Remove(A[1]) ? FString(TEXT("unbanned")) : FString(TEXT("not banned"));
+	}
+	if (Cmd == TEXT("bans"))
+	{
+		FString S; for (const auto& B : UXeniaSave::Get()->Bans) S += FString::Printf(TEXT("%s  %s\n"), *B.Key, *B.Value);
+		return S.IsEmpty() ? FString(TEXT("no bans")) : S;
+	}
+	if (A.Num() < 2) return TEXT("commands: players | kick <name> [reason] | ban <name or account id> [reason] | unban <account id> | bans | give <name> <item> [count or rarity] | remove <name> <slot 1-16> | restore <name> login|death | announce <text>");
+	AXeniaCharacter* P = FindPlayer(A[1]);
+	if (Cmd == TEXT("ban"))
+	{
+		FString Acct = P ? P->AccountId : A[1];
+		if (Acct.IsEmpty()) return TEXT("that player has no account id");
+		const FString Why = Rest(2).Left(120);
+		UXeniaSave::Get()->Bans.Add(Acct, Why);
+		if (P) if (APlayerController* PC = Cast<APlayerController>(P->GetController())) { P->WriteLedger(); PC->ClientWasKicked(FText::FromString(TEXT("Banned from the Xenia server"))); PC->Destroy(); }
+		return FString::Printf(TEXT("banned %s%s"), *Acct, P ? TEXT(" (kicked)") : TEXT(""));
+	}
+	if (!P) return FString::Printf(TEXT("no player online called %s"), *A[1]);
+	if (Cmd == TEXT("kick"))
+	{
+		APlayerController* PC = Cast<APlayerController>(P->GetController());
+		if (!PC) return TEXT("no controller");
+		P->WriteLedger();
+		const FString Why = Rest(2);
+		PC->ClientWasKicked(FText::FromString(Why.IsEmpty() ? FString(TEXT("Kicked from the Xenia server")) : Why.Left(120)));
+		PC->Destroy();
+		return TEXT("kicked");
+	}
+	if (Cmd == TEXT("give"))
+	{
+		if (A.Num() < 3) return TEXT("usage: give <name> <medkit|stim|shield|grenade|cover|rifle|smg|shotgun|...> [count or rarity 0-4]");
+		const FString K = A[2].ToLower();
+		const int32 N = A.Num() > 3 ? FCString::Atoi(*A[3]) : 1;
+		FXeniaItem It;
+		for (int32 k = Xenia::IT_MedKit; k < Xenia::NumItemKinds; ++k)
+			if (FString(Xenia::ItemName(k)).Replace(TEXT(" "), TEXT("")).ToLower() == K) It = Xenia::MakeItem(k, FMath::Clamp(N, 1, Xenia::ItemStack(k)));
+		if (It.IsEmpty())
+			for (int32 w = 0; w < Xenia::NumWeapons; ++w)
+				if (FString(Xenia::Weapon(w).Name).ToLower().Contains(K))
+				{
+					const int32 Rar = FMath::Clamp(N, 0, Xenia::NumRarities - 1);
+					if (Rar <= 0 || A.Num() < 4) It = Xenia::MakeStockGun(w);
+					else { FRandomStream R(FMath::Rand()); FXeniaGun G = Xenia::RollGun(R, Rar, 0); G.Type = (uint8)w; G.Rarity = (uint8)Rar; It = Xenia::MakeGunItem(G); }
+					It.Mag = -1;
+					break;
+				}
+		if (It.IsEmpty()) return FString::Printf(TEXT("unknown item %s"), *K);
+		if (!P->bItems) return TEXT("that player isn't on real items");
+		if (!P->AddItem(It, TEXT("admin_give"))) { if (!P->StashAdd(It)) return TEXT("no room in inventory or crate"); XeniaItems::Log(P, TEXT("admin_give_crate"), It); return FString::Printf(TEXT("inventory full: put %s in their crate"), *Xenia::ItemLabel(It)); }
+		P->ClientBaseMsg(FString::Printf(TEXT("An admin gave you: %s"), *Xenia::ItemLabel(It)), true);
+		return FString::Printf(TEXT("gave %s"), *Xenia::ItemLabel(It));
+	}
+	if (Cmd == TEXT("remove"))
+	{
+		const int32 Slot = A.Num() > 2 ? FCString::Atoi(*A[2]) - 1 : -1;
+		if (!P->Inv.IsValidIndex(Slot) || P->Inv[Slot].IsEmpty()) return TEXT("usage: remove <name> <slot 1-16> (an occupied slot; see players)");
+		P->SyncHeldMag();
+		const FXeniaItem It = P->Inv[Slot];
+		XeniaItems::Log(P, TEXT("admin_remove"), It);
+		P->Inv[Slot] = FXeniaItem();
+		P->EquippedUid = Slot == P->HotSel ? 0 : P->EquippedUid;
+		P->EquipSlot(P->HotSel);
+		return FString::Printf(TEXT("removed %s"), *Xenia::ItemLog(It));
+	}
+	if (Cmd == TEXT("restore"))
+	{
+		const bool bDeath = A.Num() > 2 && A[2].ToLower() == TEXT("death");
+		const int32 N = P->RestoreInv(bDeath);
+		if (N < 0) return TEXT("that player isn't on real items");
+		P->ClientBaseMsg(TEXT("An admin restored your inventory"), true);
+		return FString::Printf(TEXT("restored %d items from %s"), N, bDeath ? TEXT("before their last death") : TEXT("login"));
+	}
+	return FString::Printf(TEXT("unknown command %s"), *Cmd);
 }

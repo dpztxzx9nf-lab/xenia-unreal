@@ -71,7 +71,7 @@ int32 XeniaCaves::NearestCave(const FVector& P, float MaxDist)
 void XeniaCaves::SpawnDecor(UWorld* W)
 {
 	if (!W) return;
-	for (TActorIterator<AXeniaCaveDecor> It(W); It; ++It) return;   // already dressed
+	if (TActorIterator<AXeniaCaveDecor>(W)) return;   // already dressed
 	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
 	{
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; SP.bDeferConstruction = true;

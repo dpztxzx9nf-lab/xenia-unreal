@@ -1,4 +1,4 @@
-XENIA v0.7 - Unreal Engine 5.8 build
+XENIA v0.8 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,6 +27,17 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.8
+  REAL ITEMS: a Fortnite-style hotbar (1-6 / mouse wheel) of guns, heals (Med
+  Kit, Stim, Shield Cell) and gadgets (Grenade, Deployable Cover). Tab opens
+  the inventory: backpack, Storage Crate (a new base piece), Gear Bench and
+  the players list. Slot 1 is insured; the rest goes in your loot capsule
+  when you go down. Unclaimed capsules seal and go home to your crate.
+  GEAR BENCH (the Workbench): craft items, fit attachments, upgrade rarity,
+  bigger backpack, save a loadout blueprint and restock it.
+  NEW-PLAYER PROTECTION for the first hour of play (ends if you attack).
+  Updates only ever come from the official Xenia releases page.
 
 NEW IN v0.7
   AUTOMATIC UPDATES: when a new version is on GitHub, the main menu says so,

@@ -15,7 +15,7 @@ public:
 		SLATE_ARGUMENT(bool, bPause)
 	SLATE_END_ARGS()
 
-	enum class EScreen : uint8 { Main, Loadout, Character, Map, Pause, Base, Settings, Account, Controls };
+	enum class EScreen : uint8 { Main, Loadout, Character, Map, Pause, Base, Settings, Account, Controls, Inventory };
 
 	void Construct(const FArguments& Args);
 	void Show(EScreen S);
@@ -35,6 +35,7 @@ private:
 	TSharedRef<SWidget> BuildSettings();
 	TSharedRef<SWidget> BuildAccount();
 	TSharedRef<SWidget> BuildControls();
+	TSharedRef<SWidget> BuildInventory();
 	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 	TSharedRef<SWidget> Panel(const FString& Title, TSharedRef<SWidget> Body, float Width = 980.f);
 
@@ -49,4 +50,6 @@ private:
 	FString AcctEmail, AcctCode, AcctName, NewName, NewEmail, NewEmailCode;
 	bool bCodeSent = false, bEmailCodeSent = false;
 	uint32 SeenAcctVersion = 0;
+	int32 InvPick = -1;   // Inventory: slot picked up to move (-1 = none)
+	int32 BenchTab = 0;
 };

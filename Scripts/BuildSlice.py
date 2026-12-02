@@ -9,7 +9,7 @@ EAL = unreal.EditorAssetLibrary
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 MATDIR = '/Game/Xenia/Materials'
-SRC = 'C:/Users/Golf/engine-test/unreal/slice-assets'
+SRC = os.environ.get('XENIA_SLICE_ASSETS', os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'slice-assets')).replace('\\', '/'))
 
 def fresh(path):
     if EAL.does_asset_exist(path):

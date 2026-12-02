@@ -35,10 +35,11 @@ namespace XeniaBase
 		{ TEXT("Wall"), TEXT("Keeps Rattlers out."), {6, 0, 0, 0}, 1, false, {0, 60, 90, 130, 160, 200} },
 		{ TEXT("Door"), TEXT("Opens for players."), {12, 0, 0, 0}, 1, false, {0, 4, 6, 8, 10, 12} },
 		{ TEXT("Turret"), TEXT("Shoots Rattlers near the base."), {30, 6, 0, 0}, 1, false, {0, 2, 4, 6, 8, 10} },
-		{ TEXT("Workbench"), TEXT("Forge guns, rounds and gear."), {25, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 2} },
+		{ TEXT("Gear Bench"), TEXT("Craft guns, heals and gadgets; fit attachments, upgrade rarity, save loadout blueprints."), {25, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 2} },
 		{ TEXT("Drill"), TEXT("Pulls Ferrite (later Cobaltine) out of the ground, even while you're away."), {30, 0, 0, 0}, 1, false, {0, 1, 2, 3, 3, 4} },
 		{ TEXT("Refinery"), TEXT("Makes Cobaltine (later Emberite)."), {60, 20, 0, 0}, 2, false, {0, 0, 1, 1, 2, 2} },
 		{ TEXT("Tandem Rig"), TEXT("Pair build: a twin drill that reaches Emberite and Voidstone."), {0, 80, 30, 0}, 3, true, {0, 0, 0, 1, 1, 2} },
+		{ TEXT("Storage Crate"), TEXT("Your base stockpile of items: store and take guns, heals and gadgets here."), {20, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 3} },
 	};
 	const FDef& Def(int32 T) { return Defs[FMath::Clamp(T, 0, NumPieces - 1)]; }
 	ELayer Layer(int32 T) { return T == P_Floor ? L_Floor : ((T == P_Wall || T == P_Door) ? L_Edge : L_Object); }
@@ -80,7 +81,7 @@ namespace XeniaBase
 	}
 	float MaxHP(int32 T, int32 CoreTier)
 	{
-		static const float Base[NumPieces] = { 2000.f, 250.f, 600.f, 450.f, 450.f, 400.f, 500.f, 600.f, 700.f };
+		static const float Base[NumPieces] = { 2000.f, 250.f, 600.f, 450.f, 450.f, 400.f, 500.f, 600.f, 700.f, 500.f };
 		return Base[FMath::Clamp(T, 0, NumPieces - 1)] * (1.f + 0.2f * FMath::Max(CoreTier - 1, 0));
 	}
 	float Cap(int32 T, int32 L, int32 Tier)
@@ -215,6 +216,7 @@ void AXeniaPiece::BuildVisual()
 	if (Type == XeniaBase::P_Tandem) Acc = Xenia::OreColor(3);
 	if (Type == XeniaBase::P_Workbench) Acc = FLinearColor(1.f, 0.55f, 0.15f);
 	if (Type == XeniaBase::P_Turret) Acc = FLinearColor(1.f, 0.3f, 0.2f);
+	if (Type == XeniaBase::P_Crate) Acc = FLinearColor(0.3f, 0.95f, 1.f);
 	GlowMID = AXeniaFX::Glow(this, Acc, 4.f);
 	UMaterialInterface* MGlow = GlowMID;
 	const FVector One(1, 1, 1);
@@ -260,6 +262,14 @@ void AXeniaPiece::BuildVisual()
 		Add(Cube, FVector(40, 0, 120), FVector(0.6f, 0.4f, 0.35f), FRotator::ZeroRotator, MDark, false);
 		Spin = Add(Cube, FVector(-70, 0, 175), FVector(0.06f, 1.1f, 0.7f), FRotator::ZeroRotator, MGlow, false);
 		Light->SetRelativeLocation(FVector(0, 0, 220)); Light->SetIntensity(3000.f); Light->SetAttenuationRadius(700.f);
+		break;
+	case XeniaBase::P_Crate:
+		// a ribbed steel crate with a glowing lid seam (the base's item stockpile)
+		Add(Cube, FVector(0, 0, 55), FVector(2.2f, 1.3f, 1.1f), FRotator::ZeroRotator, MHull);
+		for (int32 k = 0; k < 3; ++k) Add(Cube, FVector(-80 + k * 80, 0, 55), FVector(0.12f, 1.34f, 1.14f), FRotator::ZeroRotator, MDark);
+		Add(Cube, FVector(0, 0, 112), FVector(2.26f, 1.36f, 0.06f), FRotator::ZeroRotator, MGlow, false);
+		Add(Cube, FVector(0, 0, 122), FVector(2.24f, 1.34f, 0.14f), FRotator::ZeroRotator, MSteel);
+		Light->SetRelativeLocation(FVector(0, 0, 180)); Light->SetIntensity(1800.f); Light->SetAttenuationRadius(500.f);
 		break;
 	case XeniaBase::P_Drill:
 	case XeniaBase::P_Tandem:
@@ -484,8 +494,8 @@ void AXeniaBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 AXeniaBase* AXeniaBase::Get(const UWorld* W)
 {
 	if (!W) return nullptr;
-	for (TActorIterator<AXeniaBase> It(const_cast<UWorld*>(W)); It; ++It) return *It;
-	return nullptr;
+	TActorIterator<AXeniaBase> It(const_cast<UWorld*>(W));
+	return It ? *It : nullptr;
 }
 
 void AXeniaBase::BeginPlay()
@@ -561,6 +571,7 @@ FVector AXeniaBase::GhostHalf(uint8 Type)
 	case XeniaBase::P_Wall: case XeniaBase::P_Door: return FVector(18, 200, 165);
 	case XeniaBase::P_Turret: return FVector(90, 90, 110);
 	case XeniaBase::P_Workbench: return FVector(140, 75, 90);
+	case XeniaBase::P_Crate: return FVector(115, 70, 65);
 	case XeniaBase::P_Refinery: return FVector(165, 165, 260);
 	case XeniaBase::P_Tandem: return FVector(190, 170, 270);
 	default: return FVector(170, 170, 250);

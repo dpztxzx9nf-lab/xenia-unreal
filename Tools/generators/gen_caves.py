@@ -5,7 +5,7 @@
 import numpy as np, json, math, os, sys
 from skimage.measure import marching_cubes
 sys.argv = [sys.argv[0]]
-ROOT = '/workspace/xenia-unreal-slice'
+ROOT = os.environ.get('XENIA_SLICE_ROOT', os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
 exec(open(os.path.join(ROOT, 'gen_meshes.py')).read().split('# ---- rocks')[0])   # write_gltf, smooth_normals, fbm3
 H = np.load(os.path.join(ROOT, 'assets/terrain_h.npy')); N = H.shape[0]; S = 300.0; STEP = S / (N - 1)
 

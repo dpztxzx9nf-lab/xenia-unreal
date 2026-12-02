@@ -240,6 +240,7 @@ float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 	if (Health <= 0.f)
 	{
 		if (Shooter) { Shooter->AddKill(); Shooter->LootRounds(Kind == ERattlerKind::Alpha ? 30 : 10, Kind == ERattlerKind::Alpha ? TEXT("Alpha") : TEXT("Rattler")); }
+		if (Shooter && Shooter->bItems && CampIndex < 0 && !bRaid) AXeniaLootDrop::DropItemFor(GetWorld(), GetActorLocation(), 0.12f, TEXT("rattler"));   // v0.8: roamers sometimes carry a heal
 		MulticastDie();
 		if (Camp.IsValid()) Camp->OnMemberDied(this, Shooter);
 		else AXeniaLootDrop::DropFor(GetWorld(), GetActorLocation(), 0, 0, 0.1f, TEXT("roamer"));

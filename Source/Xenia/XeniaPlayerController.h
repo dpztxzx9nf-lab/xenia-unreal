@@ -29,6 +29,7 @@ public:
 	void QuitXenia();
 	void ClosePause();
 	void OpenBaseMenu();
+	void OpenInventory();
 	void RefreshPreview();
 	void SetPreviewFocus(bool bClose) { bPreviewClose = bClose; }
 
@@ -45,6 +46,8 @@ private:
 	void TogglePause();
 	void ToggleMap() { bMapOpen = !bMapOpen; }
 	void ScoresDown() { bScores = true; } void ScoresUp() { bScores = false; }
+	void ToggleInventory();
+	uint32 InvSeen = 0; float InvMenuT = 0.f;
 	void SetupShowcase();
 	void TickShowcase(float Dt);
 	void TickAutopilot(float Dt);

@@ -1,6 +1,6 @@
 # Two -game instances on this PC: a listen-server host and a client joining 127.0.0.1. No real input; both run -XeniaAuto.
 param([string]$Mode = "coop", [int]$Seconds = 50, [string]$Tag = "net", [string]$HostArgs = "", [string]$ShotAt = "20,35")
-$u='C:\Users\Golf\engine-test\unreal'; $p="$u\Xenia"
+$u = if ($env:XENIA_WORK) { $env:XENIA_WORK } else { Split-Path (Split-Path (Split-Path $PSScriptRoot)) }; $p="$u\Xenia"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
 $ed='C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe'
 Add-Type -AssemblyName System.Drawing

@@ -8,7 +8,8 @@ param(
   [Parameter(Mandatory=$true)][string]$ShaUrl,
   [string]$Tag = 'new',
   [int]$WaitPid = 0,
-  [switch]$NoLaunch
+  [switch]$NoLaunch,
+  [switch]$DevLocal   # testing only: allow local files instead of the official download links
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -16,11 +17,17 @@ $logDir = Join-Path $env:LOCALAPPDATA 'Xenia\Saved\Logs'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 $log = Join-Path $logDir 'XeniaUpdate.log'
 function Say($m) { "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m" | Add-Content -Path $log -Encoding UTF8 }
+# Only the official Xenia releases are ever downloaded (GitHub serves the files from its own download host after a redirect).
+$Official = 'https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/'
 function Fetch($url, $out) {
-  if ($url -match '^[A-Za-z]:\\' -or $url -match '^file:') { Copy-Item ($url -replace '^file:///?', '') $out -Force; return }
+  if ($url -match '^[A-Za-z]:\\' -or $url -match '^file:') {
+    if (-not $DevLocal) { throw "refusing a local file outside test mode: $url" }
+    Copy-Item ($url -replace '^file:///?', '') $out -Force; return
+  }
+  if (-not $url.StartsWith($Official, [System.StringComparison]::OrdinalIgnoreCase) -or $url -match '\.\.') { throw "refusing a download that isn't an official Xenia release: $url" }
   $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
-  if (Test-Path $curl) { & $curl -L --fail --silent --show-error --retry 3 -o $out $url; if ($LASTEXITCODE -ne 0) { throw "download failed ($LASTEXITCODE): $url" } }
-  else { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out }
+  if (Test-Path $curl) { & $curl -L --proto '=https' --proto-redir '=https' --max-redirs 5 --fail --silent --show-error --retry 3 -o $out $url; if ($LASTEXITCODE -ne 0) { throw "download failed ($LASTEXITCODE): $url" } }
+  else { Invoke-WebRequest -UseBasicParsing -MaximumRedirection 5 -Uri $url -OutFile $out }
 }
 
 $InstallDir = $InstallDir.TrimEnd('\')
