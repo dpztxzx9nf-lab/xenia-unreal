@@ -21,6 +21,9 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "XeniaCave.h"
+#include "XeniaBase.h"
+#include "XeniaPlayerController.h"
+#include "XeniaLoot.h"
 #include "Components/InputComponent.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -127,6 +130,8 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, bBeamOn, COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BeamEnd, COND_SkipOwner);
 	DOREPLIFETIME(AXeniaCharacter, bIsBot);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Bank, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, EmberT);
 }
 
 void AXeniaCharacter::BeginPlay()
@@ -179,8 +184,11 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 	Loadout.Gun.Rarity = FMath::Min<uint8>(L.Gun.Rarity, Xenia::NumRarities - 1);
 	Loadout.Gun.Perk = FMath::Min<uint8>(L.Gun.Perk, Xenia::NumGunPerks - 1);
 	// duels are fair fights: everyone uses the stock weapons, looted guns stay in the armory
+	Loadout.UpPlating = FMath::Min<uint8>(L.UpPlating, XeniaBase::MaxGear);
+	Loadout.UpBeam = FMath::Min<uint8>(L.UpBeam, XeniaBase::MaxGear);
+	Loadout.UpTuning = FMath::Min<uint8>(L.UpTuning, XeniaBase::MaxGear);
 	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
-		if (GS->Mode == EXeniaMode::Duel) Loadout.bLootGun = false;
+		if (GS->Mode == EXeniaMode::Duel) { Loadout.bLootGun = false; Loadout.UpPlating = Loadout.UpBeam = Loadout.UpTuning = 0; }   // duels stay even
 	Loadout.Name = L.Name.TrimStartAndEnd().Left(16);
 	if (Loadout.Name.IsEmpty()) Loadout.Name = TEXT("Prospector");
 	// two players with the same name read badly in the kill feed
@@ -195,6 +203,7 @@ void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { 
 void AXeniaCharacter::SendSavedLoadout()
 {
 	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
+	SyncBank();
 	if (HasAuthority()) { SetLoadoutServer(L); return; }
 	Loadout = L;
 	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
@@ -257,7 +266,7 @@ void AXeniaCharacter::SetPreviewPose()
 
 void AXeniaCharacter::ApplyStats()
 {
-	MaxHealth = 100.f + (Loadout.Perk == 0 ? 25.f : 0.f);
+	MaxHealth = 100.f + (Loadout.Perk == 0 ? 25.f : 0.f) + 8.f * Loadout.UpPlating;
 	Health = MaxHealth;
 }
 
@@ -278,6 +287,14 @@ void AXeniaCharacter::SetupPlayerInputComponent(UInputComponent* IC)
 	IC->BindKey(EKeys::LeftShift, IE_Released, this, &AXeniaCharacter::SprintUp);
 	IC->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AXeniaCharacter::JumpDown);
 	IC->BindKey(EKeys::SpaceBar, IE_Released, this, &AXeniaCharacter::JumpUp);
+	// base building
+	IC->BindKey(EKeys::B, IE_Pressed, this, &AXeniaCharacter::ToggleBuild);
+	IC->BindKey(EKeys::Q, IE_Pressed, this, &AXeniaCharacter::BuildNext);
+	IC->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AXeniaCharacter::BuildPrev);
+	IC->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AXeniaCharacter::BuildNext);
+	IC->BindKey(EKeys::R, IE_Pressed, this, &AXeniaCharacter::BuildRotate);
+	IC->BindKey(EKeys::X, IE_Pressed, this, &AXeniaCharacter::RemoveDown);
+	IC->BindKey(EKeys::F, IE_Pressed, this, &AXeniaCharacter::InteractDown);
 }
 
 void AXeniaCharacter::Move(float F, float R)
@@ -441,7 +458,7 @@ void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVecto
 		Ends.Add(E);
 		Kinds.Add(!bHit ? 0 : (H.GetActor() && H.GetActor()->IsA<APawn>() ? 2 : 1));
 		if (bHit && H.GetActor())
-			Dealt += UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage * Over, D, H, GetController(), this, nullptr);
+			Dealt += UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage * Over * DamageMult(), D, H, GetController(), this, nullptr);
 	}
 	if (GunPerk() == Xenia::GP_Leech && Dealt > 0.f && !bDead) Health = FMath::Min(MaxHealth, Health + Dealt * 0.06f * GunPerkF());
 	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->ReportNoise(GetActorLocation(), 3200.f, this);
@@ -523,7 +540,7 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	if (bHit && Hit.GetActor())
 	{
 		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>() || Hit.GetActor()->IsA<AXeniaDigPlug>();   // the beam is a mining tool
-		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) : 20.f;
+		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) : 20.f;
 		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
 	}
 }
@@ -536,6 +553,7 @@ void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 	Tier = FMath::Clamp(Tier, 0, Xenia::NumOreTiers - 1);
 	if (Loadout.Perk == 2 && N >= 3) N += 1;
 	OreCount[Tier] += N;
+	Bank[Tier] += N;
 	Ore += N * Xenia::OreValue(Tier);
 	LastOreGain = N; LastOreTier = Tier; OrePop = 1.2f;
 	if (!bIsBot && IsPlayerControlled()) ClientBankOre((uint8)Tier, N);
@@ -678,9 +696,13 @@ void AXeniaCharacter::Tick(float Dt)
 	KillMarker = FMath::Max(0.f, KillMarker - Dt);
 	HurtDirT = FMath::Max(0.f, HurtDirT - Dt);
 	HurtSndT -= Dt;
+	BaseMsgT -= Dt; PlaceCd -= Dt;
+	if (bBuild && IsLocallyControlled()) TickBuild(Dt);
+	else if (Ghost) Ghost->SetActorHiddenInGame(true);
 
 	if (HasAuthority())
 	{
+		if (EmberT > 0.f) EmberT = FMath::Max(0.f, EmberT - Dt);
 		if (bDead) { DeadTimer -= Dt; if (DeadTimer <= 0.f) Respawn(); }
 		else
 		{
@@ -775,4 +797,277 @@ void AXeniaCharacter::Tick(float Dt)
 	}
 	else if (!bBeamVisual) MuzzleLight->SetIntensity(0.f);
 	if (!bBeamVisual) MuzzleLight->SetLightColor(FLinearColor(0.4f, 0.9f, 1.f));
+}
+
+// ------------------------------------------------------------------ economy, building and crafting
+float AXeniaCharacter::DamageMult() const
+{
+	return (1.f + 0.04f * Loadout.UpTuning) * (EmberT > 0.f ? XeniaBase::EmberRoundsMult : 1.f);
+}
+
+void AXeniaCharacter::SyncBank()
+{
+	if (!IsLocallyControlled() || bIsBot) return;
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
+	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) Bank[t] = S->Stockpile[t]; }
+	else ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3]);
+}
+
+// trust model as for loot: the client reports its own stockpile; the server only spends what it was told
+void AXeniaCharacter::ServerSyncBank_Implementation(int32 A, int32 B, int32 C, int32 D)
+{
+	Bank[0] = FMath::Max(0, A); Bank[1] = FMath::Max(0, B); Bank[2] = FMath::Max(0, C); Bank[3] = FMath::Max(0, D);
+}
+
+void AXeniaCharacter::Spend(const int32 C[4])
+{
+	for (int32 t = 0; t < 4; ++t) Bank[t] = FMath::Max(0, Bank[t] - C[t]);
+	ClientSpend(C[0], C[1], C[2], C[3]);
+}
+
+void AXeniaCharacter::GrantOre(int32 Tier, int32 N)
+{
+	if (N <= 0 || bIsBot) return;
+	Tier = FMath::Clamp(Tier, 0, Xenia::NumOreTiers - 1);
+	Bank[Tier] += N;
+	ClientBankOre((uint8)Tier, N);
+}
+
+void AXeniaCharacter::ClientSpend_Implementation(int32 A, int32 B, int32 C, int32 D)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
+	const int32 V[4] = { A, B, C, D };
+	for (int32 t = 0; t < 4; ++t) S->Stockpile[t] = FMath::Max(0, S->Stockpile[t] - V[t]);
+	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) Bank[t] = S->Stockpile[t];
+	UXeniaSave::MarkDirty();
+	bBaseDirty = true;
+	UE_LOG(LogTemp, Log, TEXT("XeniaSpend %d,%d,%d,%d stockpile=%d,%d,%d,%d"), A, B, C, D, S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3]);
+}
+
+void AXeniaCharacter::ClientBaseMsg_Implementation(const FString& Msg, bool bOk)
+{
+	BaseMsg = Msg; bBaseMsgOk = bOk; BaseMsgT = 3.5f; bBaseDirty = true;
+	UE_LOG(LogTemp, Log, TEXT("XeniaBaseMsg ok=%d %s"), bOk ? 1 : 0, *Msg);
+}
+
+void AXeniaCharacter::ClientGear_Implementation(uint8 Kind, uint8 Level)
+{
+	FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
+	if (Kind == 0) L.UpPlating = Level; else if (Kind == 1) L.UpBeam = Level; else L.UpTuning = Level;
+	UXeniaSave::Store();
+	bBaseDirty = true;
+}
+
+void AXeniaCharacter::ClientAmmo_Implementation(int32 Delta)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->AmmoPacks = FMath::Max(0, S->AmmoPacks + Delta);
+	UXeniaSave::MarkDirty();
+	bBaseDirty = true;
+}
+
+const uint8* AXeniaCharacter::Palette(int32& Num)
+{
+	static const uint8 P[] = { XeniaBase::P_Floor, XeniaBase::P_Wall, XeniaBase::P_Door, XeniaBase::P_Turret, XeniaBase::P_Workbench, XeniaBase::P_Drill, XeniaBase::P_Refinery, XeniaBase::P_Tandem };
+	Num = UE_ARRAY_COUNT(P);
+	return P;
+}
+
+void AXeniaCharacter::ToggleBuild()
+{
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	if (bDead || !AXeniaBase::Get(GetWorld()) || (GS && GS->Mode == EXeniaMode::Duel)) return;
+	bBuild = !bBuild;
+	bFiring = false;
+	if (!bBuild && Ghost) Ghost->SetActorHiddenInGame(true);
+}
+
+void AXeniaCharacter::TickBuild(float Dt)
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || bDead) { bBuild = false; return; }
+	if (!Ghost)
+	{
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Ghost = GetWorld()->SpawnActor<AXeniaGhost>(AXeniaGhost::StaticClass(), FTransform::Identity, SP);
+	}
+	FHitResult H;
+	const FVector From = Cam->GetComponentLocation();
+	const FVector To = From + AimRotation().Vector() * 2600.f;
+	FCollisionQueryParams Q(TEXT("XeniaBuildAim"), true, this);
+	if (Ghost) Q.AddIgnoredActor(Ghost);
+	AimPiece = nullptr;
+	if (!GetWorld()->LineTraceSingleByChannel(H, From, To, ECC_Visibility, Q))
+	{
+		bBuildOk = false; BuildWhy = TEXT("Aim at the ground");
+		if (Ghost) Ghost->SetActorHiddenInGame(true);
+		return;
+	}
+	AimPiece = Cast<AXeniaPiece>(H.GetActor());
+	BuildAt = H.ImpactPoint;
+	if (!B->bClaimed)
+	{
+		// claiming: the whole plot is outlined where the core would go
+		BuildType = XeniaBase::P_Core;
+		FVector C;
+		bBuildOk = B->CanClaim(H.ImpactPoint, BuildWhy, &C);
+		int32 Cost[4]; XeniaBase::CoreCost(1, Cost);
+		if (bBuildOk && !CanAfford(Cost)) { bBuildOk = false; BuildWhy = FString::Printf(TEXT("Claiming needs %s"), *XeniaBase::CostText(Cost)); }
+		if (bBuildOk) BuildWhy = FString::Printf(TEXT("Click to claim this plot (%s)"), *XeniaBase::CostText(Cost));
+		const float Half = (XeniaBase::PlotHalf(1) + 0.5f) * XeniaBase::Cell;
+		if (Ghost) Ghost->Show(C + FVector(0, 0, 150), FVector(Half, Half, 150), 0.f, bBuildOk);
+		return;
+	}
+	int32 N; const uint8* Pal = Palette(N);
+	BuildType = Pal[FMath::Clamp(BuildSel, 0, N - 1)];
+	const FIntPoint Cl = B->CellOf(H.ImpactPoint);
+	int32 X = Cl.X, Y = Cl.Y; uint8 R = BuildRot;
+	if (XeniaBase::Layer(BuildType) == XeniaBase::L_Edge)
+	{
+		const FVector L = H.ImpactPoint - B->CellWorld(X, Y);
+		R = FMath::Abs(L.X) > FMath::Abs(L.Y) ? (L.X > 0 ? 0 : 2) : (L.Y > 0 ? 1 : 3);
+	}
+	AXeniaBase::Canon(BuildType, X, Y, R);
+	BuildX = X; BuildY = Y; BuildR = R;
+	bBuildOk = B->CheckBuild(this, BuildType, X, Y, R, BuildWhy);
+	const XeniaBase::FDef& D = XeniaBase::Def(BuildType);
+	if (bBuildOk && !CanAfford(D.Cost)) { bBuildOk = false; BuildWhy = FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(D.Cost)); }
+	if (bBuildOk) BuildWhy = FString::Printf(TEXT("Click to build  (%s)"), *XeniaBase::CostText(D.Cost));
+	FVector Loc; float Yaw;
+	B->PieceTransform(BuildType, X, Y, R, Loc, Yaw);
+	const FVector Hf = AXeniaBase::GhostHalf(BuildType);
+	if (Ghost) Ghost->Show(Loc + FVector(0, 0, BuildType == XeniaBase::P_Floor ? -Hf.Z : Hf.Z), Hf, Yaw, bBuildOk);
+}
+
+void AXeniaCharacter::PlaceNow()
+{
+	if (PlaceCd > 0.f) return;
+	PlaceCd = 0.2f;
+	if (!bBuildOk) { BaseMsg = BuildWhy; bBaseMsgOk = false; BaseMsgT = 2.f; return; }
+	ServerBuild(BuildType, BuildX, BuildY, BuildR, BuildAt);
+}
+
+void AXeniaCharacter::RemoveDown()
+{
+	if (!bBuild) return;
+	if (AXeniaPiece* P = AimPiece.Get()) ServerRemovePiece(P);
+}
+
+void AXeniaCharacter::InteractDown()
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetController());
+	if (!B || !PC || bDead) return;
+	if (!B->bClaimed) { BaseMsg = TEXT("No base yet: press B and claim a plot first"); bBaseMsgOk = false; BaseMsgT = 3.f; return; }
+	if (!B->OnPlot(GetActorLocation(), 600.f)) { BaseMsg = TEXT("Go to your base to open the base menu (M shows it)"); bBaseMsgOk = false; BaseMsgT = 3.f; return; }
+	PC->OpenBaseMenu();
+}
+
+bool AXeniaCharacter::CraftReady(FString& Why) const
+{
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+		if (It->Type == XeniaBase::P_Workbench && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < XeniaBase::CraftRange) return true;
+	Why = TEXT("Stand at a Workbench to craft");
+	return false;
+}
+
+void AXeniaCharacter::DoUseAmmo()
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	if (S->AmmoPacks <= 0) return;
+	S->AmmoPacks--; UXeniaSave::MarkDirty();
+	bBaseDirty = true;
+	ServerUseAmmo();
+}
+
+void AXeniaCharacter::ServerBuild_Implementation(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At)
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || bDead || FVector::Dist(At, GetActorLocation()) > 3500.f) return;
+	FString Msg;
+	const bool bOk = Type == XeniaBase::P_Core ? B->TryClaim(this, At, Msg) : B->TryBuild(this, Type, X, Y, Rot, Msg);
+	ClientBaseMsg(Msg, bOk);
+}
+
+void AXeniaCharacter::ServerRemovePiece_Implementation(AXeniaPiece* P)
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || !P || FVector::Dist(P->GetActorLocation(), GetActorLocation()) > 3500.f) return;
+	FString Msg; const bool bOk = B->TryRemove(this, P, Msg);
+	ClientBaseMsg(Msg, bOk);
+}
+
+void AXeniaCharacter::ServerUpgradePiece_Implementation(AXeniaPiece* P)
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B) return;
+	FString Msg; const bool bOk = B->TryUpgrade(this, P, Msg);
+	ClientBaseMsg(Msg, bOk);
+}
+
+void AXeniaCharacter::ServerCoreUp_Implementation()
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B) return;
+	FString Msg; const bool bOk = B->TryCoreUp(this, Msg);
+	ClientBaseMsg(Msg, bOk);
+}
+
+void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	FString Msg;
+	if (!B || !B->bClaimed) { ClientBaseMsg(TEXT("Claim a plot and build a Workbench first"), false); return; }
+	if (!CraftReady(Msg)) { ClientBaseMsg(Msg, false); return; }
+	int32 C[4];
+	if (Kind == 0)   // forge a gun: A = type, B = rarity
+	{
+		const int32 Rar = FMath::Clamp<int32>(Bv, 1, 4), Type = FMath::Clamp<int32>(A, 0, Xenia::NumWeapons - 1);
+		if (B->CoreTier < XeniaBase::GunTier(Rar)) { ClientBaseMsg(FString::Printf(TEXT("%s guns need core tier %d"), Xenia::RarityName(Rar), XeniaBase::GunTier(Rar)), false); return; }
+		XeniaBase::GunCost(Rar, C);
+		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
+		Spend(C);
+		FRandomStream R(FMath::Rand());
+		FXeniaGun G = Xenia::RollGun(R, Rar, 0);
+		G.Type = (uint8)Type; G.Rarity = (uint8)Rar;
+		ClientGetLoot(G);
+		ClientBaseMsg(FString::Printf(TEXT("Forged: %s %s"), Xenia::RarityName(Rar), *Xenia::GunName(G)), true);
+		if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("%s forged a %s %s"), *DisplayName(), Xenia::RarityName(Rar), *Xenia::GunName(G)));
+		UE_LOG(LogTemp, Log, TEXT("XeniaCraft gun rarity=%s name=%s"), Xenia::RarityName(Rar), *Xenia::GunName(G));
+		return;
+	}
+	if (Kind == 1)   // a pack of Charged Rounds
+	{
+		XeniaBase::AmmoCost(C);
+		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
+		Spend(C); ClientAmmo(1);
+		ClientBaseMsg(TEXT("Crafted a pack of Charged Rounds"), true);
+		UE_LOG(LogTemp, Log, TEXT("XeniaCraft ammo"));
+		return;
+	}
+	if (Kind == 2)   // gear upgrade: A = kind
+	{
+		const int32 K = FMath::Clamp<int32>(A, 0, 2);
+		uint8& Lv = K == 0 ? Loadout.UpPlating : (K == 1 ? Loadout.UpBeam : Loadout.UpTuning);
+		if (Lv >= XeniaBase::MaxGear) { ClientBaseMsg(TEXT("Already maxed"), false); return; }
+		XeniaBase::GearCost(K, Lv, C);
+		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
+		Spend(C);
+		Lv++;
+		if (K == 0) { MaxHealth += 8.f; Health += 8.f; }
+		ClientGear((uint8)K, Lv);
+		ClientBaseMsg(FString::Printf(TEXT("%s level %d"), XeniaBase::GearName(K), Lv), true);
+		UE_LOG(LogTemp, Log, TEXT("XeniaCraft gear=%s lv=%d"), XeniaBase::GearName(K), Lv);
+		return;
+	}
+}
+
+void AXeniaCharacter::ServerUseAmmo_Implementation()
+{
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	if (GS && GS->Mode == EXeniaMode::Duel) return;
+	EmberT = XeniaBase::EmberRoundsSeconds;
+	ClientBaseMsg(TEXT("Charged Rounds loaded: +20% damage for 4 minutes"), true);
 }

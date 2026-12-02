@@ -42,6 +42,33 @@ public:
 	UPROPERTY(Replicated) bool bBeamOn = false;
 	UPROPERTY(Replicated) FVector_NetQuantize BeamEnd;
 	UPROPERTY(Replicated) bool bIsBot = false;
+	UPROPERTY(Replicated) int32 Bank[4] = { 0, 0, 0, 0 };   // server copy of the owner's ore stockpile (spending)
+	UPROPERTY(Replicated) float EmberT = 0.f;                // Charged Rounds active (seconds left)
+
+	// --- economy (server)
+	bool CanAfford(const int32 C[4]) const { for (int32 t = 0; t < 4; ++t) if (Bank[t] < C[t]) return false; return true; }
+	void Spend(const int32 C[4]);
+	void GrantOre(int32 Tier, int32 N);   // base production, refunds: straight into the stockpile
+	float DamageMult() const;
+	// --- building (local)
+	bool bBuild = false, bBuildOk = false;
+	int32 BuildSel = 0; uint8 BuildRot = 0;
+	uint8 BuildType = 0; int32 BuildX = 0, BuildY = 0; uint8 BuildR = 0; FVector BuildAt = FVector::ZeroVector;
+	FString BuildWhy;
+	TWeakObjectPtr<class AXeniaPiece> AimPiece;
+	FString BaseMsg; bool bBaseMsgOk = true; float BaseMsgT = 0.f;
+	bool bBaseDirty = false;   // the base menu should refresh
+	static const uint8* Palette(int32& Num);
+	void ToggleBuild();
+	void PlaceNow();
+	// base actions (any machine: forwards to the server)
+	void DoUpgradePiece(class AXeniaPiece* P) { ServerUpgradePiece(P); }
+	void DoCoreUp() { ServerCoreUp(); }
+	void DoCraft(uint8 Kind, uint8 A, uint8 B) { ServerCraft(Kind, A, B); }
+	void DoUseAmmo();
+	void DoBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, const FVector& At) { ServerBuild(Type, X, Y, Rot, At); }
+	void DoRemove(class AXeniaPiece* P) { ServerRemovePiece(P); }
+	bool CraftReady(FString& Why) const;   // near a workbench on the plot
 
 	// --- local feedback (HUD)
 	float HurtFlash = 0.f, OrePop = 0.f, HitMarker = 0.f, CritMarker = 0.f, KillMarker = 0.f;
@@ -81,13 +108,33 @@ public:
 	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G);
 	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
 	UFUNCTION(Client, Reliable) void ClientBankOre(uint8 Tier, int32 N);
+	UFUNCTION(Client, Reliable) void ClientSpend(int32 A, int32 B, int32 C, int32 D);
+	UFUNCTION(Client, Reliable) void ClientBaseMsg(const FString& Msg, bool bOk);
+	UFUNCTION(Client, Reliable) void ClientGear(uint8 Kind, uint8 Level);
+	UFUNCTION(Client, Reliable) void ClientAmmo(int32 Delta);
+	UFUNCTION(Server, Reliable) void ServerSyncBank(int32 A, int32 B, int32 C, int32 D);
+	UFUNCTION(Server, Reliable) void ServerBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At);
+	UFUNCTION(Server, Reliable) void ServerRemovePiece(class AXeniaPiece* P);
+	UFUNCTION(Server, Reliable) void ServerUpgradePiece(class AXeniaPiece* P);
+	UFUNCTION(Server, Reliable) void ServerCoreUp();
+	UFUNCTION(Server, Reliable) void ServerCraft(uint8 Kind, uint8 A, uint8 B);
+	UFUNCTION(Server, Reliable) void ServerUseAmmo();
+	void SyncBank();
 	FString LootToast; FLinearColor LootColor = FLinearColor::White; float LootToastT = 0.f;
 	void SetPreviewPose();
 
 private:
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
 	void Move(float F, float R); void LookX(float V); void LookY(float V);
-	void FireDown() { bFiring = true; }
+	void FireDown() { if (bBuild) { PlaceNow(); return; } bFiring = true; }
+	void BuildNext() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + 1) % N; } }
+	void BuildPrev() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + N - 1) % N; } }
+	void BuildRotate() { if (bBuild) BuildRot = (BuildRot + 1) & 3; }
+	void RemoveDown();
+	void InteractDown();
+	void TickBuild(float Dt);
+	UPROPERTY() TObjectPtr<class AXeniaGhost> Ghost;
+	float PlaceCd = 0.f;
 	void FireUp() { bFiring = false; }
 	void BeamDown() { bBeam = true; }
 	void BeamUp() { bBeam = false; }

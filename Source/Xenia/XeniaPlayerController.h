@@ -28,6 +28,7 @@ public:
 	void ToMainMenu();
 	void QuitXenia();
 	void ClosePause();
+	void OpenBaseMenu();
 	void RefreshPreview();
 	void SetPreviewFocus(bool bClose) { bPreviewClose = bClose; }
 
@@ -57,6 +58,7 @@ private:
 	UPROPERTY() TObjectPtr<class ACameraActor> ShowCam;
 	UPROPERTY() TObjectPtr<class AXeniaCharacter> Preview;
 	FVector ShowFocus = FVector::ZeroVector;
+	float BaseMenuT = 0.f;
 	float ShowT = 0.f, AutoT = 0.f, AutoLogT = 0.f, TourT = 0.f;
 	int32 TourStep = 0;
 	bool bPreviewClose = false, bAuto = false, bTour = false;

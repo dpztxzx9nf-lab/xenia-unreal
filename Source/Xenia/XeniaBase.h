@@ -1,0 +1,161 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "XeniaTypes.h"
+#include "XeniaBase.generated.h"
+
+class AXeniaCharacter; class UStaticMeshComponent; class UPointLightComponent; class UMaterialInstanceDynamic;
+
+// Claims, base building, production and crafting rules. Pure data + helpers (shared by server, HUD and menu).
+namespace XeniaBase
+{
+	enum EPiece : uint8 { P_Core, P_Floor, P_Wall, P_Door, P_Turret, P_Workbench, P_Drill, P_Refinery, P_Tandem, NumPieces };
+	enum ELayer : uint8 { L_Object, L_Floor, L_Edge };
+	constexpr float Cell = 400.f;
+	constexpr int32 MaxTier = 5;
+	constexpr int32 MaxGear = 6;
+	constexpr float CapMinutes = 60.f;            // storage: an hour of output
+	constexpr float OfflineMaxSeconds = 4.f * 3600.f;
+	constexpr float OfflineRate = 0.5f;           // away, buildings run at half speed
+	constexpr float CollectRange = 520.f;
+	constexpr float CraftRange = 900.f;           // stand this close to a workbench to forge
+
+	struct FDef
+	{
+		const TCHAR* Name; const TCHAR* Blurb;
+		int32 Cost[4];
+		int32 Tier;          // core tier needed
+		bool bPair;          // only a pair can build it (both players on the plot)
+		int32 PerTier[MaxTier + 1];   // how many you may have at each core tier (index = tier)
+	};
+	XENIA_API const FDef& Def(int32 T);
+	XENIA_API ELayer Layer(int32 T);
+	XENIA_API int32 PlotHalf(int32 CoreTier);           // cells from the core to the plot edge
+	XENIA_API bool IsProducer(int32 T);
+	XENIA_API int32 MaxLevel(int32 T);
+	XENIA_API void Rate(int32 T, int32 Level, float Out[4]);   // units per minute, per ore tier
+	XENIA_API float RateValue(int32 T, int32 Level);           // stockpile value per minute
+	XENIA_API void UpgradeCost(int32 T, int32 Level, int32 Out[4]);   // Level -> Level+1: a few minutes of its own output
+	XENIA_API void CoreCost(int32 ToTier, int32 Out[4]);
+	XENIA_API bool CorePair(int32 ToTier);
+	XENIA_API int32 CostValue(const int32 C[4]);
+	XENIA_API FString CostText(const int32 C[4]);
+	XENIA_API float Cap(int32 T, int32 Level, int32 Tier);   // storage cap per ore tier
+	// crafting
+	XENIA_API void GunCost(int32 Rarity, int32 Out[4]);
+	XENIA_API int32 GunTier(int32 Rarity);              // core tier needed to forge this rarity
+	XENIA_API void AmmoCost(int32 Out[4]);
+	XENIA_API void GearCost(int32 Kind, int32 Level, int32 Out[4]);
+	XENIA_API const TCHAR* GearName(int32 Kind);
+	XENIA_API const TCHAR* GearBlurb(int32 Kind);
+	constexpr float EmberRoundsSeconds = 240.f;
+	constexpr float EmberRoundsMult = 1.2f;
+}
+
+// One building on the plot. Replicated; the server owns production, doors and turrets.
+UCLASS()
+class XENIA_API AXeniaPiece : public AActor
+{
+	GENERATED_BODY()
+public:
+	AXeniaPiece();
+	virtual void BeginPlay() override;
+	virtual void Tick(float Dt) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+
+	UPROPERTY(Replicated) uint8 Type = 0;
+	UPROPERTY(Replicated) int32 CellX = 0;
+	UPROPERTY(Replicated) int32 CellY = 0;
+	UPROPERTY(Replicated) uint8 Rot = 0;
+	UPROPERTY(ReplicatedUsing = OnRep_Level) uint8 Level = 1;
+	UPROPERTY(Replicated) TArray<float> Stored;   // waiting to be collected (producers)
+	UPROPERTY(Replicated) float AimYaw = 0.f;     // turret head
+
+	float StoredTotal() const;
+	void BuildVisual();
+	UFUNCTION() void OnRep_Level() { BuildVisual(); }
+	UFUNCTION(NetMulticast, Unreliable) void MulticastShot(FVector_NetQuantize To);
+	UFUNCTION(NetMulticast, Unreliable) void MulticastCollect(uint8 Tier, int32 N);
+
+private:
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Spin;     // drill bit / refinery ring / turret head
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Panel;    // door panel
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Pile;     // produced ore heap
+	UPROPERTY() TObjectPtr<UPointLightComponent> Light;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlowMID;
+	UStaticMeshComponent* Add(class UStaticMesh* M, const FVector& Loc, const FVector& Scale, const FRotator& R, UMaterialInterface* Mat, bool bCollide = true);
+	float T = 0.f, ShotCd = 0.f, ScanT = 0.f, DoorOpen = 0.f, CollectT = 0.f, PulseT = 0.f;
+	TWeakObjectPtr<AActor> TurretTarget;
+	void TickProduction(float Dt);
+	void TickTurret(float Dt);
+	void TickDoor(float Dt);
+};
+
+// Local-only outline shown while placing (12 glowing edges of the piece's box).
+UCLASS()
+class XENIA_API AXeniaGhost : public AActor
+{
+	GENERATED_BODY()
+public:
+	AXeniaGhost();
+	void Show(const FVector& Center, const FVector& HalfSize, float Yaw, bool bOk);
+private:
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Edges;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mat;
+	bool bLastOk = true;
+};
+
+// The claim: one per world (the host's plot). Replicated so the cousin sees the same base.
+UCLASS()
+class XENIA_API AXeniaBase : public AActor
+{
+	GENERATED_BODY()
+public:
+	AXeniaBase();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float Dt) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+	static AXeniaBase* Get(const UWorld* W);
+
+	UPROPERTY(Replicated) bool bClaimed = false;
+	UPROPERTY(Replicated) FVector_NetQuantize Center;
+	UPROPERTY(Replicated) int32 CoreTier = 0;
+	UPROPERTY(Replicated) TArray<FVector_NetQuantize> Sites;   // good places to claim (map markers)
+	UPROPERTY(Replicated) FString OfflineReport;
+	UPROPERTY(Replicated) float OfflineReportUntil = 0.f;
+
+	// geometry
+	FVector CellWorld(int32 X, int32 Y) const { return FVector(Center.X + X * XeniaBase::Cell, Center.Y + Y * XeniaBase::Cell, Center.Z); }
+	FIntPoint CellOf(const FVector& P) const { return FIntPoint(FMath::RoundToInt((P.X - Center.X) / XeniaBase::Cell), FMath::RoundToInt((P.Y - Center.Y) / XeniaBase::Cell)); }
+	bool InPlot(int32 X, int32 Y) const { const int32 H = XeniaBase::PlotHalf(FMath::Max(CoreTier, 1)); return FMath::Abs(X) <= H && FMath::Abs(Y) <= H; }
+	bool OnPlot(const FVector& P, float Margin = 0.f) const;
+	static void Canon(uint8 Type, int32& X, int32& Y, uint8& Rot);   // edge pieces: (cell, side) -> one key per edge
+	void PieceTransform(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector& Loc, float& Yaw) const;
+	static FVector GhostHalf(uint8 Type);
+	AXeniaPiece* FindAt(uint8 Type, int32 X, int32 Y, uint8 Rot) const;
+	int32 Count(uint8 Type) const;
+	bool CanClaim(const FVector& At, FString& Why, FVector* OutCenter = nullptr) const;
+	bool CheckBuild(const AXeniaCharacter* By, uint8 Type, int32 X, int32 Y, uint8 Rot, FString& Why) const;   // no cost check
+	bool PairPresent(FString& Why) const;
+	float Income(float PerTier[4]) const;   // value per minute (and units per tier)
+	// the tycoon line: the nearest affordable-soon upgrade
+	FString NextGoal(const int32 Bank[4]) const;
+
+	// server
+	bool TryClaim(AXeniaCharacter* By, const FVector& At, FString& Msg);
+	bool TryBuild(AXeniaCharacter* By, uint8 Type, int32 X, int32 Y, uint8 Rot, FString& Msg);
+	bool TryRemove(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg);
+	bool TryUpgrade(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg);
+	bool TryCoreUp(AXeniaCharacter* By, FString& Msg);
+	void SaveNow();
+
+	UPROPERTY() TArray<TObjectPtr<AXeniaPiece>> Pieces;   // server list (clients iterate actors)
+private:
+	AXeniaPiece* SpawnPiece(const FXeniaBasePiece& D);
+	void Load();
+	void FindSites();
+	float SaveT = 10.f;
+	bool bHostSave = false;
+};

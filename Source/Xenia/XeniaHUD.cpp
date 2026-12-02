@@ -7,6 +7,7 @@
 #include "XeniaCamp.h"
 #include "XeniaCave.h"
 #include "XeniaCaveData.h"
+#include "XeniaBase.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -75,6 +76,7 @@ void AXeniaHUD::DrawHUD()
 	DrawRect(FLinearColor::LerpUsingHSV(FLinearColor(1, 0.1f, 0.05f), FLinearColor(0.2f, 1, 0.6f), F), BX, BY, BW * F, BH);
 	DrawText(FString::Printf(TEXT("HP %d"), FMath::CeilToInt(P->Health)), FLinearColor::White, BX + 8 * S, BY - 30 * S, Med, S * 1.3f);
 	DrawText(FString::Printf(TEXT("%s  |  %s"), *P->WeaponLabel(), Xenia::PerkName(P->Loadout.Perk)), P->WeaponColor(), BX + 8 * S, BY + 30 * S, Med, S * 1.05f);
+	if (P->EmberT > 0.f) DrawText(FString::Printf(TEXT("CHARGED ROUNDS  %d:%02d"), int32(P->EmberT) / 60, int32(P->EmberT) % 60), FLinearColor(1.f, 0.6f, 0.2f), BX + 8 * S, BY - 58 * S, Med, S * 1.05f);
 
 	// ore + kills (bottom-right)
 	if (!bDuel)
@@ -173,6 +175,8 @@ void AXeniaHUD::DrawHUD()
 		DrawCentered(P->LootToast, Y, Big, S * 1.25f, FLinearColor(P->LootColor.R, P->LootColor.G, P->LootColor.B, A));
 	}
 
+	if (!bDuel) DrawBase(P, S);
+
 	if (P->bDead)
 		DrawCentered(bDuel ? TEXT("ELIMINATED - respawning...") : TEXT("DOWNED - respawning..."), CY - 120 * S, Big, S * 2.f, FLinearColor(1, 0.4f, 0.3f));
 
@@ -188,8 +192,9 @@ void AXeniaHUD::DrawHUD()
 			TEXT("Left click  shoot (also mines ore)"),
 			TEXT("Right click / E  mining beam"),
 			TEXT("M  map     Esc  menu"),
+			TEXT("B  build your base     F  base menu (on your plot)"),
 		};
-		for (int32 i = 0; i < 5; ++i)
+		for (int32 i = 0; i < 6; ++i)
 			DrawText(Lines[i], FLinearColor(1, 1, 1, A), 24 * S, (18 + i * 30) * S, Med, S * (i == 0 ? 1.5f : 1.2f));
 	}
 }
@@ -274,6 +279,26 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		DrawLine(M.X - 11 * S, M.Y + 4 * S, M.X - 11 * S, M.Y + 9 * S, CC, 3 * S); DrawLine(M.X + 11 * S, M.Y + 4 * S, M.X + 11 * S, M.Y + 9 * S, CC, 3 * S);
 		DrawText(FString::Printf(TEXT("%s (cave)"), Cv.Name), CC, M.X + 15 * S, M.Y - 2 * S, Med, S * 0.9f);
 	}
+	if (const AXeniaBase* Bs = AXeniaBase::Get(GetWorld()))
+	{
+		if (Bs->bClaimed)
+		{
+			const float Hh = (XeniaBase::PlotHalf(Bs->CoreTier) + 0.5f) * XeniaBase::Cell;
+			const FVector2D A = ToScreen(FVector(Bs->Center) + FVector(Hh, -Hh, 0)), Bq = ToScreen(FVector(Bs->Center) + FVector(-Hh, Hh, 0));
+			const FLinearColor BC(0.3f, 1.f, 0.6f);
+			DrawRect(FLinearColor(BC.R, BC.G, BC.B, 0.35f), A.X, A.Y, FMath::Max(6.f, Bq.X - A.X), FMath::Max(6.f, Bq.Y - A.Y));
+			const FVector2D M = ToScreen(Bs->Center);
+			DrawText(FString::Printf(TEXT("YOUR BASE (tier %d)"), Bs->CoreTier), BC, M.X + 12 * S, M.Y - 8 * S, Med, S);
+		}
+		else
+			for (const FVector_NetQuantize& St : Bs->Sites)
+			{
+				const FVector2D M = ToScreen(St);
+				const FLinearColor SC(0.3f, 1.f, 0.6f, 0.9f);
+				DrawLine(M.X - 7 * S, M.Y, M.X + 7 * S, M.Y, SC, 2 * S); DrawLine(M.X, M.Y - 7 * S, M.X, M.Y + 7 * S, SC, 2 * S);
+				DrawText(TEXT("claim site"), SC, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.85f);
+			}
+	}
 	for (int32 i = 0; i < Xenia::NumRegions; ++i)
 	{
 		const FXeniaRegion& R = Xenia::Region(i);
@@ -296,4 +321,78 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		if (!bMe) DrawText(It->DisplayName(), C, M.X + 10 * S, M.Y - 8 * S, Med, S);
 	}
 	DrawText(TEXT("MAP  (M to close)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
+}
+
+// claims, building and the base economy
+void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
+{
+	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B) return;
+	UFont* Med = GEngine->GetMediumFont(); UFont* Big = GEngine->GetLargeFont();
+	const float W = Canvas->ClipX, H = Canvas->ClipY;
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	// labels over producers (what they've made, how fast)
+	APlayerController* PC = GetOwningPlayerController();
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+	{
+		if (!XeniaBase::IsProducer(It->Type) || FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) > 3200.f) continue;
+		FVector2D Sp;
+		if (!PC || !PC->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0, 0, 560), Sp)) continue;
+		float R[4]; XeniaBase::Rate(It->Type, It->Level, R);
+		FString L = FString::Printf(TEXT("%s  Lv%d"), XeniaBase::Def(It->Type).Name, It->Level);
+		FString L2; bool bFull = false;
+		for (int32 t = 0; t < 4; ++t)
+			if (R[t] > 0.f)
+			{
+				const float Cp = XeniaBase::Cap(It->Type, It->Level, t);
+				const float St = It->Stored.IsValidIndex(t) ? It->Stored[t] : 0.f;
+				bFull |= St >= Cp - 0.5f;
+				L2 += FString::Printf(TEXT("%s%d/%d %s"), L2.IsEmpty() ? TEXT("") : TEXT("   "), FMath::FloorToInt(St), FMath::RoundToInt(Cp), Xenia::OreShort(t));
+			}
+		float TW, TH; GetTextSize(L, TW, TH, Med, S * 1.05f);
+		DrawText(L, FLinearColor(1, 1, 1, 0.95f), Sp.X - TW * 0.5f, Sp.Y, Med, S * 1.05f);
+		GetTextSize(L2, TW, TH, Med, S);
+		DrawText(L2, bFull ? FLinearColor(1.f, 0.75f, 0.2f) : FLinearColor(0.4f, 1.f, 0.9f), Sp.X - TW * 0.5f, Sp.Y + 22 * S, Med, S);
+		if (bFull) { GetTextSize(TEXT("FULL - walk up to collect"), TW, TH, Med, S * 0.9f); DrawText(TEXT("FULL - walk up to collect"), FLinearColor(1.f, 0.75f, 0.2f), Sp.X - TW * 0.5f, Sp.Y + 42 * S, Med, S * 0.9f); }
+	}
+	// the tycoon line: income and the next goal, always a few minutes away
+	if (B->bClaimed)
+	{
+		float Inc[4]; const float V = B->Income(Inc);
+		const FString L1 = FString::Printf(TEXT("BASE  T%d   +%.0f ore value / min"), B->CoreTier, V);
+		DrawText(L1, FLinearColor(0.4f, 1.f, 0.7f), 24 * S, H * 0.36f, Med, S * 1.1f);
+		DrawText(B->NextGoal(P->Bank), FLinearColor(1.f, 0.75f, 0.3f), 24 * S, H * 0.36f + 26 * S, Med, S * 1.05f);
+	}
+	if (!B->OfflineReport.IsEmpty() && Now < B->OfflineReportUntil)
+		DrawCentered(B->OfflineReport, H * 0.2f, Med, S * 1.35f, FLinearColor(0.4f, 1.f, 0.7f, FMath::Clamp(B->OfflineReportUntil - Now, 0.f, 1.f)));
+	// build mode
+	if (P->bBuild)
+	{
+		const float Y0 = H - 210 * S;
+		DrawRect(FLinearColor(0, 0, 0, 0.55f), W * 0.5f - 560 * S, Y0 - 12 * S, 1120 * S, 150 * S);
+		if (!B->bClaimed) DrawCentered(TEXT("CLAIM A PLOT  -  aim at open, flat ground away from camps and caves (M shows good sites)"), Y0, Med, S * 1.15f, FLinearColor(0.4f, 1.f, 0.7f));
+		else
+		{
+			int32 N; const uint8* Pal = AXeniaCharacter::Palette(N);
+			const float CW = 1080 * S / N;
+			for (int32 i = 0; i < N; ++i)
+			{
+				const XeniaBase::FDef& D = XeniaBase::Def(Pal[i]);
+				const bool bSel = i == P->BuildSel;
+				const bool bLocked = B->CoreTier < D.Tier;
+				const float X = W * 0.5f - 540 * S + i * CW;
+				if (bSel) DrawRect(FLinearColor(0.25f, 0.95f, 1.f, 0.25f), X + 2 * S, Y0 - 6 * S, CW - 4 * S, 62 * S);
+				FLinearColor C = bLocked ? FLinearColor(0.5f, 0.5f, 0.55f) : (bSel ? FLinearColor(0.3f, 1.f, 1.f) : FLinearColor::White);
+				DrawText(FString(D.Name).ToUpper(), C, X + 8 * S, Y0, Med, S * 0.95f);
+				DrawText(bLocked ? FString::Printf(TEXT("core T%d"), D.Tier) : XeniaBase::CostText(D.Cost), FLinearColor(0.7f, 0.75f, 0.8f), X + 8 * S, Y0 + 24 * S, Med, S * 0.8f);
+				if (D.bPair) DrawText(TEXT("PAIR"), FLinearColor(1.f, 0.5f, 1.f), X + 8 * S, Y0 + 42 * S, Med, S * 0.75f);
+			}
+			DrawCentered(XeniaBase::Def(P->BuildType).Blurb, Y0 + 66 * S, Med, S * 0.95f, FLinearColor(0.75f, 0.8f, 0.85f));
+		}
+		DrawCentered(P->BuildWhy, Y0 + 92 * S, Med, S * 1.1f, P->bBuildOk ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f));
+		DrawCentered(TEXT("B exit build   Q / wheel  piece   R rotate   X remove (aimed)   F base menu"), Y0 + 118 * S, Med, S * 0.9f, FLinearColor(1, 1, 1, 0.7f));
+	}
+	if (P->BaseMsgT > 0.f && !P->BaseMsg.IsEmpty())
+		DrawCentered(P->BaseMsg, H * 0.58f, Big, S * 1.0f, (P->bBaseMsgOk ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f)) * FLinearColor(1, 1, 1, FMath::Clamp(P->BaseMsgT, 0.f, 1.f)));
 }

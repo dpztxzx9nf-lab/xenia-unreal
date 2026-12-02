@@ -32,6 +32,34 @@ struct FXeniaLoadout
 	UPROPERTY() FString Name = TEXT("Prospector");
 	UPROPERTY() bool bLootGun = false;   // use Gun instead of the stock Weapon
 	UPROPERTY() FXeniaGun Gun;
+	// permanent upgrades crafted at a workbench (0..Xenia::MaxGear)
+	UPROPERTY() uint8 UpPlating = 0;   // +max health
+	UPROPERTY() uint8 UpBeam = 0;      // faster mining beam
+	UPROPERTY() uint8 UpTuning = 0;    // more gun damage
+};
+
+// One building on a claimed plot (grid cell + edge for walls/doors). Saved in the host's profile.
+USTRUCT()
+struct FXeniaBasePiece
+{
+	GENERATED_BODY()
+	UPROPERTY() uint8 Type = 0;     // XeniaBase::EPiece
+	UPROPERTY() int32 X = 0;        // cell, relative to the plot centre
+	UPROPERTY() int32 Y = 0;
+	UPROPERTY() uint8 Rot = 0;      // 0..3 (edge pieces: which side of the cell)
+	UPROPERTY() uint8 Level = 1;
+	UPROPERTY() TArray<float> Stored;   // production waiting to be collected, per ore tier
+};
+
+USTRUCT()
+struct FXeniaBaseSave
+{
+	GENERATED_BODY()
+	UPROPERTY() bool bClaimed = false;
+	UPROPERTY() FVector Center = FVector::ZeroVector;   // plot centre (core cell), ground height in Z
+	UPROPERTY() int32 CoreTier = 0;
+	UPROPERTY() TArray<FXeniaBasePiece> Pieces;
+	UPROPERTY() int64 LastSeenUnix = 0;   // for offline production
 };
 
 struct FXeniaWeapon

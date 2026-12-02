@@ -40,4 +40,6 @@ int32 UXeniaSave::StockpileValue() const
 	return V;
 }
 
+bool UXeniaSave::IsTestProfile() { return SlotName().StartsWith(TEXT("XeniaProfile_Test")); }
+
 FString& UXeniaSave::PendingNotice() { static FString S; return S; }

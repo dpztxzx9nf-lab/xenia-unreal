@@ -19,7 +19,10 @@ public:
 	UPROPERTY() TArray<int32> Stockpile;   // per Xenia::OreName tier
 	UPROPERTY() int32 OreValueBanked = 0;
 	UPROPERTY() int32 DeepestTier = 0;
+	UPROPERTY() FXeniaBaseSave Base;       // the plot this profile hosts (built solo or with the cousin)
+	UPROPERTY() int32 AmmoPacks = 0;       // crafted Ember Rounds packs
 	int32 StockpileValue() const;
+	int32 Ore(int32 T) const { return Stockpile.IsValidIndex(T) ? Stockpile[T] : 0; }
 
 	static UXeniaSave* Get();   // loads once, cached for the session
 	static void Store();
@@ -27,4 +30,5 @@ public:
 	static void FlushIfDirty(float Dt);
 	// message to show on the main menu after a failed join/disconnect
 	static FString& PendingNotice();
+	static bool IsTestProfile();   // -XeniaProfile=Test* (automated runs may seed ore there)
 };

@@ -15,11 +15,13 @@ public:
 		SLATE_ARGUMENT(bool, bPause)
 	SLATE_END_ARGS()
 
-	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause };
+	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base };
 
 	void Construct(const FArguments& Args);
 	void Show(EScreen S);
 	void Back();
+	void Refresh() { Show(Screen); }
+	EScreen Current() const { return Screen; }
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& G, const FKeyEvent& E) override;
 
@@ -31,6 +33,7 @@ private:
 	TSharedRef<SWidget> BuildCharacter();
 	TSharedRef<SWidget> BuildMap();
 	TSharedRef<SWidget> BuildPause();
+	TSharedRef<SWidget> BuildBase();
 	TSharedRef<SWidget> Panel(const FString& Title, TSharedRef<SWidget> Body, float Width = 980.f);
 
 	TWeakObjectPtr<AXeniaPlayerController> Owner;
