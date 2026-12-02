@@ -3,6 +3,7 @@
 #include "XeniaGameState.h"
 #include "XeniaGameMode.h"
 #include "XeniaRattler.h"
+#include "XeniaCamp.h"
 #include "XeniaOreNode.h"
 #include "XeniaSave.h"
 #include "XeniaAssetHub.h"
@@ -342,6 +343,8 @@ void AXeniaPiece::TickTurret(float Dt)
 		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
 		{
 			if (It->Health <= 0.f || It->IsHidden()) continue;
+			// defend, don't provoke: a sleeping camp's Rattlers wandering past are left alone (shooting one wakes the camp)
+			if (const AXeniaCamp* Cp = It->Camp.Get()) if (!Cp->bAlert) continue;
 			const float D = FVector::Dist(It->GetActorLocation(), Eye);
 			if (D >= BD) continue;
 			FHitResult H; FCollisionQueryParams Q(TEXT("TurretLOS"), false, this); Q.AddIgnoredActor(*It);
