@@ -260,7 +260,7 @@ void AXeniaRattler::MulticastHurt_Implementation()
 
 void AXeniaRattler::MulticastDie_Implementation()
 {
-	AXeniaFX::Burst(GetWorld(), GetActorLocation(), GlowCol, Kind == ERattlerKind::Alpha ? 160.f : 70.f, 0.3f, Kind == ERattlerKind::Alpha ? 30 : 12);
+	AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 30), GlowCol, Kind == ERattlerKind::Alpha ? 90.f : 28.f, 0.16f, Kind == ERattlerKind::Alpha ? 30 : 14);   // small core: a big unlit ball reads as a flat pink disc
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->RattlerDeath, GetActorLocation(), 0.8f);
 	if (Visual) Visual->SetVisibility(false, true);
 }

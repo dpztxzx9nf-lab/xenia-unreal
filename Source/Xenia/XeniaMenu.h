@@ -43,5 +43,6 @@ private:
 	FSlateBrush MapBrush;
 	FString JoinText;
 	FString Copied;
+	FString JoinStatus, FwStatus;
 	static bool bShowPublicIP;   // hidden by default so it never ends up on a stream
 };

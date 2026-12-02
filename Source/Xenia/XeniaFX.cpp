@@ -52,7 +52,8 @@ void AXeniaFX::Burst(UWorld* W, const FVector& At, const FLinearColor& C, float 
 		if (!F) continue;
 		F->Mesh->SetStaticMesh(i == 0 ? Hub->Sphere : Hub->Cube);
 		F->Mesh->SetMaterial(0, Glow(F, C, 2.f));
-		const float S = (i == 0 ? Size : Size * FMath::FRandRange(0.15f, 0.35f)) / 100.f;
+		// the core sphere is unlit, so a big one reads as a flat coloured disc: keep it small, let the fragments carry the size
+		const float S = (i == 0 ? FMath::Min(Size, 45.f) : Size * FMath::FRandRange(0.15f, 0.35f)) / 100.f;
 		F->StartScale = FVector(S);
 		F->SetActorScale3D(F->StartScale);
 		F->Life = Life * (i == 0 ? 1.f : FMath::FRandRange(1.2f, 2.f));
