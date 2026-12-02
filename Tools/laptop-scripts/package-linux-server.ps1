@@ -6,6 +6,7 @@ $UE = 'C:\Program Files\Epic Games\UE_5.8'
 $Proj = 'C:\Users\Golf\engine-test\unreal\Xenia\Xenia.uproject'
 if (Get-Process -Name Fortnite*,obs*,UnrealEditor*,AutomationTool,UnrealBuildTool -ErrorAction SilentlyContinue) { throw 'busy: gaming, streaming or another Unreal job is running' }
 if (-not $env:LINUX_MULTIARCH_ROOT) { $env:LINUX_MULTIARCH_ROOT = [Environment]::GetEnvironmentVariable('LINUX_MULTIARCH_ROOT','Machine') }
+if (-not $env:LINUX_MULTIARCH_ROOT) { $env:LINUX_MULTIARCH_ROOT = [Environment]::GetEnvironmentVariable('LINUX_MULTIARCH_ROOT','User') }
 if (-not $env:LINUX_MULTIARCH_ROOT) { $t = Get-ChildItem 'C:\UnrealToolchains' -Directory -Filter 'v26_*' -ErrorAction SilentlyContinue | Select-Object -First 1; if ($t) { $env:LINUX_MULTIARCH_ROOT = $t.FullName + '\' } }
 if (-not $env:LINUX_MULTIARCH_ROOT) { throw 'Linux toolchain missing (LINUX_MULTIARCH_ROOT)' }
 $t0 = Get-Date
