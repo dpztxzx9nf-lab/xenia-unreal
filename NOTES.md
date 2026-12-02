@@ -53,3 +53,5 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Test profile: -XeniaProfile=Name -> save slot XeniaProfile_Name; all laptop test scripts use it (Brock's save untouched).
 - Test hook: -XeniaCaveTest autopilot walks the tunnel waypoints of each cave, fights the nest, mines, digs the plug,
   rides the updraft (logs XeniaCaveTest/XeniaCaveDiag/XeniaHurt). cavetest.ps1 on the laptop.
+- Shipping has no logs, so Invoke-PlayGame's ready-token wait runs its full 90 s before the first screenshot; packaged shot
+  times are ~90 s later than their labels.

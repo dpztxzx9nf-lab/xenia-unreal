@@ -12,5 +12,7 @@ $null = & "$f\Invoke-PlayGame.ps1" -Packaged -Exe "$d\Xenia.exe" -GameArgs "-Xen
 Wait-Idle
 $null = & "$f\Invoke-PlayGame.ps1" -Packaged -Exe "$d\Xenia.exe" -GameArgs "-XeniaProfile=Test -XeniaCampTest" -Seconds 120 -ShotAt @(20,40,60,90) -Tag shipcamp -ResX 1600 -ResY 900 2>&1
 Wait-Idle
+$null = & "$f\Invoke-PlayGame.ps1" -Packaged -Exe "$d\Xenia.exe" -GameArgs "-XeniaProfile=Test -XeniaCaveTest" -Seconds 200 -ShotAt @(20,45,70,100,140,180) -Tag shipcave -ResX 1600 -ResY 900 2>&1
+Wait-Idle
 $null = & "$f\Invoke-PlayGame.ps1" -Packaged -Exe "$d\Xenia.exe" -GameArgs "-XeniaProfile=Test -XeniaMode=duel -XeniaAuto" -Seconds 30 -ShotAt @(12,24) -Tag shipduel -ResX 1600 -ResY 900 2>&1
 "ALLDONE"
