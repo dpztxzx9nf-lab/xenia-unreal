@@ -43,7 +43,7 @@ private:
 	void SpawnCaves();
 	void TickCaveTest(float Dt);
 	bool bCaveTest = false;
-	int32 CaveTestCave = 0, CaveTestStage = 0;
+	int32 CaveTestCave = 0, CaveTestStage = 0, CaveTestWp = 0;
 	float CaveTestT = 0.f, CaveLiftZ = -1e9f;
 	bool bCaveTestGo = false;
 	bool bCampTest = false;

@@ -1,4 +1,5 @@
 #include "XeniaRattler.h"
+#include "XeniaCave.h"
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
 #include "XeniaFX.h"
@@ -285,7 +286,10 @@ AXeniaCharacter* AXeniaRattler::PickTarget(float& OutDist, float MaxDist) const
 	{
 		if (It->bDead || !It->GetController()) continue;   // the menu preview has no controller
 		const float D = (It->GetActorLocation() - GetActorLocation()).Size2D();
-		if (D < OutDist) { OutDist = D; Best = *It; }
+		if (D >= OutDist) continue;
+		// surface Rattlers don't hunt players in the caves below them (and nest Rattlers don't chase up onto the surface)
+		if (XeniaCaves::Underground(GetWorld(), It->GetActorLocation()) != XeniaCaves::Underground(GetWorld(), GetActorLocation())) continue;
+		OutDist = D; Best = *It;
 	}
 	return Best;
 }
@@ -321,7 +325,7 @@ void AXeniaRattler::Pounce(AXeniaCharacter* P, float Dt)
 		AttackCd = 2.0f;
 		Lunge = 0.45f;
 	}
-	if (Lunge > 0.f && Dist < 140.f)
+	if (Lunge > 0.f && Dist < 140.f && FMath::Abs(To.Z) < 160.f)
 	{
 		UGameplayStatics::ApplyDamage(P, 8.f * (Scale > 1.f ? 1.15f : 1.f), GetController(), this, nullptr);
 		MulticastBite();
@@ -479,7 +483,10 @@ void AXeniaSpit::Tick(float Dt)
 		if (GetWorld()->SweepSingleByChannel(H, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(28.f), Q))
 		{
 			if (AXeniaCharacter* P = Cast<AXeniaCharacter>(H.GetActor()))
+			{
+				UE_LOG(LogTemp, Log, TEXT("XeniaSpitHit origin=%s at=%s"), *Origin.ToCompactString(), *H.ImpactPoint.ToCompactString());
 				UGameplayStatics::ApplyDamage(P, Damage, nullptr, Shooter.IsValid() ? Shooter.Get() : this, nullptr);
+			}
 			AXeniaFX::Burst(GetWorld(), H.ImpactPoint, FLinearColor(0.9f, 0.25f, 1.f), 60.f, 0.3f, 8);
 			Destroy();
 			return;
