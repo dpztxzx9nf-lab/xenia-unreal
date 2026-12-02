@@ -81,19 +81,22 @@ void AXeniaHUD::DrawHUD()
 	// ore + kills (bottom-right)
 	if (!bDuel)
 	{
-		const FString Ore = FString::Printf(TEXT("ORE  %d"), P->Ore);
+		const FString Ore = FString::Printf(TEXT("MINED  %d"), P->Ore);
 		GetTextSize(Ore, TW, TH, Big, S * 1.6f);
 		DrawText(Ore, FLinearColor(0.3f, 0.95f, 1.f), W - TW - 40 * S, H - 110 * S, Big, S * 1.6f);
 		// per-tier counts, rarest last
 		float OX = W - 40 * S;
 		for (int32 t = Xenia::NumOreTiers - 1; t >= 0; --t)
 		{
-			const FString Tt = FString::Printf(TEXT("%s %d"), Xenia::OreShort(t), P->OreCount[t]);
+			// the stockpile (what the forge and the base spend), not just this run's haul
+			const FString Tt = FString::Printf(TEXT("%s %d"), Xenia::OreShort(t), P->Bank[t]);
 			GetTextSize(Tt, TW, TH, Med, S);
 			OX -= TW;
-			DrawText(Tt, P->OreCount[t] > 0 ? Xenia::OreColor(t) : FLinearColor(0.5f, 0.5f, 0.55f, 0.8f), OX, H - 140 * S, Med, S);
+			DrawText(Tt, P->Bank[t] > 0 ? Xenia::OreColor(t) : FLinearColor(0.5f, 0.5f, 0.55f, 0.8f), OX, H - 140 * S, Med, S);
 			OX -= 16 * S;
 		}
+		GetTextSize(TEXT("STOCKPILE"), TW, TH, Med, S * 0.8f);
+		DrawText(TEXT("STOCKPILE"), FLinearColor(0.6f, 0.6f, 0.65f, 0.9f), OX - TW, H - 138 * S, Med, S * 0.8f);
 		const FString K = FString::Printf(TEXT("KILLS  %d"), P->Kills);
 		GetTextSize(K, TW, TH, Big, S * 1.3f);
 		DrawText(K, FLinearColor(0.75f, 1.f, 0.2f), W - TW - 40 * S, H - 60 * S, Big, S * 1.3f);

@@ -466,10 +466,10 @@ void AXeniaBase::Canon(uint8 Type, int32& X, int32& Y, uint8& Rot)
 	else if (Rot == 3) { Y -= 1; Rot = 1; }
 }
 
-static bool GroundZ(const UWorld* W, const FVector& At, float& OutZ, const AActor* Ignore = nullptr)
+static bool GroundZ(const UWorld* W, const FVector& At, float& OutZ, const AActor* Ignore = nullptr, float Down = 2500.f)
 {
 	FHitResult H; FCollisionQueryParams Q(TEXT("XeniaBaseGround"), true, Ignore);
-	if (W->LineTraceSingleByObjectType(H, FVector(At.X, At.Y, At.Z + 900.f), FVector(At.X, At.Y, At.Z - 2500.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
+	if (W->LineTraceSingleByObjectType(H, FVector(At.X, At.Y, At.Z + 900.f), FVector(At.X, At.Y, At.Z - Down), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
 	{ OutZ = H.ImpactPoint.Z; return true; }
 	return false;
 }
@@ -536,7 +536,7 @@ bool AXeniaBase::CanClaim(const FVector& At, FString& Why, FVector* OutCenter) c
 	const UWorld* W = GetWorld();
 	if (bClaimed) { Why = TEXT("This world already has a base"); return false; }
 	FVector C(FMath::GridSnap(At.X, XeniaBase::Cell), FMath::GridSnap(At.Y, XeniaBase::Cell), At.Z);
-	float Z; if (!GroundZ(W, C, Z)) { Why = TEXT("No ground here"); return false; }
+	float Z; if (!GroundZ(W, C, Z, nullptr, At.Z > 20000.f ? 80000.f : 2500.f)) { Why = TEXT("No ground here"); return false; }   // site search probes from the sky
 	C.Z = Z;
 	if (OutCenter) *OutCenter = C;
 	const float Half = (XeniaBase::PlotHalf(1) + 0.5f) * XeniaBase::Cell;
@@ -577,12 +577,13 @@ void AXeniaBase::FindSites()
 	Sites.Reset();
 	TArray<TPair<float, FVector>> Ok;
 	const float Lim = Xenia::MapHalf - 3500.f;
-	FString Why;
+	FString Why; TMap<FString, int32> Reasons;
 	for (float X = -Lim; X <= Lim; X += 1200.f)
 		for (float Y = -Lim; Y <= Lim; Y += 1200.f)
 		{
 			FVector C;
-			if (CanClaim(FVector(X, Y, 3000.f), Why, &C)) Ok.Add(TPair<float, FVector>(FVector2D(C).Size(), C));
+			if (CanClaim(FVector(X, Y, 40000.f), Why, &C)) Ok.Add(TPair<float, FVector>(FVector2D(C).Size(), C));
+			else { FString K = Why; int32 Cut; if (K.FindChar(TEXT('('), Cut)) K.LeftInline(Cut); Reasons.FindOrAdd(K.TrimEnd())++; }
 		}
 	Ok.Sort([](const TPair<float, FVector>& A, const TPair<float, FVector>& B) { return A.Key < B.Key; });
 	for (const auto& P : Ok)
@@ -592,6 +593,8 @@ void AXeniaBase::FindSites()
 		if (bFar) Sites.Add(P.Value);
 		if (Sites.Num() >= 6) break;
 	}
+	FString R; for (const auto& KV : Reasons) R += FString::Printf(TEXT("[%s]=%d "), *KV.Key, KV.Value);
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase rejects %s"), *R);
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase sites candidates=%d picked=%d first=%s"), Ok.Num(), Sites.Num(), Sites.Num() ? *FVector(Sites[0]).ToCompactString() : TEXT("-"));
 }
 

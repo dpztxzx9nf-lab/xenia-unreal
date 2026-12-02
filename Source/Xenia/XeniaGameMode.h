@@ -43,6 +43,7 @@ private:
 	void SpawnCaves();
 	void TickCaveTest(float Dt);
 	void TickBaseTest(float Dt);
+	void BaseView(class AXeniaCharacter* P, class APlayerController* PC, class AXeniaBase* B);
 	bool bBaseTest = false;
 	int32 BaseStep = 0; float BaseStepT = 0.f, BaseT = 0.f;
 	FVector BaseVantage = FVector::ZeroVector;
