@@ -80,6 +80,12 @@ public:
 	void ReseatMag();                              // server: the gun changed; old rounds go back to the reserve
 	void SetAmmoState(int32 InRounds, int32 InMag, float InWear);   // server: from the save / the account record
 	int32 SeatedGun = INT32_MIN;
+	TMap<int32, int32> GunMags;                    // server: rounds left in the magazines of guns you switched away from (v0.7: no free refills)
+	int32 StoredMagRounds() const { int32 N = 0; for (const TPair<int32, int32>& It : GunMags) N += It.Value; return N; }
+	// open PvP (v0.7)
+	bool PvPAllowed(const AXeniaCharacter* Other) const;
+	TWeakObjectPtr<AXeniaCharacter> LastPvPAttacker; float LastPvPHitAt = -100.f;
+	bool bPvPDeath = false;
 	void TickAmmoServer(float Dt);
 	float ReloadLeft = 0.f, ReloadDur = 0.f;       // server
 	float LocalReloadT = 0.f, LocalReloadDur = 0.f; // owner (HUD bar and the gun pose)

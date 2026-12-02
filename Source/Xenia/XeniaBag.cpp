@@ -30,6 +30,7 @@ AXeniaBag::AXeniaBag()
 void AXeniaBag::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaBag, bPvPDrop);
 	DOREPLIFETIME(AXeniaBag, Ore);
 	DOREPLIFETIME(AXeniaBag, NumGuns);
 	DOREPLIFETIME(AXeniaBag, OwnerName);
@@ -93,8 +94,29 @@ void AXeniaBag::Tick(float Dt)
 		AXeniaCharacter* P = *It;
 		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
 		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 190.f * 190.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
+		const bool bOwnerHere = Owner.IsValid() && !Owner->IsPendingKillPending();
+		if (bPvPDrop && P != Owner.Get())
+		{
+			// open PvP: whoever walks over the bag of a player who was killed by another player takes the ore.
+			// Guns are tied to their owner's armory, so they still go back to the owner (or to the taker if the owner left).
+			const int32 None[4] = { 0, 0, 0, 0 };
+			P->RecoverBag(Ore, bOwnerHere ? TArray<FXeniaGun>() : Guns);
+			for (const FXeniaGun& G : Guns) if (!bOwnerHere) P->NoteKnownGun(G);
+			P->ClientBaseMsg(FString::Printf(TEXT("You looted %s's bag: %s"), *OwnerName, *Contents()), true);
+			if (bOwnerHere)
+			{
+				Owner->RecoverBag(None, Guns);
+				Owner->ClearBagMarker(this);
+				Owner->ClientBaseMsg(FString::Printf(TEXT("%s looted your bag%s"), *P->DisplayName(), Guns.Num() ? TEXT(" (your guns came back to you)") : TEXT("")), false);
+			}
+			if (AXeniaGameState* G = GetWorld()->GetGameState<AXeniaGameState>()) G->AddFeed(FString::Printf(TEXT("%s looted %s's bag"), *P->DisplayName(), *OwnerName));
+			UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag looted owner=%s by=%s contents=%s pvp=1"), *OwnerName, *P->DisplayName(), *Contents());
+			AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 60), FLinearColor(1.f, 0.6f, 0.2f), 60.f, 0.3f, 10);
+			Destroy();
+			return;
+		}
 		// your friend can carry your bag back for you: it always goes to its owner if they're still here
-		AXeniaCharacter* To = Owner.IsValid() && !Owner->IsPendingKillPending() ? Owner.Get() : P;
+		AXeniaCharacter* To = bOwnerHere ? Owner.Get() : P;
 		To->RecoverBag(Ore, Guns);
 		To->ClearBagMarker(this);
 		const FString Who = P == To ? FString(TEXT("")) : FString::Printf(TEXT(" (carried back by %s)"), *P->DisplayName());

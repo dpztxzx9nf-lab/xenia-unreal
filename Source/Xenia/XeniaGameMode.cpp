@@ -33,6 +33,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+#include "Engine/NetDriver.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXenia, Log, All);
 
@@ -54,9 +57,9 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
 	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify"))) && !Xenia::IsServerProcess();
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
@@ -153,6 +156,51 @@ void AXeniaGameMode::TickRestart(float Dt)
 	}
 }
 
+int32 AXeniaGameMode::RealHumans() const
+{
+	int32 N = 0;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It) if (It->IsValid() && !IsHeadlessHost(It->Get())) ++N;
+	return N;
+}
+
+// once a minute: "XeniaHealth players=N tick_ms=avg tick_max_ms=spike frame_ms=avg frame_max_ms=spike mem_mb=RSS ..."
+// tick = the game thread's own work per frame (the frame minus the time it slept under t.MaxFPS); frame = wall time per frame.
+// /opt/xenia/ops/xenia-status.sh picks these fields up for the box-side health log.
+void AXeniaGameMode::TickHealth(float Dt)
+{
+	const double FrameMs = Dt * 1000.0;
+	const double WorkMs = FMath::Max(0.0, FrameMs - FApp::GetIdleTime() * 1000.0);
+	HealthWorkSum += WorkMs; HealthWorkMax = FMath::Max(HealthWorkMax, WorkMs);
+	HealthFrameSum += FrameMs; HealthFrameMax = FMath::Max(HealthFrameMax, FrameMs);
+	++HealthFrames;
+	if ((HealthT -= Dt) > 0.f) return;
+	HealthT = 60.f;
+	const FPlatformMemoryStats M = FPlatformMemory::GetStats();
+	int32 Rattlers = 0, Raiders = 0;
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) { ++Rattlers; if (It->bRaid) ++Raiders; }
+	int32 Conns = 0; if (const UNetDriver* ND = GetWorld()->GetNetDriver()) Conns = ND->ClientConnections.Num();
+	const int32 N = FMath::Max(1, HealthFrames);
+	UE_LOG(LogXenia, Log, TEXT("XeniaHealth players=%d tick_ms=%.1f tick_max_ms=%.1f frame_ms=%.1f frame_max_ms=%.1f mem_mb=%llu fps=%.1f fps_cap=%d rattlers=%d raiders=%d actors=%d conns=%d version=%s"),
+		RealHumans(), HealthWorkSum / N, HealthWorkMax, HealthFrameSum / N, HealthFrameMax, (unsigned long long)(M.UsedPhysical / (1024 * 1024)),
+		HealthFrames / FMath::Max(1.0, HealthFrameSum / 1000.0), IdleFpsCap > 0 ? IdleFpsCap : 30, Rattlers, Raiders, GetWorld()->GetActorCount(), Conns, Xenia::Version);
+	HealthWorkSum = HealthWorkMax = HealthFrameSum = HealthFrameMax = 0.0; HealthFrames = 0;
+}
+
+// Nobody on for 60 s: tick at 10/s instead of 30/s and clear out roaming Rattlers (camps, raids and base production keep
+// running). The first player back brings the normal rate back at once (PostLogin calls this with Dt = 0).
+void AXeniaGameMode::TickIdle(float Dt)
+{
+	const bool bEmpty = RealHumans() == 0;
+	EmptyT = bEmpty ? EmptyT + Dt : 0.f;
+	const int32 Want = (bEmpty && EmptyT > 60.f) ? 10 : 30;
+	if (Want == IdleFpsCap) return;
+	if (IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"))) CV->Set((float)Want, ECVF_SetByConsole);
+	UE_LOG(LogXenia, Log, TEXT("XeniaIdle %s fps_cap=%d"), Want < 30 ? TEXT("world empty: resting") : TEXT("full rate"), Want);
+	if (Want < 30)
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0 && !It->bRaid) It->Destroy();
+	IdleFpsCap = Want;
+}
+
 void AXeniaGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
 	if (bServerWorld) { WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store(); UE_LOG(LogXenia, Log, TEXT("XeniaServer saved the world on shutdown")); }
@@ -191,6 +239,7 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 		}
 		else if (GS->Humans > 1) GS->AddFeed(TEXT("A second player joined"));
 	}
+	if (bServerWorld) { EmptyT = 0.f; TickIdle(0.f); }
 	UE_LOG(LogXenia, Log, TEXT("XeniaNet login humans=%d"), HumanCount());
 }
 
@@ -225,8 +274,11 @@ void AXeniaGameMode::OnCharacterKilled(AXeniaCharacter* Victim, AActor* Causer)
 
 void AXeniaGameMode::RespawnSpot(AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw)
 {
-	// co-op: next to a living teammate if there is one, else the landing site
-	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+	// co-op: next to a living teammate if there is one, else the landing site.
+	// Open PvP (the always-on world): never next to another player - it may be the one who just got you.
+	const AXeniaGameState* PvPGS = XGS();
+	const bool bPvP = PvPGS && PvPGS->bPvP;
+	if (!bPvP) for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 		if (*It != Who && !It->bDead && !It->bIsBot)
 		{
 			FVector G; GroundAt(FVector2D(It->GetActorLocation()) + FVector2D(250, 250), G);
@@ -289,6 +341,7 @@ void AXeniaGameMode::StartPlay()
 		GS->Mode = Mode;
 		GS->Humans = HumanCount();
 		GS->bRange = bRange && !bServerWorld;
+		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")));
 	}
 	// ore nodes in a loose ring around the landing site, plus a few farther out
 	const FVector2D OreSpots[] = {
@@ -349,6 +402,8 @@ void AXeniaGameMode::Tick(float Dt)
 		// the always-on world saves itself: player ledgers every 30 s, and the world file whenever something changed
 		if ((LedgerT -= Dt) <= 0.f) { LedgerT = 30.f; WriteAllLedgers(); }
 		TickRestart(Dt);
+		TickHealth(Dt);
+		TickIdle(Dt);
 		UXeniaSave::FlushIfDirty(Dt);
 	}
 	if (NavCheckT > 0.f)
@@ -368,7 +423,7 @@ void AXeniaGameMode::Tick(float Dt)
 	if (bCaveTest) { TickCaveTest(Dt); return; }
 	if (bDemo) { TickDemo(Dt); return; }
 	if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount();
-	TargetRattlers = Mode == EXeniaMode::Menu || bRange || bQuietTest ? 0 : 6 + 4 * (HumanCount() - 1);
+	TargetRattlers = Mode == EXeniaMode::Menu || bRange || bQuietTest || (bServerWorld && RealHumans() == 0) ? 0 : 6 + 4 * (HumanCount() - 1);
 	if (bRange && !bRangeBuilt) BuildRange();
 	if (Phase == EPhase::Off || Phase == EPhase::Done)
 	{

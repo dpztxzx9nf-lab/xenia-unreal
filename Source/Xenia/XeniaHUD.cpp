@@ -1,4 +1,5 @@
 #include "XeniaHUD.h"
+#include "XeniaTelemetry.h"
 #include "XeniaSettings.h"
 #include "XeniaBag.h"
 #include "XeniaCharacter.h"
@@ -41,6 +42,7 @@ void AXeniaHUD::DrawHUD()
 	AXeniaCharacter* P = Cast<AXeniaCharacter>(GetOwningPawn());
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	XeniaTelemetry::Frame(Dt, GS ? (GetNetMode() == NM_Client ? FString(TEXT("server")) : Xenia::ModeName(GS->Mode)) : FString(TEXT("?")));
 	if (GS && GS->Mode == EXeniaMode::Menu) return;
 	if (PC && PC->IsMenuOpen() && !P) return;
 
@@ -52,6 +54,17 @@ void AXeniaHUD::DrawHUD()
 	if (!P) return;
 	if (GS && GS->bRange) DrawCentered(TEXT("TEST RANGE  -  targets at 10 / 25 / 50 / 80 m   -   Esc > MAIN MENU to leave"), 20 * S, Med, S * 1.0f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	// open PvP: always show whether other players can hurt you right here
+	if (GS && GS->bPvP && !P->bDead)
+	{
+		const bool bSafe = Xenia::InSafeZone(P->GetActorLocation());
+		DrawCentered(bSafe ? TEXT("SAFE ZONE  -  no PvP here") : TEXT("PvP ON  -  other players can hurt you"), 20 * S, Med, S * 0.95f,
+			bSafe ? FLinearColor(0.45f, 1.f, 0.6f, 0.9f) : FLinearColor(1.f, 0.35f, 0.25f, 0.9f));
+		if (bSafe != bWasSafe) { bWasSafe = bSafe; ZoneFlashT = 2.5f; }
+		if ((ZoneFlashT -= GetWorld()->GetDeltaSeconds()) > 0.f)
+			DrawCentered(bSafe ? TEXT("ENTERING THE SAFE ZONE") : TEXT("LEAVING THE SAFE ZONE  -  PvP IS ON"), H * 0.22f, Big, S * 1.1f,
+				bSafe ? FLinearColor(0.45f, 1.f, 0.6f, FMath::Min(1.f, ZoneFlashT)) : FLinearColor(1.f, 0.35f, 0.25f, FMath::Min(1.f, ZoneFlashT)));
+	}
 
 	DrawNameTags(P, S);
 	// damage vignette + direction

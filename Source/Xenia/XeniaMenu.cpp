@@ -1,4 +1,5 @@
 #include "XeniaMenu.h"
+#include "XeniaUpdate.h"
 #include "XeniaPlayerController.h"
 #include "XeniaSave.h"
 #include "XeniaTypes.h"
@@ -207,6 +208,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 			+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("XENIA"), 104, FLinearColor(0.85f, 0.98f, 1.f)) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 0)[ Label(TEXT("FRONTIER PLANET   -   MINE ORE, HUNT RATTLERS, ONE SHARED WORLD"), 15, Dim) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 4, 0, 0)[ Label(FString::Printf(TEXT("VERSION %s"), Xenia::Version), 13, Dim) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 4, 0, 0)[ SNew(STextBlock).Font(Font(14)).ColorAndOpacity(FSlateColor(Cyan)).Text_Lambda([]() { return FText::FromString(XeniaUpdate::StatusText()); }) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 18, 0, 0)[ Label(Profile, 15, Orange) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 12, 0, 0)[ Label(NoticeNow, 15, Red, true, true) ]
 		]
@@ -524,8 +526,9 @@ TSharedRef<SWidget> SXeniaMenu::BuildSettings()
 	Left->AddSlot().AutoHeight()[ Choice(TEXT("GRAPHICS QUALITY"), { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("EPIC") }, XS::Quality(), [](int32 I) { XS::SetQuality(I); }) ];
 	Left->AddSlot().AutoHeight()[ Choice(TEXT("WINDOW"), { TEXT("FULLSCREEN"), TEXT("BORDERLESS"), TEXT("WINDOWED") }, XS::WindowMode(), [](int32 I) { XS::SetWindowMode(I); }) ];
 	Left->AddSlot().AutoHeight()[ Choice(TEXT("VSYNC"), { TEXT("ON"), TEXT("OFF") }, XS::VSync() ? 0 : 1, [](int32 I) { XS::SetVSync(I == 0); }) ];
+	Left->AddSlot().AutoHeight()[ Choice(TEXT("FRAME RATE LIMIT"), { TEXT("60"), TEXT("120"), TEXT("144"), TEXT("165"), TEXT("240"), TEXT("UNLIMITED") }, XS::FpsCapIndex(), [](int32 I) { XS::SetFpsCapIndex(I); }) ];
 	Left->AddSlot().AutoHeight()[ Slider(TEXT("VOLUME"), []() { return XS::Volume(); }, [](float V) { XS::SetVolume(V); }, []() { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(XS::Volume() * 100.f)); }) ];
-	Left->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Label(TEXT("Quality, window and vsync apply at once and are remembered."), 12, Dim, false, true) ];
+	Left->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Label(TEXT("Quality, window, vsync and the frame rate limit apply at once and are remembered. A limit near your screen's refresh rate keeps aiming smooth and the PC cooler."), 12, Dim, false, true) ];
 
 	TSharedRef<SVerticalBox> Keys = SNew(SVerticalBox);
 	Keys->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("KEYS  (click one, then press the new key)"), 13, Dim) ];
@@ -834,6 +837,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 void SXeniaMenu::Tick(const FGeometry& G, const double Now, const float Dt)
 {
 	SCompoundWidget::Tick(G, Now, Dt);
+	XeniaUpdate::Tick(Dt);
 	// account calls finish in the background: re-layout the screens that show account state
 	if (SeenAcctVersion != XeniaAccount::Version())
 	{

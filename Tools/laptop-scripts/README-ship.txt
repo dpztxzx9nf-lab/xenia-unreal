@@ -1,4 +1,4 @@
-XENIA v0.6 - Unreal Engine 5.8 build
+XENIA v0.7 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,7 +28,21 @@ MAIN MENU
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
 
-AIMING, AMMO AND CONTROLS (new in v0.6)
+NEW IN v0.7
+  AUTOMATIC UPDATES: when a new version is on GitHub, the main menu says so,
+  Xenia closes, installs it (XeniaUpdate.ps1 next to Xenia.exe: download,
+  SHA-256 check, swap) and opens again by itself. Log:
+  %LOCALAPPDATA%\Xenia\Saved\Logs\XeniaUpdate.log
+  OPEN PvP outside the SAFE ZONE (32 m round the landing site). Fair damage:
+  stock gun numbers, no loot/Charged Rounds/plating bonus against players.
+  A player killed by a player drops a bag anyone can take the ore from (guns
+  go back to their owner).
+  Switching guns keeps each gun's magazine: no free refills.
+  SETTINGS > FRAME RATE LIMIT (60/120/144/165/240/unlimited, 240 default).
+  The game keeps a small event log on your PC only (load times, frame rate,
+  connection problems): %LOCALAPPDATA%\Xenia\Saved\Telemetry. Nothing is sent.
+
+AIMING, AMMO AND CONTROLS (from v0.6)
   Right click (or the left trigger) aims down sights: the camera moves in over
   your shoulder, the view zooms, shots are tighter and you walk slower. The
   Longshot DMR (and any gun with a big zoom) gets a scope. Hold to aim by

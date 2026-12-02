@@ -24,6 +24,7 @@ public:
 	UPROPERTY(Replicated) float ExpireAt = 0.f;   // server world time
 	TArray<FXeniaGun> Guns;                        // server
 	TWeakObjectPtr<class AXeniaCharacter> Owner;   // server
+	UPROPERTY(Replicated) bool bPvPDrop = false;   // the owner was killed by another player: anyone can take the ore (guns still go home)
 
 	int32 Value() const;
 	FString Contents() const;

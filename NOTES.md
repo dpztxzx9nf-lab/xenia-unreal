@@ -129,3 +129,26 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Everybody on the same world: PLAY SOLO, INVITE FRIEND (listen host + direct connect + firewall helper/.bat), the 1v1 duel
   (KESTREL bot, XeniaBotController) and the client profile claim (ServerSyncProfile) are removed. EXeniaMode::Solo now only
   means the offline test range / automated tests. -XeniaMode=coop / ?listen still exist for the headless editor server tests.
+
+## v0.7 (Dec 2, 2026)
+- Open PvP: GameState bPvP (server world, or -XeniaPvP / -XeniaV07Test). Xenia::InSafeZone (3200 cm round 0,0): neither
+  shooter nor target may be inside. AXeniaCharacter::TakeDamage from another character = STOCK damage of the shooter's gun
+  type x crit (head = impact Z > actor Z + 52), plating cancelled (x MaxHealth / base). Kill: bPvPDeath -> AXeniaBag::bPvPDrop:
+  any player takes the ore, guns go back to the owner (or the taker if the owner left). Respawn never next to another player
+  in PvP. HUD: SAFE ZONE / PvP ON line + entering/leaving flash. Logs "XeniaPvP kill ..." (hits too with -XeniaPvPLog).
+- Magazines: AXeniaCharacter::GunMags keeps each gun's leftover magazine on a swap; the new gun comes up with what it had
+  (0 if never loaded) and starts a timed reload. Stored mags count as reserve in the ledger / local save.
+- Automatic updates: XeniaUpdate.cpp (menu: GitHub releases/latest -> Xenia-*.zip + .sha256 pair -> 4 s -> start
+  Tools/handoff/XeniaUpdate.ps1 hidden, then quit). Script: curl download, SHA-256 check, tar unzip, wait for the game,
+  robocopy /MIR of Engine/ and Xenia/ + top-level files, relaunch. Packaged Shipping only; off with any test flag or
+  -XeniaNoUpdate. -XeniaUpdateTest -XeniaUpdateFeed=<url> -XeniaUpdateDryRun for testing (Tools/tests/update-feed-test.json).
+  Every release needs BOTH Xenia-vX.zip and Xenia-vX.zip.sha256 attached, or clients ignore it.
+- Telemetry: XeniaTelemetry.cpp, JSON lines in Saved/Telemetry (client only, never sent; off on test profiles unless
+  -XeniaTelemetryTest). Glitchless (free 5,000 sessions/mo) needs a Cloud sign-up and has no Linux build yet: not used.
+- Server: XeniaHealth line every 60 s (players, tick_ms = frame minus t.MaxFPS sleep, frame_ms, mem_mb, rattlers, actors,
+  conns). XeniaIdle: empty for 60 s -> t.MaxFPS 10 and roaming Rattlers removed; first login -> 30. Quieter LogCmds in
+  run-server.sh.
+- Settings: FRAME RATE LIMIT (UGameUserSettings frame rate limit; [/Script/Xenia.XeniaSettings] FpsCap index, default 240).
+- Off-site saves: Tools/server/ops/xenia-backup.sh (+ .timer every 15 min) -> r2:hetzner-backups/xenia/ (the box's
+  nightly-backup rclone config), 14 days; xenia-restore.sh list|fetch|apply. Restore tested 2 Dec.
+- Tests: -XeniaV07Test (22 checks) via v07test.ps1; V06 tests updated (gun_change_no_free_refill).

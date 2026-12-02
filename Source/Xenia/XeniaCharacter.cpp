@@ -1,4 +1,5 @@
 #include "XeniaCharacter.h"
+#include "XeniaTelemetry.h"
 #include "XeniaSettings.h"
 #include "XeniaBag.h"
 #include "Misc/CommandLine.h"
@@ -756,16 +757,46 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
 	if (!HasAuthority() || bDead || Amount <= 0.f) return 0.f;
-	if (Cast<AXeniaCharacter>(Causer)) return 0.f;   // no friendly fire: everybody is on the same side
-	if (const AXeniaGameMode* GM2 = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) Amount *= GM2->TestArmor();
+	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
+	bool bCrit = false;
+	if (Shooter)
+	{
+		// open PvP (v0.7): only in the always-on world, and never inside the safe zone round the landing site
+		// (neither the shooter nor the target may be in it, so nobody can snipe out of spawn)
+		if (Shooter == this || !PvPAllowed(Shooter)) return 0.f;
+		// fair fights: everyone hits with the STOCK numbers of their gun type, whatever loot, Charged Rounds or tuning they have
+		const FXeniaWeapon& Stock = Xenia::Weapon(Shooter->WeaponType());
+		Amount = Stock.Damage;
+		if (Ev.IsOfType(FPointDamageEvent::ClassID))
+		{
+			const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
+			bCrit = PD.HitInfo.ImpactPoint.Z > GetActorLocation().Z + 52.f;   // head and neck
+			if (bCrit) Amount *= Stock.CritMult;
+		}
+		// and armour plating doesn't count against other players either
+		const float BaseMax = 100.f + (Loadout.Perk == 0 ? 25.f : 0.f);
+		if (MaxHealth > BaseMax) Amount *= MaxHealth / BaseMax;
+		LastPvPAttacker = Shooter; LastPvPHitAt = GetWorld()->GetTimeSeconds();
+	}
+	else if (const AXeniaGameMode* GM2 = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) Amount *= GM2->TestArmor();
 	Health = FMath::Max(0.f, Health - Amount);
 	static const bool bDmgLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
 	if (bDmgLog) UE_LOG(LogTemp, Log, TEXT("XeniaHurt amount=%.0f causer=%s at=%s"), Amount, *GetNameSafe(Causer), Causer ? *Causer->GetActorLocation().ToCompactString() : TEXT("-"));
 	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
 	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
 	MulticastHurt();
+	if (Shooter && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, GetActorLocation() + FVector(0, 0, bCrit ? 70.f : 20.f), this);
+	static const bool bPvPLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPLog"));
+	if (Shooter && (bPvPLog || Health <= 0.f)) UE_LOG(LogTemp, Log, TEXT("XeniaPvP %s %s -> %s amount=%.0f crit=%d hp=%.0f"), Health <= 0.f ? TEXT("kill") : TEXT("hit"), *Shooter->DisplayName(), *DisplayName(), Amount, bCrit ? 1 : 0, Health);
 	if (Health <= 0.f) Die(Inst, Causer);
 	return Amount;
+}
+
+bool AXeniaCharacter::PvPAllowed(const AXeniaCharacter* Other) const
+{
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	if (!GS || !GS->bPvP || !Other || Other == this) return false;
+	return !Xenia::InSafeZone(GetActorLocation()) && !Xenia::InSafeZone(Other->GetActorLocation());
 }
 
 void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
@@ -773,6 +804,10 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 	bDead = true;
 	++Deaths;
 	DeadTimer = 3.f;
+	{
+		AXeniaCharacter* KillerChar = Cast<AXeniaCharacter>(Causer);
+		bPvPDeath = KillerChar && KillerChar != this && !KillerChar->bIsBot;
+	}
 	DropBag();
 	bFiring = bBeam = false; bBeamOn = false;
 	OnRep_Dead();
@@ -783,6 +818,7 @@ void AXeniaCharacter::OnRep_Dead()
 {
 	if (bDead)
 	{
+		if (IsLocallyControlled() && IsPlayerControlled()) XeniaTelemetry::Event(TEXT("death"), { { TEXT("x"), FString::Printf(TEXT("%.0f"), GetActorLocation().X) }, { TEXT("y"), FString::Printf(TEXT("%.0f"), GetActorLocation().Y) }, { TEXT("safe_zone"), Xenia::InSafeZone(GetActorLocation()) ? TEXT("1") : TEXT("0") } });
 		GetMesh()->SetVisibility(false, true);
 		Beam->SetVisibility(false);
 		BeamAudio->Stop();
@@ -998,7 +1034,7 @@ void AXeniaCharacter::WriteLedger()
 	E.Known = KnownGuns; E.CarryGuns = CarryGuns;
 	E.Gear = { SrvGear[0], SrvGear[1], SrvGear[2] };
 	E.Ammo = SrvAmmo; E.Tut = Tut;
-	E.Rounds = Rounds; E.MagRounds = FMath::Max(0, Mag); E.BeamWear = BeamWear;
+	E.Rounds = FMath::Min(Xenia::MaxRounds, Rounds + StoredMagRounds()); E.MagRounds = FMath::Max(0, Mag); E.BeamWear = BeamWear;
 	E.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
 	UXeniaSave::Get()->Ledger.Add(AccountId, E);
 	UXeniaSave::MarkDirty();
@@ -1227,6 +1263,7 @@ void AXeniaCharacter::SetAmmoState(int32 InRounds, int32 InMag, float InWear)
 	if (InMag < 0) Mag = MagSize();   // a new player starts with a full magazine
 	else { Mag = FMath::Min(InMag, MagSize()); Rounds = FMath::Min(Xenia::MaxRounds, Rounds + FMath::Max(0, InMag - Mag)); }
 	SeatedGun = GunIdentity(Loadout);
+	GunMags.Reset();
 	bReloading = false; ReloadLeft = 0.f;
 }
 
@@ -1237,12 +1274,22 @@ void AXeniaCharacter::ReseatMag()
 	if (Mag < 0) { Mag = MagSize(); SeatedGun = Id; return; }
 	if (Id != SeatedGun)
 	{
-		// a different gun: what was in the old magazine goes back to the reserve, then the new one loads from it
+		// a different gun: the old gun keeps what's left in its magazine, and the new one comes up with whatever it had
+		// last time (empty if it was never loaded). Filling it is a normal timed reload from the reserve: switching guns
+		// is never a free reload (v0.6 refilled the magazine instantly).
 		bReloading = false; ReloadLeft = 0.f;
 		if (InfiniteRounds()) Mag = MagSize();
-		else { Rounds = FMath::Min(Xenia::MaxRounds, Rounds + Mag); Mag = FMath::Min(MagSize(), Rounds); Rounds -= Mag; }
+		else
+		{
+			if (SeatedGun != INT32_MIN && Mag > 0) GunMags.Add(SeatedGun, Mag);
+			int32 Kept = 0; GunMags.RemoveAndCopyValue(Id, Kept);
+			while (GunMags.Num() > 8) { auto It = GunMags.CreateIterator(); Rounds = FMath::Min(Xenia::MaxRounds, Rounds + It.Value()); It.RemoveCurrent(); }
+			Mag = FMath::Min(Kept, MagSize());
+			Rounds = FMath::Min(Xenia::MaxRounds, Rounds + (Kept - Mag));
+		}
 		SeatedGun = Id;
-		UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s new gun: mag=%d/%d reserve=%d"), *DisplayName(), Mag, MagSize(), Rounds);
+		UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s new gun: mag=%d/%d reserve=%d stored=%d"), *DisplayName(), Mag, MagSize(), Rounds, StoredMagRounds());
+		if (!InfiniteRounds() && Mag < MagSize() && Rounds > 0 && !bDead && !bIsBot) StartReloadServer();
 	}
 	else if (Mag > MagSize()) { Rounds = FMath::Min(Xenia::MaxRounds, Rounds + Mag - MagSize()); Mag = MagSize(); }
 }
@@ -1306,7 +1353,7 @@ void AXeniaCharacter::SaveAmmoLocal()
 	// account record keeps them (WriteLedger).
 	if (!HasAuthority() || !IsLocallyControlled() || bIsBot || bServerLedger || InfiniteRounds()) return;
 	UXeniaSave* S = UXeniaSave::Get();
-	S->Rounds = Rounds; S->MagRounds = FMath::Max(0, Mag); S->BeamWear = BeamWear;
+	S->Rounds = FMath::Min(Xenia::MaxRounds, Rounds + StoredMagRounds()); S->MagRounds = FMath::Max(0, Mag); S->BeamWear = BeamWear;
 	UXeniaSave::MarkDirty();
 }
 
@@ -1511,6 +1558,7 @@ void AXeniaCharacter::DropBag()
 	for (int32 t = 0; t < 4; ++t) { Bag->Ore[t] = Carry[t]; Carry[t] = 0; }
 	Bag->Guns = CarryGuns; Bag->NumGuns = CarryGuns.Num(); CarryGuns.Reset();
 	Bag->Owner = this; Bag->OwnerName = DisplayName(); Bag->ExpireAt = Now + AXeniaBag::BagSeconds;
+	Bag->bPvPDrop = bPvPDeath;
 	LastBag = Bag; BagAt = At; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
 	UE_LOG(LogTemp, Log, TEXT("XeniaBag dropped owner=%s at=%s contents=%s"), *DisplayName(), *At.ToCompactString(), *BagWhat);
 	ClientBagDropped(BagWhat, Was[0], Was[1], Was[2], Was[3], Bag->Guns, At);
