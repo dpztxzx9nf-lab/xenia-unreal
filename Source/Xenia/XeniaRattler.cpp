@@ -72,7 +72,7 @@ void AXeniaRattler::BeginPlay()
 	const float LegLen = Hub->LegSeg ? 100.f : 100.f;
 	BodyMat = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
 	BodyMat->SetVectorParameterValue(TEXT("Color"), RattlerBody);
-	GlowMat = AXeniaFX::Glow(this, RattlerGlow, 2.5f);
+	GlowMat = AXeniaFX::Glow(this, RattlerGlow, 1.2f);
 	UMaterialInstanceDynamic* Dark = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
 	Dark->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.05f, 0.03f, 0.04f));
 	UMaterialInstanceDynamic* Belly = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
@@ -82,7 +82,7 @@ void AXeniaRattler::BeginPlay()
 	Part(TEXT("Belly"), Visual, Hub->Sphere, FVector(0, 0, 8), FVector(1.0f, 0.7f, 0.35f), FRotator::ZeroRotator, Belly);
 	Part(TEXT("Shell"), Visual, Shell, FVector(0, 0, 14), FVector(0.6f, 0.55f, 0.62f), FRotator::ZeroRotator, BodyMat);
 	for (int32 i = 0; i < 3; ++i)
-		Part(*FString::Printf(TEXT("Spine%d"), i), Visual, Spike, FVector(22 - i * 24, 0, 38 - i * 2), FVector(0.9f, 0.9f, 0.32f - i * 0.04f), FRotator(-25, 0, 0), GlowMat);
+		Part(*FString::Printf(TEXT("Spine%d"), i), Visual, Spike, FVector(22 - i * 24, 0, 38 - i * 2), FVector(0.32f, 0.32f, 0.42f - i * 0.06f), FRotator(-35, 0, 0), GlowMat);
 	Part(TEXT("Head"), Visual, HeadM, FVector(62, 0, 16), FVector(0.34f), FRotator::ZeroRotator, BodyMat);
 	Part(TEXT("EyeL"), Visual, Hub->Sphere, FVector(82, 11, 24), FVector(0.08f), FRotator::ZeroRotator, GlowMat);
 	Part(TEXT("EyeR"), Visual, Hub->Sphere, FVector(82, -11, 24), FVector(0.08f), FRotator::ZeroRotator, GlowMat);
@@ -126,7 +126,7 @@ void AXeniaRattler::BeginPlay()
 		if (i < 3)
 			Part(*FString::Printf(TEXT("Tail%d"), i), Seg, Shell, FVector(-12, 0, 0), FVector(0.22f - i * 0.04f), FRotator::ZeroRotator, BodyMat);
 		else
-			Part(TEXT("Rattle"), Seg, Spike, FVector(-4, 0, 0), FVector(1.4f, 1.4f, 0.34f), FRotator(90, 0, 0), GlowMat);
+			Part(TEXT("Rattle"), Seg, Spike, FVector(-4, 0, 0), FVector(0.45f, 0.45f, 0.4f), FRotator(90, 0, 0), GlowMat);
 		Tail.Add(Seg);
 		Prev = Seg;
 		Off = FVector(-22, 0, 0);
@@ -191,12 +191,12 @@ void AXeniaRattler::Chase(AXeniaCharacter* P, float Dist, float Dt)
 	if (Dist < 380.f && AttackCd <= 0.f && GetCharacterMovement()->IsMovingOnGround())
 	{
 		LaunchCharacter(Dir * 900.f + FVector(0, 0, 380.f), true, true);
-		AttackCd = 1.4f;
+		AttackCd = 1.6f;
 		Lunge = 0.45f;
 	}
 	if (Lunge > 0.f && Dist < 140.f)
 	{
-		UGameplayStatics::ApplyDamage(P, 12.f, GetController(), this, nullptr);
+		UGameplayStatics::ApplyDamage(P, 10.f, GetController(), this, nullptr);
 		if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->Bite, GetActorLocation(), 0.9f);
 		Lunge = 0.f;
 	}
@@ -241,5 +241,5 @@ void AXeniaRattler::Tick(float Dt)
 		Tail[i]->SetRelativeRotation(FRotator((i == 0 ? 20.f : 22.f) + (i == 3 ? Rattle * 10.f : 0.f), Rattle * (bChasing ? 5.f : 2.f), 0));
 	Visual->SetRelativeLocation(FVector(0, 0, -12 + FMath::Abs(FMath::Sin(Phase * 2.f)) * 3.f * Amt));
 	if (BodyMat) BodyMat->SetVectorParameterValue(TEXT("Color"), Flash > 0.f ? FLinearColor(3, 3, 3) : RattlerBody);
-	if (GlowMat) GlowMat->SetVectorParameterValue(TEXT("Color"), RattlerGlow * (bChasing ? 3.5f + 1.5f * FMath::Abs(Rattle) : 2.f));
+	if (GlowMat) GlowMat->SetVectorParameterValue(TEXT("Color"), RattlerGlow * (bChasing ? 1.6f + 1.0f * FMath::Abs(Rattle) : 0.9f));
 }

@@ -54,7 +54,7 @@ void AXeniaHUD::DrawHUD()
 	const FString Ore = FString::Printf(TEXT("ORE  %d"), P->Ore);
 	GetTextSize(Ore, TW, TH, Big, S * 1.6f);
 	DrawText(Ore, FLinearColor(0.3f, 0.95f, 1.f), W - TW - 40 * S, H - 110 * S, Big, S * 1.6f);
-	const FString K = FString::Printf(TEXT("RATTLERS  %d"), P->Kills);
+	const FString K = FString::Printf(TEXT("KILLS  %d"), P->Kills);
 	GetTextSize(K, TW, TH, Big, S * 1.3f);
 	DrawText(K, FLinearColor(0.75f, 1.f, 0.2f), W - TW - 40 * S, H - 60 * S, Big, S * 1.3f);
 	if (P->OrePop > 0.f)
