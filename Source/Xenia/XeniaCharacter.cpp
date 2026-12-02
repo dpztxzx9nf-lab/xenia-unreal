@@ -127,6 +127,7 @@ void AXeniaCharacter::BeginPlay()
 
 void AXeniaCharacter::ApplyLook()
 {
+	RefreshWeapon();
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
 	if (!Hub) return;
 	const int32 Body = Loadout.Body;
@@ -149,7 +150,7 @@ void AXeniaCharacter::ApplyLook()
 	Gun->SetRelativeRotation(FRotator::ZeroRotator);
 	// same receiver, different silhouettes: stubby scattergun, long DMR
 	const FVector GunScale[] = { FVector(1.f), FVector(1.35f, 0.78f, 1.3f), FVector(0.9f, 1.3f, 0.95f) };
-	Gun->SetRelativeScale3D(GunScale[FMath::Clamp<int32>(Loadout.Weapon, 0, 2)]);
+	Gun->SetRelativeScale3D(GunScale[FMath::Clamp<int32>(WeaponType(), 0, 2)]);
 }
 
 void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
@@ -157,6 +158,10 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 	Loadout = L;
 	Loadout.Weapon = FMath::Min<uint8>(L.Weapon, Xenia::NumWeapons - 1);
 	Loadout.Perk = FMath::Min<uint8>(L.Perk, Xenia::NumPerks - 1);
+	Loadout.Gun.Maker = FMath::Min<uint8>(L.Gun.Maker, Xenia::NumMakers - 1);
+	Loadout.Gun.Type = FMath::Min<uint8>(L.Gun.Type, Xenia::NumWeapons - 1);
+	Loadout.Gun.Rarity = FMath::Min<uint8>(L.Gun.Rarity, Xenia::NumRarities - 1);
+	Loadout.Gun.Perk = FMath::Min<uint8>(L.Gun.Perk, Xenia::NumGunPerks - 1);
 	Loadout.Name = L.Name.TrimStartAndEnd().Left(16);
 	if (Loadout.Name.IsEmpty()) Loadout.Name = TEXT("Prospector");
 	// two players with the same name read badly in the kill feed
@@ -172,6 +177,55 @@ void AXeniaCharacter::SendSavedLoadout()
 {
 	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
 	if (HasAuthority()) SetLoadoutServer(L); else { Loadout = L; ApplyLook(); ServerSetLoadout(L); }
+}
+
+void AXeniaCharacter::RefreshWeapon()
+{
+	CurWeapon = Loadout.bLootGun ? Xenia::GunStats(Loadout.Gun) : Xenia::Weapon(Loadout.Weapon);
+}
+
+FString AXeniaCharacter::WeaponLabel() const
+{
+	if (!Loadout.bLootGun) return Xenia::Weapon(Loadout.Weapon).Name;
+	return FString::Printf(TEXT("%s %s  [%s]"), Xenia::RarityName(Loadout.Gun.Rarity), *Xenia::GunName(Loadout.Gun), Xenia::GunPerkName(Loadout.Gun.Perk));
+}
+
+void AXeniaCharacter::ClientGetLoot_Implementation(FXeniaGun G)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Armory.Add(G);
+	while (S->Armory.Num() > 24)
+	{
+		// drop the weakest (but never the equipped one)
+		int32 Worst = -1;
+		for (int32 i = 0; i < S->Armory.Num(); ++i)
+			if (!(S->Loadout.bLootGun && S->Armory[i] == S->Loadout.Gun) && (Worst < 0 || Xenia::GunScore(S->Armory[i]) < Xenia::GunScore(S->Armory[Worst]))) Worst = i;
+		if (Worst < 0) break;
+		S->Armory.RemoveAt(Worst);
+	}
+	// auto-equip anything rarer than what we carry, so loot matters right away
+	const bool bEquip = !S->Loadout.bLootGun ? G.Rarity >= 1 : G.Rarity > S->Loadout.Gun.Rarity;
+	if (bEquip) { S->Loadout.bLootGun = true; S->Loadout.Gun = G; }
+	UXeniaSave::Store();
+	LootToast = FString::Printf(TEXT("%s  %s  -  %s%s"), Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), bEquip ? TEXT("   (equipped)") : TEXT("   (in Armory)"));
+	LootColor = Xenia::RarityColor(G.Rarity);
+	LootToastT = 5.f;
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->KillConfirm, GetActorLocation(), 0.7f, 0.f);
+	if (bEquip) SendSavedLoadout();
+}
+
+void AXeniaCharacter::ClientCampCleared_Implementation(int32 Camp)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->CampsCleared++;
+	UXeniaSave::Store();
+}
+
+void AXeniaCharacter::SetPreviewPose()
+{
+	// menu preview: no controller, so the aim offset reads RemoteViewPitch. Aim low (relaxed low-ready)
+	// instead of shouldering the gun at eye level.
+	SetRemoteViewPitch(-32.f);
 }
 
 void AXeniaCharacter::ApplyStats()
@@ -349,6 +403,9 @@ void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVecto
 {
 	LastServerShot = GetWorld()->GetTimeSeconds();
 	const FXeniaWeapon& W = Weapon();
+	++ServerShotCount;
+	const float Over = (GunPerk() == Xenia::GP_Overcharge && ServerShotCount % 5 == 0) ? 1.5f + 0.5f * GunPerkF() : 1.f;
+	float Dealt = 0.f;
 	TArray<FVector_NetQuantize> Ends; TArray<uint8> Kinds;
 	for (const FVector& D : Dirs)
 	{
@@ -357,8 +414,10 @@ void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVecto
 		Ends.Add(E);
 		Kinds.Add(!bHit ? 0 : (H.GetActor() && H.GetActor()->IsA<APawn>() ? 2 : 1));
 		if (bHit && H.GetActor())
-			UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage, D, H, GetController(), this, nullptr);
+			Dealt += UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage * Over, D, H, GetController(), this, nullptr);
 	}
+	if (GunPerk() == Xenia::GP_Leech && Dealt > 0.f && !bDead) Health = FMath::Min(MaxHealth, Health + Dealt * 0.06f * GunPerkF());
+	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->ReportNoise(GetActorLocation(), 3200.f, this);
 	MulticastShot(Muzzle(), Ends, Kinds);
 }
 
@@ -386,8 +445,8 @@ void AXeniaCharacter::PlayShotFX(const FVector& M, const TArray<FVector>& Ends, 
 	if (bSound)
 		if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
 		{
-			const float Vol = Loadout.Weapon == 1 ? 0.7f : (Loadout.Weapon == 2 ? 0.65f : 0.45f);
-			const float Pitch = Loadout.Weapon == 1 ? 0.8f : (Loadout.Weapon == 2 ? 0.7f : 1.f);
+			const float Vol = WeaponType() == 1 ? 0.7f : (WeaponType() == 2 ? 0.65f : 0.45f);
+			const float Pitch = WeaponType() == 1 ? 0.8f : (WeaponType() == 2 ? 0.7f : 1.f);
 			USoundBase* S = AXeniaAssetHub::Pick(Hub->ShotSounds);
 			if (S) UGameplayStatics::PlaySoundAtLocation(this, S, M, Vol, Pitch * FMath::FRandRange(0.95f, 1.05f), 0.f, Hub->Atten);
 		}
@@ -471,6 +530,8 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 		bCrit = PD.HitInfo.ImpactPoint.Z > GetActorLocation().Z + 52.f;   // head and neck
 		if (bCrit) Amount *= Shooter->Weapon().CritMult;
 	}
+	if (Shooter && Shooter->bIsBot) Amount *= 0.85f;   // KESTREL hits a little softer than a human
+	if (const AXeniaGameMode* GM2 = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) Amount *= GM2->TestArmor();
 	Health = FMath::Max(0.f, Health - Amount);
 	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
 	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
@@ -539,7 +600,7 @@ void AXeniaCharacter::Landed(const FHitResult& Hit)
 void AXeniaCharacter::Tick(float Dt)
 {
 	Super::Tick(Dt);
-	HurtFlash = FMath::Max(0.f, HurtFlash - Dt);
+	HurtFlash = FMath::Max(0.f, HurtFlash - Dt); LootToastT -= Dt;
 	OrePop = FMath::Max(0.f, OrePop - Dt);
 	HitMarker = FMath::Max(0.f, HitMarker - Dt);
 	CritMarker = FMath::Max(0.f, CritMarker - Dt);
@@ -575,7 +636,7 @@ void AXeniaCharacter::Tick(float Dt)
 	// while shooting/mining, face the camera direction (shooter style); otherwise face movement
 	M->bOrientRotationToMovement = !bAimNow;
 	M->bUseControllerDesiredRotation = bAimNow;
-	const float SpeedMul = Loadout.Perk == 1 ? 1.12f : 1.f;
+	const float SpeedMul = (Loadout.Perk == 1 ? 1.12f : 1.f) * (GunPerk() == Xenia::GP_Swift ? 1.f + 0.1f * GunPerkF() : 1.f);
 	M->MaxWalkSpeed = (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f)) * SpeedMul;
 
 	if (bLocal)

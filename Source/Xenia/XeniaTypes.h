@@ -5,6 +5,20 @@
 UENUM()
 enum class EXeniaMode : uint8 { Menu, Solo, Coop, Duel };
 
+// A looted gun. Rolled on the server; everything about it derives from these few bytes,
+// so it replicates cheaply and the cousin sees exactly the same gun.
+USTRUCT()
+struct FXeniaGun
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 Seed = 0;
+	UPROPERTY() uint8 Maker = 0;    // Xenia::MakerName
+	UPROPERTY() uint8 Type = 0;     // base weapon (rifle / scattergun / DMR)
+	UPROPERTY() uint8 Rarity = 0;   // 0 Common .. 4 Relic
+	UPROPERTY() uint8 Perk = 0;     // Xenia::GunPerkName
+	bool operator==(const FXeniaGun& O) const { return Seed == O.Seed && Maker == O.Maker && Type == O.Type && Rarity == O.Rarity && Perk == O.Perk; }
+};
+
 // What a player brings into a match. Saved locally, sent to the server when a match starts.
 USTRUCT()
 struct FXeniaLoadout
@@ -16,6 +30,8 @@ struct FXeniaLoadout
 	UPROPERTY() uint8 Suit = 0;     // Xenia::SuitColor
 	UPROPERTY() uint8 Accent = 0;   // Xenia::AccentColor
 	UPROPERTY() FString Name = TEXT("Prospector");
+	UPROPERTY() bool bLootGun = false;   // use Gun instead of the stock Weapon
+	UPROPERTY() FXeniaGun Gun;
 };
 
 struct FXeniaWeapon
@@ -60,6 +76,28 @@ namespace Xenia
 	XENIA_API const TCHAR* AccentName(int32 I);
 	XENIA_API const FXeniaRegion& Region(int32 I);
 	XENIA_API FString ModeName(EXeniaMode M);
+
+	// ---- loot
+	constexpr int32 NumMakers = 3;
+	constexpr int32 NumRarities = 5;
+	constexpr int32 NumGunPerks = 5;
+	enum EGunPerk : uint8 { GP_Leech, GP_Overcharge, GP_Steady, GP_Swift, GP_Hunter };
+	XENIA_API const TCHAR* MakerName(int32 I);
+	XENIA_API const TCHAR* MakerBlurb(int32 I);
+	XENIA_API const TCHAR* RarityName(int32 I);
+	XENIA_API FLinearColor RarityColor(int32 I);
+	XENIA_API const TCHAR* GunPerkName(int32 I);
+	XENIA_API FString GunPerkBlurb(const FXeniaGun& G);
+	XENIA_API float GunPerkStrength(const FXeniaGun& G);   // 0.6 (Common) .. 1.4 (Relic)
+	XENIA_API FXeniaWeapon GunStats(const FXeniaGun& G);
+	XENIA_API FString GunName(const FXeniaGun& G);          // "Halvorsen Breaker"
+	XENIA_API FXeniaGun RollGun(FRandomStream& R, int32 MinRarity, int32 Luck);
+	XENIA_API int32 GunScore(const FXeniaGun& G);           // for "is this better" checks
+
+	// ---- Rattler camps (fixed spots so the menu map can show them)
+	constexpr int32 NumCamps = 3;
+	XENIA_API const TCHAR* CampName(int32 I);
+	XENIA_API FVector2D CampSpot(int32 I);
 	// world XY -> 0..1 map UV (+X is up, +Y is right)
 	inline FVector2D MapUV(const FVector& W) { return FVector2D((W.Y + MapHalf) / (2 * MapHalf), (MapHalf - W.X) / (2 * MapHalf)); }
 }

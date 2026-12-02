@@ -6,6 +6,8 @@
 #include "XeniaGameState.h"
 #include "XeniaBotController.h"
 #include "XeniaSave.h"
+#include "XeniaCamp.h"
+#include "XeniaLoot.h"
 #include "GameFramework/PlayerState.h"
 #include "Camera/CameraComponent.h"
 #include "XeniaPlayerController.h"
@@ -232,7 +234,13 @@ void AXeniaGameMode::SpawnRattler(bool bFar)
 		FVector G;
 		if (!GroundAt(XY, G)) continue;
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-		if (AXeniaRattler* R = GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, FMath::FRand() * 360, 0), SP)) { R->Health *= RattlerScale(); return; }
+		const FTransform T(FRotator(0, FMath::FRand() * 360, 0), G + FVector(0, 0, 80));
+		if (AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding))
+		{
+			R->Setup(ERattlerKind::Biter, RattlerScale(), nullptr, -1);
+			R->FinishSpawning(T);
+			if (!R->IsPendingKillPending()) return;
+		}
 	}
 }
 
@@ -264,6 +272,9 @@ void AXeniaGameMode::StartPlay()
 	}
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
+	bCampTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest"));
+	if (bCampTest) bDemo = true;
+	if (Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop) SpawnCamps();
 	UpdateDuelBot();
 	if (Mode == EXeniaMode::Menu)
 	{
@@ -300,6 +311,7 @@ void AXeniaGameMode::Tick(float Dt)
 				Path && Path->IsPartial() ? 1 : 0, Path ? Path->PathPoints.Num() : 0, Path && Path->IsValid() ? Path->GetPathLength() : 0.f);
 		}
 	}
+	if (bCampTest) { TickCampTest(Dt); return; }
 	if (bDemo) { TickDemo(Dt); return; }
 	if (DuelResetT > 0.f) { DuelResetT -= Dt; if (DuelResetT <= 0.f) ResetDuel(); }
 	if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount();
@@ -313,7 +325,7 @@ void AXeniaGameMode::Tick(float Dt)
 			{
 				RespawnT = 4.f;
 				int32 N = 0;
-				for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) ++N;
+				for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0) ++N;   // camp packs don't count as roamers
 				if (N < TargetRattlers) SpawnRattler(true);
 			}
 		}
@@ -427,5 +439,95 @@ void AXeniaGameMode::TickDemo(float Dt)
 		DemoLogT = 1.f;
 		int32 N = 0; for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) ++N;
 		UE_LOG(LogXenia, Log, TEXT("XeniaDemo t=%.1f ore=%d kills=%d hp=%.0f rattlers=%d fps=%.0f"), DemoT, P->Ore, P->Kills, P->Health, N, 1.f / FMath::Max(Dt, 0.0001f));
+	}
+}
+
+void AXeniaGameMode::SpawnCamps()
+{
+	for (int32 i = 0; i < Xenia::NumCamps; ++i)
+	{
+		FVector G;
+		if (!GroundAt(Xenia::CampSpot(i), G)) G = FVector(Xenia::CampSpot(i), 0.f);
+		const FTransform T(FRotator(0, i * 70.f, 0), G);
+		if (AXeniaCamp* C = GetWorld()->SpawnActorDeferred<AXeniaCamp>(AXeniaCamp::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			C->CampIndex = i;
+			C->FinishSpawning(T);
+		}
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaCamps spawned=%d"), Xenia::NumCamps);
+}
+
+void AXeniaGameMode::ReportNoise(const FVector& Loc, float Radius, AActor* Source)
+{
+	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It) It->HearNoise(Loc, Radius, Source);
+}
+
+// -XeniaCampTest: an autopilot that walks into each camp, fights, picks up its loot, and logs it.
+void AXeniaGameMode::TickCampTest(float Dt)
+{
+	DemoT += Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
+	if (!P) return;
+	P->SetFiring(false); P->SetBeam(false);
+	AXeniaCamp* Camp = nullptr;
+	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It) if (It->CampIndex == TestCamp) Camp = *It;
+	if (!Camp || P->bDead) return;
+	auto Ground = [&](const FVector& At) { FVector G; GroundAt(FVector2D(At), G); return G; };
+	if ((DemoT > 3.f && DemoT - Dt <= 3.f) || (TestIdleT > 0.f && (TestIdleT -= Dt) <= 0.f))
+	{
+		// drop in 2.2 km from the camp, facing it
+		const FVector C = Camp->GetActorLocation();
+		const FVector Dir = (FVector(0, 0, 0) - C).GetSafeNormal2D();
+		const FVector At = Ground(C + Dir * 2200.f) + FVector(0, 0, 120);
+		P->TeleportTo(At, (C - At).Rotation());
+		PC->SetControlRotation(FRotator(0, (C - At).Rotation().Yaw, 0));
+		UE_LOG(LogXenia, Log, TEXT("XeniaCampTest go camp=%s"), Xenia::CampName(TestCamp));
+	}
+	if (DemoT < 3.5f || TestIdleT > 0.f) return;
+	const FVector Me = P->GetActorLocation();
+	auto MoveTo = [&](const FVector& T) { const FVector D = (T - Me).GetSafeNormal2D(); P->AddMovementInput(D, 1.f); PC->SetControlRotation(FRotator(0, D.Rotation().Yaw, 0)); };
+	// fight: the nearest rattler in range, the Alpha first if it is close
+	AXeniaRattler* Best = nullptr; float BD = 3200.f;
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+	{
+		if (It->Health <= 0.f) continue;
+		float D = FVector::Dist(It->GetActorLocation(), Me);
+		if (It->Kind == ERattlerKind::Alpha) D *= 0.6f;
+		if (D < BD) { BD = D; Best = *It; }
+	}
+	if (Best)
+	{
+		const FVector From = P->Cam->GetComponentLocation();
+		const FVector Aim = Best->GetActorLocation() + Best->GetActorForwardVector() * (Best->Kind == ERattlerKind::Alpha ? 70.f : 25.f);
+		PC->SetControlRotation((Aim - From).Rotation());
+		P->SetFiring(true);
+		if (BD > 1100.f) P->AddMovementInput((Best->GetActorLocation() - Me).GetSafeNormal2D(), 1.f);
+	}
+	else
+	{
+		// loot meant for us
+		AXeniaLootDrop* Loot = nullptr; float LD = 4000.f;
+		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
+			if (!It->For || It->For == P) { const float D = FVector::Dist2D(It->GetActorLocation(), Me); if (D < LD) { LD = D; Loot = *It; } }
+		if (Loot) MoveTo(Loot->GetActorLocation());
+		else if (!Camp->bCleared) MoveTo(Camp->GetActorLocation());
+		else if (TestCleared <= TestCamp)
+		{
+			TestCleared = TestCamp + 1;
+			if (TestCamp + 1 < Xenia::NumCamps) { TestCamp++; TestIdleT = 4.f; }
+		}
+	}
+	DemoLogT -= Dt;
+	if (DemoLogT <= 0.f)
+	{
+		DemoLogT = 1.f;
+		int32 Fleeing = 0, Alive = 0; int32 AlphaPct = -1;
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+			if (It->CampIndex == TestCamp && It->Health > 0.f) { ++Alive; if (It->bFleeing) ++Fleeing; if (It->Kind == ERattlerKind::Alpha) AlphaPct = It->HealthPct; }
+		UE_LOG(LogXenia, Log, TEXT("XeniaCampTest t=%.0f camp=%s alert=%d alive=%d alpha=%d fleeing=%d cleared=%d hp=%.0f kills=%d armory=%d weapon=\"%s\" loot_live=%d fps=%.0f"),
+			DemoT, Xenia::CampName(TestCamp), Camp->bAlert ? 1 : 0, Alive, AlphaPct, Fleeing, TestCleared, P->Health, P->Kills,
+			UXeniaSave::Get()->Armory.Num(), *P->WeaponLabel(), AXeniaLootDrop::LiveCount(GetWorld()), 1.f / FMath::Max(Dt, 0.0001f));
 	}
 }

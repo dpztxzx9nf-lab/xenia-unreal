@@ -37,7 +37,7 @@ static const FXeniaRegion Regions[NumRegions] = {
 	{ TEXT("Rattler Burrows"), TEXT("Packs roam the dunes. Bring a friend or a Scattergun."), {5200, 2400}, 3000.f, false },
 	{ TEXT("Crystal Shelf"),   TEXT("Rich ore under the mesas."), {-4600, -3200}, 2600.f, false },
 	{ TEXT("Glass Flats"),     TEXT("Coming soon: deep ore and storms."), {-10500, 9000}, 3200.f, true },
-	{ TEXT("Spire Canyon"),    TEXT("Coming soon: Rattler camps and the first boss."), {10000, -9500}, 3200.f, true },
+	{ TEXT("Spire Canyon"),    TEXT("Coming soon: the first boss, the Rattler Matriarch."), {10000, -9500}, 3200.f, true },
 	{ TEXT("The Sunken Hive"), TEXT("Coming soon: a raid for 1 or 2 players."), {11000, 10500}, 3000.f, true },
 };
 const FXeniaRegion& Region(int32 I) { return Regions[FMath::Clamp(I, 0, NumRegions - 1)]; }
@@ -52,4 +52,81 @@ FString ModeName(EXeniaMode M)
 	default: return TEXT("MENU");
 	}
 }
+
+// ---------------------------------------------------------------- loot
+static const TCHAR* Makers[NumMakers] = { TEXT("Halvorsen"), TEXT("Scrapwright"), TEXT("Choirworks") };
+static const TCHAR* MakerBlurbs[NumMakers] = {
+	TEXT("Heavy industrial. Hits like a truck, kicks like one."),
+	TEXT("Salvaged and fast. Sprays a lot, never stops."),
+	TEXT("Tuned crystal optics. Weak spots sing."),
+};
+const TCHAR* MakerName(int32 I) { return Makers[FMath::Clamp(I, 0, NumMakers - 1)]; }
+const TCHAR* MakerBlurb(int32 I) { return MakerBlurbs[FMath::Clamp(I, 0, NumMakers - 1)]; }
+
+static const TCHAR* Rarities[NumRarities] = { TEXT("Common"), TEXT("Uncommon"), TEXT("Rare"), TEXT("Epic"), TEXT("Relic") };
+static const FLinearColor RarityCols[NumRarities] = { {0.85f, 0.87f, 0.9f}, {0.25f, 0.95f, 0.3f}, {0.2f, 0.55f, 1.f}, {0.72f, 0.3f, 1.f}, {1.f, 0.55f, 0.08f} };
+const TCHAR* RarityName(int32 I) { return Rarities[FMath::Clamp(I, 0, NumRarities - 1)]; }
+FLinearColor RarityColor(int32 I) { return RarityCols[FMath::Clamp(I, 0, NumRarities - 1)]; }
+
+static const TCHAR* GunPerks[NumGunPerks] = { TEXT("Leech"), TEXT("Overcharge"), TEXT("Steady"), TEXT("Swift"), TEXT("Hunter") };
+const TCHAR* GunPerkName(int32 I) { return GunPerks[FMath::Clamp(I, 0, NumGunPerks - 1)]; }
+float GunPerkStrength(const FXeniaGun& G) { return 0.6f + 0.2f * FMath::Clamp<int32>(G.Rarity, 0, NumRarities - 1); }
+FString GunPerkBlurb(const FXeniaGun& G)
+{
+	const float F = GunPerkStrength(G);
+	switch (G.Perk)
+	{
+	case GP_Leech: return FString::Printf(TEXT("Heals you for %.0f%% of the damage you deal."), 6.f * F);
+	case GP_Overcharge: return FString::Printf(TEXT("Every 5th shot hits for %.1fx."), 1.5f + 0.5f * F);
+	case GP_Steady: return FString::Printf(TEXT("%.0f%% less recoil."), 40.f * F);
+	case GP_Swift: return FString::Printf(TEXT("+%.0f%% move speed while equipped."), 10.f * F);
+	default: return FString::Printf(TEXT("+%.0f%% damage to camp Alphas."), 35.f * F);
+	}
+}
+
+static const TCHAR* TypeShort[NumWeapons] = { TEXT("VX Rifle"), TEXT("Breaker"), TEXT("Longshot") };
+FString GunName(const FXeniaGun& G) { return FString::Printf(TEXT("%s %s"), MakerName(G.Maker), TypeShort[FMath::Clamp<int32>(G.Type, 0, NumWeapons - 1)]); }
+
+FXeniaWeapon GunStats(const FXeniaGun& G)
+{
+	FXeniaWeapon W = Weapon(G.Type);
+	static const float RarityDmg[NumRarities] = { 1.f, 1.08f, 1.16f, 1.26f, 1.4f };
+	FRandomStream S(G.Seed);
+	const float Jit = 0.96f + 0.08f * S.FRand();   // small per-gun variation
+	switch (G.Maker)
+	{
+	case 0: W.Damage *= 1.25f; W.Rate *= 0.82f; W.Kick *= 1.3f; break;                         // Halvorsen
+	case 1: W.Damage *= 0.85f; W.Rate *= 1.3f; W.Spread += 0.6f; W.Kick *= 0.8f; break;       // Scrapwright
+	default: W.CritMult += 0.6f; W.Spread *= 0.5f; W.Rate *= 0.92f; W.Kick *= 0.85f; break;   // Choirworks
+	}
+	W.Damage *= RarityDmg[FMath::Clamp<int32>(G.Rarity, 0, NumRarities - 1)] * Jit;
+	if (G.Perk == GP_Steady) W.Kick *= FMath::Max(0.3f, 1.f - 0.4f * GunPerkStrength(G));
+	W.BarDamage = FMath::Clamp(W.BarDamage * W.Damage / Weapon(G.Type).Damage, 0.05f, 1.f);
+	W.BarRate = FMath::Clamp(W.BarRate * W.Rate / Weapon(G.Type).Rate, 0.05f, 1.f);
+	W.BarControl = FMath::Clamp(W.BarControl / FMath::Max(0.3f, W.Kick / Weapon(G.Type).Kick), 0.05f, 1.f);
+	return W;
+}
+
+FXeniaGun RollGun(FRandomStream& R, int32 MinRarity, int32 Luck)
+{
+	FXeniaGun G;
+	G.Seed = R.RandHelper(0x7fffffff);
+	G.Maker = R.RandHelper(NumMakers);
+	G.Type = R.RandHelper(NumWeapons);
+	G.Perk = R.RandHelper(NumGunPerks);
+	static const int32 W[NumRarities] = { 50, 28, 14, 6, 2 };
+	int32 Roll = R.RandHelper(100), Rar = 0;
+	for (int32 Acc = 0; Rar < NumRarities - 1; ++Rar) { Acc += W[Rar]; if (Roll < Acc) break; }
+	for (int32 i = 0; i < Luck; ++i) if (R.FRand() < 0.35f) ++Rar;   // co-op bonus and big kills push rarity up
+	G.Rarity = FMath::Clamp(FMath::Max(Rar, MinRarity), 0, NumRarities - 1);
+	return G;
+}
+
+int32 GunScore(const FXeniaGun& G) { return G.Rarity * 100 + (G.Seed % 50); }
+
+// ---------------------------------------------------------------- camps
+static const TCHAR* Camps[NumCamps] = { TEXT("Burrow Camp"), TEXT("Shelf Camp"), TEXT("Dune Camp") };
+static const FVector2D CampSpots[NumCamps] = { {6400.f, 3300.f}, {-5600.f, -4300.f}, {1500.f, -6800.f} };
+const TCHAR* CampName(int32 I) { return Camps[FMath::Clamp(I, 0, NumCamps - 1)]; }
+FVector2D CampSpot(int32 I) { return CampSpots[FMath::Clamp(I, 0, NumCamps - 1)]; }
 }

@@ -63,16 +63,16 @@ void AXeniaBotController::Tick(float Dt)
 	const FRotator Want = (Target - Eye).Rotation();
 	if (!bAimInit) { Aim = GetControlRotation(); bAimInit = true; }
 	SeenT = bLOS ? SeenT + Dt : 0.f;
-	if (SeenT < Dt * 1.5f) AimErr = FRotator(FMath::FRandRange(-4.f, 4.f), FMath::FRandRange(-6.f, 6.f), 0);
-	AimErr = FMath::RInterpTo(AimErr, FRotator(FMath::FRandRange(-0.8f, 0.8f), FMath::FRandRange(-1.f, 1.f), 0), Dt, 1.8f);
-	Aim = FMath::RInterpConstantTo(Aim, Want + AimErr, Dt, 260.f);
+	if (SeenT < Dt * 1.5f) AimErr = FRotator(FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(-9.f, 9.f), 0);
+	AimErr = FMath::RInterpTo(AimErr, FRotator(FMath::FRandRange(-1.5f, 1.5f), FMath::FRandRange(-1.9f, 1.9f), 0), Dt, 1.2f);
+	Aim = FMath::RInterpConstantTo(Aim, Want + AimErr, Dt, 185.f);
 	SetControlRotation(Aim);
 
 	// fire in bursts once it has had a moment to react
 	const float Off = FMath::Abs(FRotator::NormalizeAxis(Aim.Yaw - Want.Yaw)) + FMath::Abs(FRotator::NormalizeAxis(Aim.Pitch - Want.Pitch));
-	const bool bCan = bLOS && SeenT > 0.35f && Off < 7.f && Dist < 4000.f;
+	const bool bCan = bLOS && SeenT > 0.55f && Off < 7.f && Dist < 4000.f;
 	if (!bCan) { bBursting = false; BurstT = 0.f; Me->SetFiring(false); return; }
 	BurstT -= Dt;
-	if (BurstT <= 0.f) { bBursting = !bBursting; BurstT = bBursting ? FMath::FRandRange(0.5f, 0.9f) : FMath::FRandRange(0.25f, 0.45f); }
+	if (BurstT <= 0.f) { bBursting = !bBursting; BurstT = bBursting ? FMath::FRandRange(0.4f, 0.7f) : FMath::FRandRange(0.4f, 0.65f); }
 	Me->SetFiring(bBursting);
 }

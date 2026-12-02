@@ -22,6 +22,8 @@ public:
 	void OnCharacterKilled(class AXeniaCharacter* Victim, AActor* Causer);
 	void RespawnSpot(class AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw);
 	int32 HumanCount() const;
+	void ReportNoise(const FVector& Loc, float Radius, AActor* Source);
+	float TestArmor() const { return bCampTest ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps
 private:
 	class AXeniaGameState* XGS() const;
 	void UpdateDuelBot();
@@ -36,6 +38,11 @@ private:
 	void WriteLagResults();
 
 	void TickDemo(float Dt);
+	void TickCampTest(float Dt);
+	void SpawnCamps();
+	bool bCampTest = false;
+	int32 TestCamp = 0, TestCleared = 0;
+	float TestIdleT = 0.f;
 	bool bDemo = false;
 	float DemoT = 0.f, DemoLogT = 0.f;
 	float RespawnT = 0.f;

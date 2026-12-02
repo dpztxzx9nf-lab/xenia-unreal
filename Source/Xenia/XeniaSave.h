@@ -13,6 +13,8 @@ public:
 	UPROPERTY() FString LastJoin;
 	UPROPERTY() int32 DuelWins = 0;
 	UPROPERTY() int32 DuelLosses = 0;
+	UPROPERTY() TArray<FXeniaGun> Armory;   // looted guns, newest last (max 24)
+	UPROPERTY() int32 CampsCleared = 0;
 
 	static UXeniaSave* Get();   // loads once, cached for the session
 	static void Store();

@@ -203,6 +203,7 @@ void AXeniaPlayerController::SetupShowcase()
 		Preview->SetReplicates(false);
 		Preview->Loadout = UXeniaSave::Get()->Loadout;
 		Preview->ApplyLook();
+		Preview->SetPreviewPose();
 	}
 	ShowFocus = Ground + FVector(0, 0, 100);
 	ShowCam = GetWorld()->SpawnActor<ACameraActor>(ShowFocus + FVector(-500, 0, 60), FRotator::ZeroRotator, SP);
@@ -211,7 +212,9 @@ void AXeniaPlayerController::SetupShowcase()
 
 void AXeniaPlayerController::RefreshPreview()
 {
-	if (Preview) { Preview->Loadout = UXeniaSave::Get()->Loadout; Preview->ApplyLook(); }
+	if (Preview) { Preview->Loadout = UXeniaSave::Get()->Loadout; Preview->ApplyLook(); Preview->SetPreviewPose(); }
+	// changed from the pause menu mid-match: tell the server
+	if (AXeniaCharacter* C = Cast<AXeniaCharacter>(GetPawn())) C->SendSavedLoadout();
 }
 
 void AXeniaPlayerController::TickShowcase(float Dt)
