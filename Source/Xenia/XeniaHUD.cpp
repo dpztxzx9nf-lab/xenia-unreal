@@ -52,6 +52,19 @@ void AXeniaHUD::DrawHUD()
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 
 	DrawNameTags(P, S, bDuel);
+	// hosting and still alone: show the addresses your cousin needs
+	if (PC && GetNetMode() == NM_ListenServer && GS && GS->Humans < 2)
+	{
+		static FString HostLine;
+		if (HostLine.IsEmpty())
+		{
+			HostLine = FString::Printf(TEXT("HOSTING - waiting for your cousin.  Same Wi-Fi: %s"), *PC->LocalAddress());
+			const FString Ts = PC->TailscaleAddress();
+			if (!Ts.IsEmpty()) HostLine += FString::Printf(TEXT("   Tailscale: %s"), *Ts);
+		}
+		DrawCentered(HostLine, 44 * S, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
+		if (AXeniaPlayerController::FirewallState() != 1) DrawCentered(TEXT("Firewall not set up yet: Esc > ALLOW XENIA THROUGH FIREWALL (Windows asks, click Yes)"), 70 * S, Med, S * 0.9f, FLinearColor(1.f, 0.5f, 0.4f, 0.95f));
+	}
 	// damage vignette + direction
 	if (P->HurtFlash > 0.f) DrawRect(FLinearColor(0.8f, 0.05f, 0.02f, P->HurtFlash * 0.9f), 0, 0, W, H);
 	DrawHurtArrow(P, S);

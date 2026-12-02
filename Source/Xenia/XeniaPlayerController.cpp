@@ -20,6 +20,9 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Widgets/SWeakWidget.h"
 #include "SocketSubsystem.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/PlatformProcess.h"
 #include "IPAddress.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
@@ -48,13 +51,33 @@ EXeniaMode AXeniaPlayerController::CurrentMode() const
 	return EXeniaMode::Solo;
 }
 
+FString AXeniaPlayerController::JoinTarget;
+
+// plain-English join errors: what went wrong and what to try
 static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const FString& Err)
 {
-	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Connection lost or refused: %s"), *Err);
+	const FString Who = AXeniaPlayerController::JoinTarget.IsEmpty() ? FString(TEXT("the host")) : AXeniaPlayerController::JoinTarget;
+	FString M;
+	switch (T)
+	{
+	case ENetworkFailure::ConnectionTimeout:
+		M = FString::Printf(TEXT("No answer from %s. Check: 1) your cousin clicked HOST CO-OP and is in the game, 2) the address is exactly what their Invite screen shows, 3) on their PC, Invite Cousin > ALLOW XENIA (firewall), 4) not on the same Wi-Fi? Both run Tailscale and use the 100.x address."), *Who); break;
+	case ENetworkFailure::OutdatedClient: case ENetworkFailure::OutdatedServer:
+		M = TEXT("Different Xenia versions. Both of you need the same download (check the version at the bottom of the main menu)."); break;
+	case ENetworkFailure::PendingConnectionFailure:
+		M = FString::Printf(TEXT("%s turned the connection down (%s). Make sure they're hosting (HOST CO-OP), not playing solo."), *Who, *Err); break;
+	case ENetworkFailure::ConnectionLost: case ENetworkFailure::FailureReceived:
+		M = FString::Printf(TEXT("Lost the connection to %s. If they closed the game or their internet dropped, just join again."), *Who); break;
+	default:
+		M = FString::Printf(TEXT("Connection problem with %s: %s"), *Who, *Err);
+	}
+	UXeniaSave::PendingNotice() = M;
+	UE_LOG(LogTemp, Warning, TEXT("XeniaNetFail type=%d %s"), (int32)T, *M);
 }
 static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
 {
-	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't join: %s"), *Err);
+	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't join %s: %s. Check the address and that your cousin is hosting."), *AXeniaPlayerController::JoinTarget, *Err);
+	UE_LOG(LogTemp, Warning, TEXT("XeniaTravelFail type=%d %s"), (int32)T, *Err);
 }
 
 void AXeniaPlayerController::BeginPlay()
@@ -76,6 +99,15 @@ void AXeniaPlayerController::BeginPlay()
 	{
 		SetupShowcase();
 		OpenMenu(false);
+		// -XeniaJoinTest=1.2.3.4: join from the menu once, unattended (error-message check)
+		static bool bJoinTried = false;
+		FString JT;
+		if (!bJoinTried && FParse::Value(FCommandLine::Get(), TEXT("XeniaJoinTest="), JT))
+		{
+			bJoinTried = true;
+			FTimerHandle Th; TWeakObjectPtr<AXeniaPlayerController> Self(this);
+			GetWorldTimerManager().SetTimer(Th, [Self, JT]() { if (Self.IsValid()) { UE_LOG(LogTemp, Log, TEXT("XeniaJoinTest joining %s"), *JT); Self->Join(JT); } }, 3.f, false);
+		}
 	}
 	else
 	{
@@ -155,7 +187,18 @@ void AXeniaPlayerController::Join(const FString& Address)
 {
 	FString A = Address.TrimStartAndEnd();
 	if (A.IsEmpty()) return;
+	// people paste the whole invite line: pull the first address-looking word out of it
+	{
+		TArray<FString> Words; A.ParseIntoArrayWS(Words);
+		for (FString Wd : Words)
+		{
+			Wd = Wd.TrimChar(TEXT('(')).TrimChar(TEXT(')')).TrimChar(TEXT(',')).TrimChar(TEXT('.'));
+			int32 Dots = 0; for (TCHAR Ch : Wd) Dots += Ch == TEXT('.');
+			if (Dots == 3 && Wd.Len() >= 7 && FChar::IsDigit(Wd[0])) { A = Wd; break; }
+		}
+	}
 	if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
+	JoinTarget = A;
 	UXeniaSave::Get()->LastJoin = Address.TrimStartAndEnd();
 	UXeniaSave::Store();
 	UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin %s"), *A);
@@ -169,6 +212,59 @@ FString AXeniaPlayerController::LocalAddress() const
 	bool bCanBind = false;
 	TSharedRef<FInternetAddr> Addr = SS->GetLocalHostAddr(*GLog, bCanBind);
 	return Addr->IsValid() ? FString::Printf(TEXT("%s:%d"), *Addr->ToString(false), Xenia::Port) : TEXT("unknown");
+}
+
+FString AXeniaPlayerController::TailscaleAddress() const
+{
+	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	if (!SS) return FString();
+	TArray<TSharedPtr<FInternetAddr>> Addrs;
+	if (!SS->GetLocalAdapterAddresses(Addrs)) return FString();
+	for (const TSharedPtr<FInternetAddr>& A : Addrs)
+	{
+		if (!A.IsValid()) continue;
+		const FString S = A->ToString(false);
+		TArray<FString> P; S.ParseIntoArray(P, TEXT("."));
+		if (P.Num() == 4 && P[0] == TEXT("100")) { const int32 B = FCString::Atoi(*P[1]); if (B >= 64 && B <= 127) return FString::Printf(TEXT("%s:%d"), *S, Xenia::Port); }
+	}
+	return FString();
+}
+
+static double GFwFixAt = 0.0, GFwCheckedAt = 0.0;
+int32 AXeniaPlayerController::FirewallState(bool bRecheck)
+{
+	static int32 State = -1;
+#if PLATFORM_WINDOWS
+	const double Now = FPlatformTime::Seconds();
+	// after ALLOW XENIA, look again every few seconds for a minute and a half (until the UAC prompt is answered)
+	if (State != 1 && GFwFixAt > 0.0 && Now - GFwFixAt < 90.0 && Now - GFwCheckedAt > 3.0) bRecheck = true;
+	if (State < 0 || bRecheck)
+	{
+		GFwCheckedAt = Now;
+		int32 Code = -1; FString Out, Err;
+		FPlatformProcess::ExecProcess(TEXT("netsh.exe"), TEXT("advfirewall firewall show rule name=\"Xenia game\""), &Code, &Out, &Err);
+		State = (Code == 0 && Out.Contains(TEXT("Xenia game"))) ? 1 : 0;
+	}
+#else
+	State = 1;
+#endif
+	return State;
+}
+
+void AXeniaPlayerController::FixFirewall()
+{
+#if PLATFORM_WINDOWS
+	// a small batch file with this exe's path, run elevated: Windows shows its own "allow changes?" prompt
+	const FString Exe = FPaths::ConvertRelativePathToFull(FPlatformProcess::ExecutablePath());
+	const FString Bat = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("allow-xenia-firewall.bat"));
+	const FString Body = FString::Printf(TEXT("@echo off\r\nnetsh advfirewall firewall delete rule name=\"Xenia game\" >nul 2>&1\r\nnetsh advfirewall firewall add rule name=\"Xenia game\" dir=in action=allow program=\"%s\" enable=yes profile=any\r\nnetsh advfirewall firewall add rule name=\"Xenia game\" dir=in action=allow protocol=UDP localport=%d enable=yes profile=any\r\n"), *Exe, Xenia::Port);
+	FFileHelper::SaveStringToFile(Body, *Bat);
+	const FString Args = FString::Printf(TEXT("-NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath '%s' -Verb RunAs -WindowStyle Hidden\""), *Bat);
+	FProcHandle H = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, nullptr, 0, nullptr, nullptr);
+	FPlatformProcess::CloseProc(H);
+	GFwFixAt = FPlatformTime::Seconds();
+	UE_LOG(LogTemp, Log, TEXT("XeniaFirewall fix requested exe=%s"), *Exe);
+#endif
 }
 
 const FString& AXeniaPlayerController::PublicAddress()
