@@ -1,5 +1,5 @@
 # packaged (installed Desktop build) test runs only, no compile/package. -Only picks a subset: menu,camp,cave,base,duel
-param([string]$Only = 'menu,camp,cave,base,duel')
+param([string[]]$Only = @('menu','camp','cave','base','duel'))
 $u='C:\Users\Golf\engine-test\unreal'; $f="$u\fastiter"; . "$f\paths.ps1"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
 $d="C:\Users\Golf\Desktop\Xenia-Unreal-Slice"; . "$u\verify_idle.ps1"
@@ -10,7 +10,8 @@ $runs = [ordered]@{
   base = @('-XeniaBaseTest', 200, @(10,40,80,105))
   duel = @('-XeniaMode=duel -XeniaAuto', 30, @(12,24))
 }
-foreach ($k in $Only.Split(',')) {
+foreach ($k in ($Only -join ',' -split '[, ]+' | ? { $_ })) {
+  if (-not $runs.Contains($k)) { "SKIP unknown $k"; continue }
   $r = $runs[$k]; Wait-Idle
   if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
   # base runs start fresh on the TEST profile only (Brock's XeniaProfile.sav and the autotest backup are never touched)
