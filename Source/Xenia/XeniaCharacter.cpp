@@ -890,6 +890,7 @@ void AXeniaCharacter::LoadLedger(const FString& Id, const FString& Name)
 	if (const FXeniaLedger* Found = UXeniaSave::Get()->Ledger.Find(Id)) E = *Found;
 	auto At = [](const TArray<int32>& A, int32 i, int32 Max) { return A.IsValidIndex(i) ? FMath::Clamp(A[i], 0, Max) : 0; };
 	for (int32 t = 0; t < 4; ++t) { Bank[t] = At(E.Bank, t, 100000000); Carry[t] = At(E.Carry, t, 100000000); VerBagOre[t] = 0; }
+	UE_LOG(LogTemp, Log, TEXT("XeniaLedger %s %s bank=%d carry=%d gear=%d/%d/%d"), *Name, E.LastSeenUnix > 0 ? TEXT("returning") : TEXT("new"), Bank[0] + Bank[1] + Bank[2] + Bank[3], Carry[0] + Carry[1] + Carry[2] + Carry[3], At(E.Gear, 0, 9), At(E.Gear, 1, 9), At(E.Gear, 2, 9));
 	for (int32 g = 0; g < 3; ++g) SrvGear[g] = At(E.Gear, g, XeniaBase::MaxGear);
 	SrvAmmo = FMath::Max(0, E.Ammo); Tut = FMath::Min<uint8>(E.Tut, 5);
 	KnownGuns = E.Known; CarryGuns = E.CarryGuns; VerBagGuns.Reset();

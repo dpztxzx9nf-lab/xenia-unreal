@@ -21,7 +21,7 @@ Cloudflare Email Sending) -> signed in. Each PC keeps a refresh token (DPAPI-pro
 Runs on the existing ThinkCore Cloudflare account (Workers Paid already covers Email Sending; no new cost).
 
 ```
-npx wrangler d1 create xenia-accounts            # put the id into wrangler.jsonc database_id
+npx wrangler d1 create xenia-accounts            # done: id ae315c53-... is in wrangler.jsonc
 npx wrangler d1 migrations apply xenia-accounts --remote
 openssl rand -hex 32 | npx wrangler secret put EMAIL_PEPPER
 openssl rand -hex 32 > ticket.key && npx wrangler secret put TICKET_KEY < ticket.key
