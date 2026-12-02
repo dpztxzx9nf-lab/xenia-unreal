@@ -378,6 +378,30 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 		DrawText(L1, FLinearColor(0.4f, 1.f, 0.7f), 24 * S, H * 0.36f, Med, S * 1.1f);
 		DrawText(B->NextGoal(P->Bank), FLinearColor(1.f, 0.75f, 0.3f), 24 * S, H * 0.36f + 26 * S, Med, S * 1.05f);
 	}
+	// raids
+	if (B->bClaimed)
+	{
+		const float Dist = FVector::Dist2D(P->GetActorLocation(), B->Center);
+		if (B->RaidState == 1)
+		{
+			const int32 Sec = FMath::Max(0, FMath::CeilToInt(B->RaidAt - Now));
+			DrawCentered(FString::Printf(TEXT("RATTLER NIGHT   %d:%02d"), Sec / 60, Sec % 60), H * 0.13f, Big, S * 2.2f, FLinearColor(1.f, 0.3f, 0.35f));
+			DrawCentered(Dist > 3000.f ? FString::Printf(TEXT("A horde is coming for your base - get back (%.0f m)"), Dist / 100.f) : FString(TEXT("A horde is coming - walls soak them up, turrets thin them out")), H * 0.13f + 52 * S, Med, S * 1.2f, FLinearColor(1.f, 0.8f, 0.8f));
+		}
+		else if (B->RaidState == 2)
+		{
+			const int32 Sec = FMath::Max(0, FMath::CeilToInt(B->RaidAt - Now));
+			DrawCentered(FString::Printf(TEXT("RAID   wave %d/%d   %d Rattlers left   %d:%02d"), B->RaidWave, B->RaidWaves, B->RaidLeft, Sec / 60, Sec % 60), H * 0.11f, Big, S * 1.5f, FLinearColor(1.f, 0.35f, 0.3f));
+			if (Dist > 3000.f) DrawCentered(FString::Printf(TEXT("Your base is under attack! (%.0f m)"), Dist / 100.f), H * 0.11f + 36 * S, Med, S * 1.15f, FLinearColor(1.f, 0.8f, 0.8f));
+		}
+		else if (B->NextRaidAt > 0.f && B->NextRaidAt - Now < 120.f)
+		{
+			const int32 Sec = FMath::Max(0, FMath::CeilToInt(B->NextRaidAt - Now));
+			DrawText(FString::Printf(TEXT("Rattler night in %d:%02d"), Sec / 60, Sec % 60), FLinearColor(1.f, 0.5f, 0.5f), 24 * S, H * 0.36f + 52 * S, Med, S * 1.05f);
+		}
+		if (!B->RaidResult.IsEmpty() && Now < B->RaidResultUntil)
+			DrawCentered(B->RaidResult, H * 0.2f, Big, S * 1.6f, B->RaidResult.StartsWith(TEXT("RAID HELD")) ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f));
+	}
 	if (!B->OfflineReport.IsEmpty() && Now < B->OfflineReportUntil)
 		DrawCentered(B->OfflineReport, H * 0.2f, Med, S * 1.35f, FLinearColor(0.4f, 1.f, 0.7f, FMath::Clamp(B->OfflineReportUntil - Now, 0.f, 1.f)));
 	// build mode

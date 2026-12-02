@@ -1,4 +1,6 @@
 #include "XeniaBase.h"
+#include "XeniaLoot.h"
+#include "XeniaRattlerAI.h"
 #include "XeniaCharacter.h"
 #include "XeniaGameState.h"
 #include "XeniaGameMode.h"
@@ -465,6 +467,16 @@ void AXeniaBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 	DOREPLIFETIME(AXeniaBase, Sites);
 	DOREPLIFETIME(AXeniaBase, OfflineReport);
 	DOREPLIFETIME(AXeniaBase, OfflineReportUntil);
+	DOREPLIFETIME(AXeniaBase, RaidState);
+	DOREPLIFETIME(AXeniaBase, RaidAt);
+	DOREPLIFETIME(AXeniaBase, RaidWave);
+	DOREPLIFETIME(AXeniaBase, RaidWaves);
+	DOREPLIFETIME(AXeniaBase, RaidLeft);
+	DOREPLIFETIME(AXeniaBase, RaidNum);
+	DOREPLIFETIME(AXeniaBase, NextRaidAt);
+	DOREPLIFETIME(AXeniaBase, Night);
+	DOREPLIFETIME(AXeniaBase, RaidResult);
+	DOREPLIFETIME(AXeniaBase, RaidResultUntil);
 }
 
 AXeniaBase* AXeniaBase::Get(const UWorld* W)
@@ -478,6 +490,10 @@ void AXeniaBase::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!HasAuthority()) return;
+	{
+		const TCHAR* C = FCommandLine::Get();
+		bAutoRaids = !(FParse::Param(C, TEXT("XeniaDemo")) || FParse::Param(C, TEXT("XeniaCampTest")) || FParse::Param(C, TEXT("XeniaCaveTest")) || FParse::Param(C, TEXT("XeniaBaseTest")) || FParse::Param(C, TEXT("XeniaLagTest")) || FParse::Param(C, TEXT("XeniaAuto")) || FParse::Param(C, TEXT("XeniaMenuTour")));
+	}
 	FindSites();
 	Load();
 }
@@ -893,6 +909,7 @@ void AXeniaBase::Tick(float Dt)
 	if (!HasAuthority() || !bClaimed) return;
 	SaveT -= Dt;
 	if (SaveT <= 0.f) { SaveT = 10.f; SaveNow(); }
+	TickRaid(Dt);
 }
 
 // ------------------------------------------------------------------ damage and repair
@@ -959,4 +976,123 @@ void AXeniaBase::OnCoreDown()
 	SaveNow();
 }
 
-void AXeniaBase::CoreDownRaid() {}
+
+// ------------------------------------------------------------------ raids (Rattler night)
+// A claimed base is raided every ~9 minutes of play: a 30 s warning (the sky darkens), then three waves from one or two
+// directions. Raiders go for the nearest pieces - walls soak them up, turrets thin them out - and fight players who come
+// close. Hold (kill them all, or outlast 3 minutes) for a payout; let the core drop and they loot the buildings' stores.
+static float RaidNow(const UWorld* W) { const AGameStateBase* GS = W->GetGameState(); return GS ? GS->GetServerWorldTimeSeconds() : W->GetTimeSeconds(); }
+
+void AXeniaBase::StartRaidWarning(float Seconds)
+{
+	if (!HasAuthority() || !bClaimed || RaidState != 0) return;
+	RaidState = 1; RaidAt = RaidNow(GetWorld()) + Seconds; RaidWave = 0; bRaidLost = false; Raiders.Reset();
+	const int32 H = FMath::Max(1, AXeniaLootDrop::LiveCount(GetWorld()));
+	RaidWaves = CoreTier >= 3 || H >= 2 ? 3 : 2;
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
+	{
+		GS->Banner = TEXT("RATTLER NIGHT - a horde is coming for your base"); GS->BannerUntil = GS->GetServerWorldTimeSeconds() + 6.f;
+		GS->AddFeed(TEXT("A Rattler horde is gathering"));
+	}
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid warning in=%.0f waves=%d humans=%d tier=%d"), Seconds, RaidWaves, H, CoreTier);
+}
+
+void AXeniaBase::TickRaid(float Dt)
+{
+	const float Now = RaidNow(GetWorld());
+	const float NightGoal = RaidState == 0 ? 0.f : 1.f;
+	Night = FMath::FInterpConstantTo(Night, NightGoal, Dt, RaidState == 1 ? 1.f / 20.f : 1.f / 8.f);
+	Raiders.RemoveAll([](const TWeakObjectPtr<AXeniaRattler>& R) { return !R.IsValid() || R->Health <= 0.f; });
+	RaidLeft = Raiders.Num();
+	if (RaidState == 0)
+	{
+		if (!bAutoRaids || CoreTier < 1) return;
+		if (NextRaidAt <= 0.f) NextRaidAt = Now + 420.f;   // first one ~7 min in
+		if (Now >= NextRaidAt) StartRaidWarning(30.f);
+		return;
+	}
+	if (RaidState == 1)
+	{
+		if (Now < RaidAt) return;
+		RaidState = 2; RaidAt = Now + 180.f; WaveT = 0.f; ++RaidNum;
+		UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid start num=%d"), RaidNum);
+	}
+	// attacking
+	WaveT -= Dt;
+	if (RaidWave < RaidWaves && WaveT <= 0.f && (RaidWave == 0 || Raiders.Num() <= 3 || WaveT < -25.f)) { SpawnWave(); WaveT = 0.f; }
+	if (bRaidLost) { EndRaid(false); return; }
+	if (RaidWave >= RaidWaves && Raiders.Num() == 0) { EndRaid(true); return; }
+	if (Now >= RaidAt) EndRaid(true);   // they gave up: held
+}
+
+void AXeniaBase::SpawnWave()
+{
+	AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
+	if (!GM) return;
+	++RaidWave;
+	const int32 H = FMath::Max(1, AXeniaLootDrop::LiveCount(GetWorld()));
+	const bool bPair = H >= 2;
+	// scaled for 1 or 2 players: more of them for a pair (and the co-op toughness scale on top)
+	int32 N = FMath::RoundToInt((3.f + 1.5f * CoreTier + 0.5f * FMath::Min(RaidNum, 6) + RaidWave) * (bPair ? 1.6f : 1.f));
+	N = FMath::Clamp(N, 3, 16);
+	const float Scale = GM->RattlerScale();
+	const float R0 = (XeniaBase::PlotHalf(CoreTier) + 9) * XeniaBase::Cell;
+	const int32 Dirs = bPair || RaidWave >= 2 ? 2 : 1;
+	const float A0 = FMath::FRand() * 2.f * PI;
+	int32 Made = 0;
+	for (int32 i = 0; i < N; ++i)
+	{
+		const float A = A0 + (i % Dirs) * PI * 0.8f + FMath::FRandRange(-0.35f, 0.35f);
+		ERattlerKind K = (i % 3 == 2) ? ERattlerKind::Spitter : ERattlerKind::Biter;
+		float Sc = Scale;
+		if (i == 0 && RaidWave == RaidWaves && (CoreTier >= 3 || bPair)) { K = ERattlerKind::Alpha; Sc = Scale * 0.45f; }   // a raid Alpha (lighter than a camp boss)
+		for (int32 Try = 0; Try < 6; ++Try)
+		{
+			const FVector2D XY = FVector2D(Center) + FVector2D(FMath::Cos(A), FMath::Sin(A)) * (R0 + FMath::FRandRange(0.f, 900.f)) + FVector2D(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f));
+			FVector G; if (!GM->GroundAt(XY, G)) continue;
+			if (XeniaCaves::Underground(GetWorld(), G + FVector(0, 0, 50))) continue;
+			const FTransform T(FRotator(0, FMath::RadiansToDegrees(A) + 180.f, 0), G + FVector(0, 0, K == ERattlerKind::Alpha ? 160 : 80));
+			AXeniaRattler* Rt = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding);
+			if (!Rt) continue;
+			Rt->Setup(K, Sc, nullptr, -1);
+			Rt->bRaid = true;
+			Rt->FinishSpawning(T);
+			if (Rt->IsPendingKillPending()) continue;
+			if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(Rt->GetController())) AI->Home = Center;
+			Raiders.Add(Rt); ++Made;
+			break;
+		}
+	}
+	RaidLeft = Raiders.Num();
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Raid wave %d/%d: %d Rattlers"), RaidWave, RaidWaves, Made));
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid wave=%d/%d spawned=%d want=%d humans=%d scale=%.2f"), RaidWave, RaidWaves, Made, N, H, Scale);
+}
+
+void AXeniaBase::CoreDownRaid() { if (RaidState == 2) bRaidLost = true; }
+
+void AXeniaBase::EndRaid(bool bHeld)
+{
+	const int32 H = FMath::Max(1, AXeniaLootDrop::LiveCount(GetWorld()));
+	const bool bPair = H >= 2;
+	FString Res;
+	if (bHeld)
+	{
+		// payout for everyone in the game; a pair earns more each (and better guns)
+		const float M = (1.f + 0.25f * FMath::Min(RaidNum - 1, 4)) * (bPair ? 1.5f : 1.f);
+		const int32 Pay[4] = { FMath::RoundToInt((40 + 25 * CoreTier) * M), FMath::RoundToInt(10 * CoreTier * M), CoreTier >= 3 ? FMath::RoundToInt(6 * CoreTier * M) : 0, CoreTier >= 4 ? FMath::RoundToInt(3 * CoreTier * M) : 0 };
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+			if (!It->bIsBot && It->IsPlayerControlled()) for (int32 t = 0; t < 4; ++t) It->GrantOre(t, Pay[t]);
+		AXeniaLootDrop::DropFor(GetWorld(), Center + FVector(0, -300, 150), bPair ? 2 : 1, bPair ? 2 : 1, bPair ? 1.f : 0.6f, TEXT("raid"));
+		Res = FString::Printf(TEXT("RAID HELD!  +%s each%s"), *XeniaBase::CostText(Pay), bPair ? TEXT("  (pair bonus)") : TEXT(""));
+	}
+	else Res = TEXT("THE CORE FELL - the horde looted your buildings' stores");
+	// survivors slink off
+	for (const TWeakObjectPtr<AXeniaRattler>& R : Raiders) if (R.IsValid()) R->Destroy();
+	Raiders.Reset(); RaidLeft = 0;
+	RaidState = 0; RaidWave = 0;
+	RaidResult = Res; RaidResultUntil = RaidNow(GetWorld()) + 8.f;
+	NextRaidAt = RaidNow(GetWorld()) + FMath::FRandRange(480.f, 600.f);
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(bHeld ? TEXT("Raid held") : TEXT("Raid lost"));
+	SaveNow();
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid end held=%d num=%d humans=%d result=\"%s\""), bHeld ? 1 : 0, RaidNum, H, *Res);
+}

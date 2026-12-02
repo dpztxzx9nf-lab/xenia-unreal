@@ -134,6 +134,19 @@ public:
 	UPROPERTY(Replicated) TArray<FVector_NetQuantize> Sites;   // good places to claim (map markers)
 	UPROPERTY(Replicated) FString OfflineReport;
 	UPROPERTY(Replicated) float OfflineReportUntil = 0.f;
+	// raids: Rattler night. 0 idle, 1 warning (the horde is coming), 2 attacking
+	UPROPERTY(Replicated) uint8 RaidState = 0;
+	UPROPERTY(Replicated) float RaidAt = 0.f;        // server time: warning -> attack, or attack time-out
+	UPROPERTY(Replicated) int32 RaidWave = 0;
+	UPROPERTY(Replicated) int32 RaidWaves = 3;
+	UPROPERTY(Replicated) int32 RaidLeft = 0;        // raiders alive
+	UPROPERTY(Replicated) int32 RaidNum = 0;         // raids so far this session
+	UPROPERTY(Replicated) float NextRaidAt = 0.f;    // server time of the next warning (HUD countdown)
+	UPROPERTY(Replicated) float Night = 0.f;
+	UPROPERTY(Replicated) FString RaidResult;
+	UPROPERTY(Replicated) float RaidResultUntil = 0.f;
+	void StartRaidWarning(float Seconds = 30.f);     // server (also the test hook)
+	bool bAutoRaids = true;
 
 	// geometry
 	FVector CellWorld(int32 X, int32 Y) const { return FVector(Center.X + X * XeniaBase::Cell, Center.Y + Y * XeniaBase::Cell, Center.Z); }
@@ -176,4 +189,11 @@ private:
 	void FindSites();
 	float SaveT = 10.f;
 	bool bHostSave = false;
+	// raid director (server)
+	void TickRaid(float Dt);
+	void SpawnWave();
+	void EndRaid(bool bHeld);
+	TArray<TWeakObjectPtr<class AXeniaRattler>> Raiders;
+	float WaveT = 0.f;
+	bool bRaidLost = false;
 };

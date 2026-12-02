@@ -451,8 +451,17 @@ void AXeniaRattlerAI::Tick(float Dt)
 	if (!Best)
 	{
 		const bool bCamp = R->CampIndex >= 0;
-		const float Range = R->bAggro ? 6000.f : (bCamp ? 2300.f : 3200.f);
+		const float Range = R->bRaid ? 1500.f : (R->bAggro ? 6000.f : (bCamp ? 2300.f : 3200.f));
 		Best = R->PickTarget(Dist, Range);
+	}
+	if (R->bRaid)
+	{
+		const bool bSiege = Best == nullptr;
+		if (bSiege != R->bSieging)
+		{
+			R->bSieging = bSiege;
+			if (BrainComponent) { if (bSiege) { BrainComponent->PauseLogic(TEXT("siege")); StopMovement(); } else BrainComponent->ResumeLogic(TEXT("siege")); }
+		}
 	}
 	// camp members are leashed to home unless something hurt them
 	if (Best && R->CampIndex >= 0 && FVector::Dist2D(Best->GetActorLocation(), Home) > 6500.f) Best = nullptr;

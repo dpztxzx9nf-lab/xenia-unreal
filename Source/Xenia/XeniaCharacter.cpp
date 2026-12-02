@@ -602,9 +602,11 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 	if (bLocal && IsPlayerControlled())
 	{
 		Cam->PostProcessSettings.bOverride_AutoExposureBias = true;
-		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 1.1f * CaveT;
+		const AXeniaBase* NB = AXeniaBase::Get(GetWorld());
+		NightT = FMath::FInterpConstantTo(NightT, NB ? NB->Night : 0.f, Dt, 0.25f);
+		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 1.1f * CaveT - 0.5f * NightT;
 		Cam->PostProcessBlendWeight = 1.f;
-		XeniaCaves::ApplyAmbience(GetWorld(), CaveT);
+		XeniaCaves::ApplyAmbience(GetWorld(), CaveT, NightT);
 	}
 }
 

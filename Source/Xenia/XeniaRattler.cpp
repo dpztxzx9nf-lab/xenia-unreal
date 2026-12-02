@@ -1,4 +1,5 @@
 #include "XeniaRattler.h"
+#include "XeniaBase.h"
 #include "XeniaCave.h"
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
@@ -206,6 +207,7 @@ void AXeniaRattler::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AXeniaRattler, bFleeing);
 	DOREPLIFETIME(AXeniaRattler, HealthPct);
 	DOREPLIFETIME(AXeniaRattler, CampIndex);
+	DOREPLIFETIME(AXeniaRattler, bRaid);
 }
 
 float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
@@ -385,6 +387,7 @@ void AXeniaRattler::Tick(float Dt)
 	Super::Tick(Dt);
 	if (!bBuilt) return;
 	AttackCd -= Dt; SpitCd -= Dt; SlamCd -= Dt; Flash -= Dt; Lunge -= Dt; HurtSndT -= Dt;
+	if (HasAuthority() && bRaid && bSieging && Health > 0.f) TickSiege(Dt);
 
 	if (HasAuthority() && SlamT > 0.f)
 	{
@@ -493,4 +496,58 @@ void AXeniaSpit::Tick(float Dt)
 		}
 	}
 	SetActorLocation(To);
+}
+
+// raid: walk at the base and chew through whatever is in the way. Walls are the point: they're what gets hit first.
+void AXeniaRattler::TickSiege(float Dt)
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || !B->bClaimed) return;
+	SiegeScanT -= Dt; SiegeHitT -= Dt;
+	const FVector Me = GetActorLocation();
+	if (SiegeScanT <= 0.f || !SiegeTarget.IsValid())
+	{
+		SiegeScanT = 0.6f;
+		// whatever blocks the way to the core first, else the nearest standing piece (floors don't count)
+		AXeniaPiece* Best = nullptr; float BD = 1e12f;
+		FHitResult H; FCollisionQueryParams Q(TEXT("Siege"), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(H, Me + FVector(0, 0, 40), FVector(B->Center.X, B->Center.Y, Me.Z + 40), ECC_Visibility, Q))
+			if (AXeniaPiece* P = Cast<AXeniaPiece>(H.GetActor())) if (P->Type != XeniaBase::P_Floor && FVector::Dist2D(H.ImpactPoint, Me) < 900.f) Best = P;
+		if (!Best)
+			for (AXeniaPiece* P : B->Pieces)
+			{
+				if (!P || P->Type == XeniaBase::P_Floor || P->IsActorBeingDestroyed()) continue;
+				const float D = FVector::DistSquared2D(P->GetActorLocation(), Me);
+				if (D < BD) { BD = D; Best = P; }
+			}
+		SiegeTarget = Best;
+	}
+	AXeniaPiece* T = SiegeTarget.Get();
+	if (!T) return;
+	// distance to the piece's surface, not its centre (walls are 4 m long)
+	FVector Aim = T->GetActorLocation();
+	FHitResult H; FCollisionQueryParams Q(TEXT("SiegeReach"), false, this);
+	float Surf = FVector::Dist2D(Aim, Me);
+	if (GetWorld()->LineTraceSingleByChannel(H, Me + FVector(0, 0, 40), FVector(Aim.X, Aim.Y, Me.Z + 40), ECC_Visibility, Q))
+	{
+		if (AXeniaPiece* Hp = Cast<AXeniaPiece>(H.GetActor())) { if (Hp != T && Hp->Type != XeniaBase::P_Floor) { SiegeTarget = Hp; T = Hp; } Surf = H.Distance; Aim = H.ImpactPoint; }
+	}
+	const bool bSpit = Kind == ERattlerKind::Spitter;
+	const float Reach = bSpit ? 1100.f : (Kind == ERattlerKind::Alpha ? 330.f : 170.f);
+	const FVector Dir = FVector(Aim.X - Me.X, Aim.Y - Me.Y, 0).GetSafeNormal();
+	if (Surf > Reach)
+	{
+		AddMovementInput(Dir, 1.f);
+		// wedged on a rock: step sideways for a moment
+		StuckT += Dt;
+		if (StuckT > 1.2f) { if (FVector::Dist2D(LastPos, Me) < 60.f) LaunchCharacter(FVector::CrossProduct(Dir, FVector::UpVector) * (FMath::RandBool() ? 500.f : -500.f) + FVector(0, 0, 250), true, false); StuckT = 0.f; LastPos = Me; }
+		return;
+	}
+	SetActorRotation(FMath::RInterpTo(GetActorRotation(), FRotator(0, Dir.Rotation().Yaw, 0), Dt, 8.f));
+	if (SiegeHitT > 0.f) return;
+	const float Dmg = (Kind == ERattlerKind::Alpha ? 70.f : (bSpit ? 14.f : 24.f)) * Scale;
+	SiegeHitT = Kind == ERattlerKind::Alpha ? 1.6f : (bSpit ? 1.7f : 1.1f);
+	if (bSpit) AXeniaFX::Tracer(GetWorld(), Me + FVector(0, 0, 50), Aim, FLinearColor(0.9f, 0.25f, 1.f), 6.f, 0.25f);
+	else { LaunchCharacter(Dir * 300.f + FVector(0, 0, 120.f), true, false); MulticastBite(); }
+	UGameplayStatics::ApplyDamage(T, Dmg, GetController(), this, nullptr);
 }

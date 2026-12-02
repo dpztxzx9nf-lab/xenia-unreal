@@ -14,6 +14,8 @@
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/SkyLight.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -82,29 +84,34 @@ void XeniaCaves::SpawnDecor(UWorld* W)
 	UE_LOG(LogXeniaCave, Log, TEXT("XeniaCave decor spawned caves=%d"), XeniaCaveData::NumCaves);
 }
 
-void XeniaCaves::ApplyAmbience(UWorld* W, float B)
+void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night)
 {
 	static TWeakObjectPtr<UWorld> ForWorld;
-	static TWeakObjectPtr<USkyLightComponent> Sky; static TWeakObjectPtr<UExponentialHeightFogComponent> Fog;
-	static float SkyBase = 1.f, FogBase = 0.01f, Applied = -1.f; static FLinearColor FogCol = FLinearColor::Black;
+	static TWeakObjectPtr<USkyLightComponent> Sky; static TWeakObjectPtr<UExponentialHeightFogComponent> Fog; static TWeakObjectPtr<UDirectionalLightComponent> Sun;
+	static float SkyBase = 1.f, FogBase = 0.01f, Applied = -1.f, AppliedN = -1.f, SunBase = 10.f; static FLinearColor FogCol = FLinearColor::Black;
 	if (!W) return;
 	if (ForWorld.Get() != W)
 	{
-		ForWorld = W; Sky = nullptr; Fog = nullptr; Applied = -1.f;
+		ForWorld = W; Sky = nullptr; Fog = nullptr; Sun = nullptr; Applied = -1.f; AppliedN = -1.f;
+		for (TActorIterator<ADirectionalLight> It(W); It; ++It) { Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()); break; }
+		if (Sun.IsValid()) SunBase = Sun->Intensity;
 		for (TActorIterator<ASkyLight> It(W); It; ++It) { Sky = It->GetLightComponent(); break; }
 		for (TActorIterator<AExponentialHeightFog> It(W); It; ++It) { Fog = It->GetComponent(); break; }
 		if (Sky.IsValid()) SkyBase = Sky->Intensity;
 		if (Fog.IsValid()) { FogBase = Fog->FogDensity; FogCol = Fog->FogInscatteringLuminance; }
 	}
 	B = FMath::Clamp(B, 0.f, 1.f);
-	if (FMath::Abs(B - Applied) < 0.01f) return;
-	Applied = B;
-	// caves have no sky: without Lumen the sky light would light them evenly, so fade it out
-	if (Sky.IsValid()) Sky->SetIntensity(SkyBase * (1.f - 0.92f * B));
+	Night = FMath::Clamp(Night, 0.f, 1.f);
+	if (FMath::Abs(B - Applied) < 0.01f && FMath::Abs(Night - AppliedN) < 0.01f) return;
+	Applied = B; AppliedN = Night;
+	// caves have no sky: without Lumen the sky light would light them evenly, so fade it out.
+	// Rattler night (raids): the sun sinks low and red, the fog turns violet.
+	if (Sky.IsValid()) Sky->SetIntensity(SkyBase * (1.f - 0.92f * B) * (1.f - 0.55f * Night));
+	if (Sun.IsValid()) { Sun->SetIntensity(SunBase * (1.f - 0.7f * Night)); Sun->SetLightColor(FLinearColor::LerpUsingHSV(FLinearColor::White, FLinearColor(1.f, 0.45f, 0.35f), Night)); }
 	if (Fog.IsValid())
 	{
-		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B));
-		Fog->SetFogInscatteringColor(FogCol * (1.f - 0.85f * B));
+		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B) * (1.f + 1.5f * Night));
+		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.35f, 0.08f, 0.3f), 0.7f * Night) * (1.f - 0.85f * B));
 	}
 }
 
