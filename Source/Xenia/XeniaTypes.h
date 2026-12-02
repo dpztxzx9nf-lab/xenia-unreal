@@ -6,7 +6,7 @@ UENUM()
 enum class EXeniaMode : uint8 { Menu, Solo, Coop, Duel };
 
 // A looted gun. Rolled on the server; everything about it derives from these few bytes,
-// so it replicates cheaply and the cousin sees exactly the same gun.
+// so it replicates cheaply and the second player sees exactly the same gun.
 USTRUCT()
 struct FXeniaGun
 {

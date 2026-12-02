@@ -676,7 +676,7 @@ void AXeniaBase::FindSites()
 bool AXeniaBase::PairPresent(FString& Why) const
 {
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
-	if (!GS || GS->Humans < 2) { Why = TEXT("Pair build: needs your cousin in the game"); return false; }
+	if (!GS || GS->Humans < 2) { Why = TEXT("Pair build: needs a second player in the game"); return false; }
 	int32 Here = 0;
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 		if (!It->bIsBot && !It->bDead && It->IsPlayerControlled() && OnPlot(It->GetActorLocation(), 800.f)) ++Here;

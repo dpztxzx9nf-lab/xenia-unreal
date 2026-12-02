@@ -105,7 +105,7 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 		GS->Humans = HumanCount();
 		if (GS->Humans > 1)
 		{
-			GS->AddFeed(TEXT("Your cousin joined"));
+			GS->AddFeed(TEXT("A second player joined"));
 			if (Mode == EXeniaMode::Duel) ResetDuel();
 		}
 	}
@@ -116,7 +116,7 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 void AXeniaGameMode::Logout(AController* Exiting)
 {
 	const AXeniaCharacter* Leaver = Exiting ? Cast<AXeniaCharacter>(Exiting->GetPawn()) : nullptr;
-	const FString Who = Leaver ? Leaver->DisplayName() : FString(TEXT("Your cousin"));
+	const FString Who = Leaver ? Leaver->DisplayName() : FString(TEXT("The other player"));
 	Super::Logout(Exiting);
 	if (AXeniaGameState* GS = XGS())
 	{

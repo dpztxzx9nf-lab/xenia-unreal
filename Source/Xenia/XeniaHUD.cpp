@@ -52,13 +52,13 @@ void AXeniaHUD::DrawHUD()
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 
 	DrawNameTags(P, S, bDuel);
-	// hosting and still alone: show the addresses your cousin needs
+	// hosting and still alone: show the addresses your friend needs
 	if (PC && GetNetMode() == NM_ListenServer && GS && GS->Humans < 2)
 	{
 		static FString HostLine;
 		if (HostLine.IsEmpty())
 		{
-			HostLine = FString::Printf(TEXT("HOSTING - waiting for your cousin.  Same Wi-Fi: %s"), *PC->LocalAddress());
+			HostLine = FString::Printf(TEXT("HOSTING - waiting for your friend.  Same Wi-Fi: %s"), *PC->LocalAddress());
 			const FString Ts = PC->TailscaleAddress();
 			if (!Ts.IsEmpty()) HostLine += FString::Printf(TEXT("   Tailscale: %s"), *Ts);
 		}
@@ -165,8 +165,6 @@ void AXeniaHUD::DrawHUD()
 			Top = FString::Printf(TEXT("YOU  %d   -   %d  %s        FIRST TO %d"), P->Kills, Foe ? Foe->Kills : 0, Foe ? *Foe->DisplayName().ToUpper() : TEXT("..."), GS->DuelTarget);
 		}
 		DrawCentered(Top, 18 * S, Big, S * 1.25f, FLinearColor(0.9f, 0.97f, 1.f, 0.95f));
-		if (GS->bListen && GS->Humans < 2 && PC)
-			DrawCentered(FString::Printf(TEXT("Hosting on %s  -  waiting for your cousin (Esc for your internet address)"), *PC->LocalAddress()), 56 * S, Med, S * 1.1f, FLinearColor(1, 0.7f, 0.35f, 0.9f));
 		if (!GS->Banner.IsEmpty() && Now < GS->BannerUntil)
 			DrawCentered(GS->Banner, H * 0.28f, Big, S * 2.4f, FLinearColor(1.f, 0.85f, 0.3f));
 		// kill feed (top-right, under fps)

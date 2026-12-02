@@ -76,7 +76,7 @@ void AXeniaLootDrop::Tick(float Dt)
 	T += Dt; PickT -= Dt;
 	Pivot->SetRelativeRotation(FRotator(0, T * 70.f, 0));
 	Pivot->SetRelativeLocation(FVector(0, 0, FMath::Sin(T * 2.2f) * 10.f));
-	// a listen-server host still has the cousin's instanced drop in its world: hide it locally
+	// a listen-server host still has the second player's instanced drop in its world: hide it locally
 	const bool bMine = !For || For->IsLocallyControlled();
 	if (bMine != !IsHidden()) SetActorHiddenInGame(!bMine);
 	if (!HasAuthority() || PickT > 0.f) return;

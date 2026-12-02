@@ -237,7 +237,7 @@ void AXeniaCamp::Tick(float Dt)
 		}
 		return;
 	}
-	// the cousin joined while this camp was sleeping: grow the pack to co-op size
+	// the second player joined while this camp was sleeping: grow the pack to co-op size
 	if (!bAlert)
 		if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>())
 			if (GM->HumanCount() > PopHumans)

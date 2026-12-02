@@ -157,7 +157,7 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your bag") }, { TEXT("Tab"), TEXT("scores") },
 		{ TEXT("B"), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), TEXT("pick a piece      R  rotate      X  remove") },
 		{ TEXT("F"), TEXT("base menu on your plot: upgrades, repair all, forge") },
-		{ TEXT("H"), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite cousin, loadout, quit)") },
+		{ TEXT("H"), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite friend, loadout, quit)") },
 	};
 	return C;
 }
