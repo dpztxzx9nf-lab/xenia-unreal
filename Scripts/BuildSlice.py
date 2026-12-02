@@ -149,8 +149,8 @@ float3 ground = lerp(sandCol, crackCol, macro * 0.85);
 float3 w = pow(abs(n), 4.0); w /= (w.x + w.y + w.z);
 float3 rt = Texture2DSample(RockTex, RockTexSampler, p.yz/6.0).rgb*w.x + Texture2DSample(RockTex, RockTexSampler, p.xz/6.0).rgb*w.y + Texture2DSample(RockTex, RockTexSampler, p.xy/6.0).rgb*w.z;
 float rl = dot(rt, float3(0.3,0.59,0.11));
-float3 rockCol = lerp(float3(0.18, 0.09, 0.18), float3(0.50, 0.30, 0.42), saturate((rl - 0.25) * 2.0)) * lerp(0.85, 1.1, 0.5 + 0.5*sin(p.z*1.3));
-float k = smoothstep(0.86, 0.72, n.z);
+float3 rockCol = lerp(float3(0.20, 0.08, 0.09), float3(0.58, 0.30, 0.26), saturate((rl - 0.25) * 2.0)) * lerp(0.93, 1.04, 0.5 + 0.5*sin(p.z*0.55 + s2*3.0));
+float k = smoothstep(0.78, 0.6, n.z);
 return lerp(ground, rockCol, k);
 ''', ['SandTex', 'CrackTex', 'RockTex', 'WP', 'N'])
 MEL.connect_material_expressions(texobj(tm, tex('T_aerial_sand_diff'), -700, -300), '', cu, 'SandTex')
@@ -206,7 +206,7 @@ def mi(name, parent, params):
     EAL.save_loaded_asset(inst)
     return inst
 
-mat_mesa  = mi('MI_Mesa',  rock_mat, {'Color': (0.17, 0.07, 0.14), 'Color2': (0.62, 0.32, 0.36)})
+mat_mesa  = mi('MI_Mesa',  rock_mat, {'Color': (0.20, 0.07, 0.07), 'Color2': (0.72, 0.36, 0.26)})
 mat_rock  = mi('MI_Rock',  rock_mat, {'Color': (0.10, 0.07, 0.14), 'Color2': (0.40, 0.28, 0.44)})
 mat_spire = mi('MI_Spire', rock_mat, {'Color': (0.08, 0.05, 0.12), 'Color2': (0.30, 0.20, 0.42)})
 mat_plant = mi('MI_Plant', color_mat, {'Color': (0.02, 0.32, 0.30)})
