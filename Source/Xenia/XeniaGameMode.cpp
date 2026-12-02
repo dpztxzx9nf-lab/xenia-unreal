@@ -1,0 +1,241 @@
+#include "XeniaGameMode.h"
+#include "XeniaCharacter.h"
+#include "XeniaRattler.h"
+#include "XeniaOreNode.h"
+#include "XeniaHUD.h"
+#include "Camera/CameraComponent.h"
+#include "XeniaPlayerController.h"
+#include "EngineUtils.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
+#include "NavigationData.h"
+#include "RenderingThread.h"
+#include "TimerManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/PlatformTime.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogXenia, Log, All);
+
+AXeniaGameMode::AXeniaGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork; // runs after the pawn moved this frame
+	DefaultPawnClass = AXeniaCharacter::StaticClass();
+	PlayerControllerClass = AXeniaPlayerController::StaticClass();
+	HUDClass = AXeniaHUD::StaticClass();
+}
+
+bool AXeniaGameMode::GroundAt(const FVector2D& XY, FVector& Out) const
+{
+	FHitResult H;
+	FCollisionQueryParams Q(TEXT("XeniaGround"), false);
+	if (GetWorld()->LineTraceSingleByChannel(H, FVector(XY.X, XY.Y, 20000), FVector(XY.X, XY.Y, -20000), ECC_WorldStatic, Q))
+	{
+		Out = H.ImpactPoint;
+		return true;
+	}
+	Out = FVector(XY.X, XY.Y, 0);
+	return false;
+}
+
+void AXeniaGameMode::SpawnRattler(bool bFar)
+{
+	APawn* P = UGameplayStatics::GetPlayerPawn(this, 0);
+	const FVector Center = P ? P->GetActorLocation() : FVector::ZeroVector;
+	for (int32 Try = 0; Try < 10; ++Try)
+	{
+		const FVector2D XY = bFar
+			? FVector2D(Center) + FVector2D(FRotator(0, FMath::FRand() * 360, 0).Vector()) * FMath::FRandRange(3500.f, 6000.f)
+			: FVector2D(FMath::FRandRange(-9000.f, 9000.f), FMath::FRandRange(-9000.f, 9000.f));
+		if (FMath::Abs(XY.X) > 11000 || FMath::Abs(XY.Y) > 11000) continue;
+		if (!bFar && FVector2D::Distance(XY, FVector2D(Center)) < 3500.f) continue;
+		FVector G;
+		if (!GroundAt(XY, G)) continue;
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+		if (GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, FMath::FRand() * 360, 0), SP)) return;
+	}
+}
+
+void AXeniaGameMode::StartPlay()
+{
+	Super::StartPlay();
+	// ore nodes in a loose ring around the landing site, plus a few farther out
+	const FVector2D OreSpots[] = {
+		{1400, 500}, {1800, -900}, {600, -1600}, {-900, 1500}, {-1700, -600},
+		{3800, 2600}, {-3500, 3200}, {4200, -3600}, {-4400, -3000}, {600, 5200}, {7000, 400}, {-6800, 800}
+	};
+	const FLinearColor Tints[] = { {0.1f, 0.9f, 1.f}, {0.75f, 0.3f, 1.f}, {1.f, 0.65f, 0.1f} };
+	int32 i = 0;
+	for (const FVector2D& XY : OreSpots)
+	{
+		FVector G; GroundAt(XY, G);
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SP.bDeferConstruction = false;
+		AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25)));
+		if (N) { N->Tint = Tints[i % 3]; UGameplayStatics::FinishSpawningActor(N, FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25))); }
+		++i;
+	}
+	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
+	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
+	if (!bLag && !bDemo)
+	{
+		for (int32 r = 0; r < TargetRattlers - 2; ++r) SpawnRattler(false);
+		// a pair up ahead so the first fight comes quickly
+		for (int32 r = 0; r < 2; ++r)
+		{
+			FVector G; GroundAt(FVector2D(4200.f, -600.f + r * 1200.f), G);
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, 180, 0), SP);
+		}
+	}
+	Phase = bLag ? EPhase::Warmup : EPhase::Off;
+	UE_LOG(LogXenia, Log, TEXT("XeniaSliceReady lagtest=%d"), bLag ? 1 : 0);
+}
+
+void AXeniaGameMode::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	if (NavCheckT > 0.f)
+	{
+		NavCheckT -= Dt;
+		if (NavCheckT <= 0.f)
+		{
+			// verification aid: is the runtime navmesh up and can it route across the map?
+			FVector A, B; GroundAt(FVector2D(0, 0), A); GroundAt(FVector2D(6000, 3000), B);
+			UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(this, A + FVector(0, 0, 50), B + FVector(0, 0, 50));
+			UE_LOG(LogXenia, Log, TEXT("XeniaNavCheck valid=%d partial=%d points=%d length=%.0f"), Path && Path->IsValid() ? 1 : 0,
+				Path && Path->IsPartial() ? 1 : 0, Path ? Path->PathPoints.Num() : 0, Path && Path->IsValid() ? Path->GetPathLength() : 0.f);
+		}
+	}
+	if (bDemo) { TickDemo(Dt); return; }
+	if (Phase == EPhase::Off || Phase == EPhase::Done)
+	{
+		if (Phase == EPhase::Off)
+		{
+			RespawnT -= Dt;
+			if (RespawnT <= 0.f)
+			{
+				RespawnT = 4.f;
+				int32 N = 0;
+				for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) ++N;
+				if (N < TargetRattlers) SpawnRattler(true);
+			}
+		}
+		return;
+	}
+	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
+	ACharacter* C = PC ? Cast<ACharacter>(PC->GetPawn()) : nullptr;
+	if (!C) return;
+	if (Phase == EPhase::Warmup)
+	{
+		Warm -= Dt;
+		if (Warm <= 0.f) { Phase = EPhase::IdleWait; IdleLeft = 2; }
+		return;
+	}
+	if (Phase == EPhase::Armed)
+	{
+		if (!C->GetActorLocation().Equals(RestLocation, 0.0f))
+		{
+			FlushRenderingCommands();
+			SamplesMs.Add((FPlatformTime::Seconds() - LagT0) * 1000.0);
+			PC->InjectW(false);
+			C->GetCharacterMovement()->StopMovementImmediately();
+			C->SetActorLocation(RestLocation);
+			IdleLeft = 3;
+			Phase = EPhase::IdleWait;
+			if (SamplesMs.Num() >= 100) { WriteLagResults(); Phase = EPhase::Done; }
+		}
+		return;
+	}
+	if (Phase == EPhase::IdleWait)
+	{
+		if (IdleLeft-- > 0) return;
+		Phase = EPhase::ArmPending;
+		RestLocation = C->GetActorLocation();
+		GetWorldTimerManager().SetTimerForNextTick([this, PC]()
+		{
+			if (Phase != EPhase::ArmPending) return;
+			LagT0 = FPlatformTime::Seconds();
+			bMoved = false;
+			Phase = EPhase::Armed;
+			PC->InjectW(true);
+		});
+	}
+}
+
+void AXeniaGameMode::WriteLagResults()
+{
+	double Sum = 0.0, Min = TNumericLimits<double>::Max(), Max = 0.0;
+	for (double V : SamplesMs) { Sum += V; Min = FMath::Min(Min, V); Max = FMath::Max(Max, V); }
+	const int32 N = SamplesMs.Num();
+	const double Avg = N > 0 ? Sum / N : 0.0;
+	UE_LOG(LogXenia, Log, TEXT("XeniaLagDone avg=%.3f min=%.3f max=%.3f samples=%d"), Avg, Min, Max, N);
+	const FString Json = FString::Printf(
+		TEXT("{\n  \"inputLagAvgMs\": %.3f,\n  \"inputLagMs\": {\n    \"average\": %.3f,\n    \"min\": %.3f,\n    \"max\": %.3f,\n    \"samples\": %d\n  }\n}\n"),
+		Avg, Avg, Min, Max, N);
+	FFileHelper::SaveStringToFile(Json, *(FPaths::ProjectSavedDir() / TEXT("input_lag.json")));
+}
+
+// -XeniaDemo: scripted bot that exercises mining, the beam and combat, logging results (for automated verification)
+void AXeniaGameMode::TickDemo(float Dt)
+{
+	DemoT += Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
+	if (!P) return;
+	auto AimAt = [&](const FVector& T)
+	{
+		const FVector From = P->Cam->GetComponentLocation();
+		PC->SetControlRotation((T - From).Rotation());
+	};
+	auto Nearest = [&](UClass* Cls) -> AActor*
+	{
+		AActor* Best = nullptr; float BD = 1e12f;
+		for (TActorIterator<AActor> It(GetWorld(), Cls); It; ++It)
+		{
+			const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation());
+			if (D < BD) { BD = D; Best = *It; }
+		}
+		return Best;
+	};
+	P->SetFiring(false); P->SetBeam(false);
+	if (DemoT > 2.f && DemoT < 10.f)
+	{
+		if (AActor* O = Nearest(AXeniaOreNode::StaticClass()))
+		{
+			AimAt(O->GetActorLocation() + FVector(0, 0, 60));
+			if (DemoT < 3.f) P->SetFiring(true); else P->SetBeam(true);
+		}
+	}
+	if (DemoT > 10.f && DemoT - Dt <= 10.f)
+	{
+		for (int32 r = 0; r < 3; ++r)
+		{
+			const FVector2D XY = FVector2D(P->GetActorLocation()) + FVector2D(FRotator(0, PC->GetControlRotation().Yaw + (r - 1) * 25.f, 0).Vector()) * 1800.f;
+			FVector G; GroundAt(XY, G);
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+			GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator::ZeroRotator, SP);
+		}
+	}
+	if (DemoT > 12.f && DemoT < 30.f)
+	{
+		if (AActor* Rt = Nearest(AXeniaRattler::StaticClass()))
+		{
+			AimAt(Rt->GetActorLocation());
+			P->SetFiring(true);
+		}
+	}
+	DemoLogT -= Dt;
+	if (DemoLogT <= 0.f)
+	{
+		DemoLogT = 1.f;
+		int32 N = 0; for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) ++N;
+		UE_LOG(LogXenia, Log, TEXT("XeniaDemo t=%.1f ore=%d kills=%d hp=%.0f rattlers=%d fps=%.0f"), DemoT, P->Ore, P->Kills, P->Health, N, 1.f / FMath::Max(Dt, 0.0001f));
+	}
+}
