@@ -680,9 +680,8 @@ TSharedRef<SWidget> SXeniaMenu::BuildControls()
 	namespace XS = XeniaSettings;
 	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
 	// a slider with a box you can type the exact number into
-	auto Num = [](const FString& Head, float Min, float Max, TFunction<float()> Get, TFunction<void(float)> Set, const TCHAR* Fmt) -> TSharedRef<SWidget>
+	auto Num = [](const FString& Head, float Min, float Max, TFunction<float()> Get, TFunction<void(float)> Set) -> TSharedRef<SWidget>
 	{
-		const FString F = Fmt;
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[ Label(Head, 12, Dim) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
@@ -694,7 +693,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildControls()
 				[
 					SNew(SBox).WidthOverride(80)
 					[
-						SNew(SEditableTextBox).Font(Font(13)).Text_Lambda([Get, F]() { return FText::FromString(FString::Printf(*F, Get())); })
+						SNew(SEditableTextBox).Font(Font(13)).Text_Lambda([Get]() { return FText::FromString(FString::Printf(TEXT("%.2f"), Get())); })
 						.OnTextCommitted_Lambda([Set, Min, Max](const FText& T, ETextCommit::Type) { const FString V = T.ToString().TrimStartAndEnd(); if (V.IsNumeric()) Set(FMath::Clamp(FCString::Atof(*V), Min, Max)); })
 					]
 				]
@@ -715,7 +714,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildControls()
 	TSharedRef<SVerticalBox> C1 = SNew(SVerticalBox);
 	C1->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("SENSITIVITY"), 18, Orange) ];
 	for (int32 i = 0; i < XS::NumSens; ++i)
-		C1->AddSlot().AutoHeight()[ Num(XS::SensName(i), XS::SensMin, XS::SensMax, [i]() { return XS::Sens(i); }, [i](float V) { XS::SetSens(i, V); }, TEXT("%.2f")) ];
+		C1->AddSlot().AutoHeight()[ Num(XS::SensName(i), XS::SensMin, XS::SensMax, [i]() { return XS::Sens(i); }, [i](float V) { XS::SetSens(i, V); }) ];
 	C1->AddSlot().AutoHeight()[ Toggle(TEXT("AIM DOWN SIGHTS"), !XS::AdsToggle(), [](bool b) { XS::SetAdsToggle(!b); }, TEXT("HOLD"), TEXT("TOGGLE")) ];
 	// column 2: controller
 	TSharedRef<SVerticalBox> C2 = SNew(SVerticalBox);
@@ -727,12 +726,12 @@ TSharedRef<SWidget> SXeniaMenu::BuildControls()
 		C2->AddSlot().AutoHeight().Padding(0, 0, 0, 3)[ Label(TEXT("LOOK RESPONSE CURVE"), 12, Dim) ];
 		C2->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[ Row ];
 	}
-	C2->AddSlot().AutoHeight()[ Num(TEXT("LEFT STICK  INNER DEADZONE"), 0.f, 0.5f, []() { return XS::DeadInner(XS::MoveStick); }, [](float V) { XS::SetDeadInner(XS::MoveStick, V); }, TEXT("%.2f")) ];
-	C2->AddSlot().AutoHeight()[ Num(TEXT("LEFT STICK  OUTER DEADZONE"), 0.5f, 1.f, []() { return XS::DeadOuter(XS::MoveStick); }, [](float V) { XS::SetDeadOuter(XS::MoveStick, V); }, TEXT("%.2f")) ];
-	C2->AddSlot().AutoHeight()[ Num(TEXT("RIGHT STICK  INNER DEADZONE"), 0.f, 0.5f, []() { return XS::DeadInner(XS::LookStick); }, [](float V) { XS::SetDeadInner(XS::LookStick, V); }, TEXT("%.2f")) ];
-	C2->AddSlot().AutoHeight()[ Num(TEXT("RIGHT STICK  OUTER DEADZONE"), 0.5f, 1.f, []() { return XS::DeadOuter(XS::LookStick); }, [](float V) { XS::SetDeadOuter(XS::LookStick, V); }, TEXT("%.2f")) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("LEFT STICK  INNER DEADZONE"), 0.f, 0.5f, []() { return XS::DeadInner(XS::MoveStick); }, [](float V) { XS::SetDeadInner(XS::MoveStick, V); }) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("LEFT STICK  OUTER DEADZONE"), 0.5f, 1.f, []() { return XS::DeadOuter(XS::MoveStick); }, [](float V) { XS::SetDeadOuter(XS::MoveStick, V); }) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("RIGHT STICK  INNER DEADZONE"), 0.f, 0.5f, []() { return XS::DeadInner(XS::LookStick); }, [](float V) { XS::SetDeadInner(XS::LookStick, V); }) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("RIGHT STICK  OUTER DEADZONE"), 0.5f, 1.f, []() { return XS::DeadOuter(XS::LookStick); }, [](float V) { XS::SetDeadOuter(XS::LookStick, V); }) ];
 	C2->AddSlot().AutoHeight()[ Toggle(TEXT("LOOK ACCELERATION (stick held at the edge turns faster)"), XS::LookAccel(), [](bool b) { XS::SetLookAccel(b); }) ];
-	C2->AddSlot().AutoHeight()[ Num(TEXT("ACCELERATION RAMP-UP STRENGTH"), 0.f, 1.f, []() { return XS::AccelStrength(); }, [](float V) { XS::SetAccelStrength(V); }, TEXT("%.2f")) ];
+	C2->AddSlot().AutoHeight()[ Num(TEXT("ACCELERATION RAMP-UP STRENGTH"), 0.f, 1.f, []() { return XS::AccelStrength(); }, [](float V) { XS::SetAccelStrength(V); }) ];
 	// column 3: mouse and general
 	TSharedRef<SVerticalBox> C3 = SNew(SVerticalBox);
 	C3->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("MOUSE & GENERAL"), 18, Orange) ];

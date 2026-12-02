@@ -405,11 +405,11 @@ void AXeniaCharacter::TickPad(float Dt)
 	const FVector2D Mv = XS::ShapeStick(PadMove, XS::MoveStick);
 	if (!Mv.IsNearlyZero()) Move(Mv.Y, Mv.X);
 	const FVector2D Lk = XS::ShapeStick(PadLook, XS::LookStick);
-	const float Mag = Lk.Size();
-	if (XS::LookAccel() && Mag > 0.97f) PadAccelT += Dt; else PadAccelT = 0.f;
+	const float LookMag = Lk.Size();
+	if (XS::LookAccel() && LookMag > 0.97f) PadAccelT += Dt; else PadAccelT = 0.f;
 	const float Str = XS::AccelStrength();
 	const float Ramp = 1.f + 1.4f * Str * FMath::Clamp((PadAccelT - 0.15f) / FMath::Lerp(0.9f, 0.25f, Str), 0.f, 1.f);
-	if (Mag <= 0.f || !Controller) return;
+	if (LookMag <= 0.f || !Controller) return;
 	const float FovK = Cam ? Cam->FieldOfView / 90.f : 1.f;   // zoomed in: slower, like the mouse
 	// the controller's legacy input scale (2.5x) applies on top: full stick is about 230 deg/s across, 160 deg/s up/down
 	AddControllerYawInput(Lk.X * 92.f * Dt * SensH() * FovK * Ramp);

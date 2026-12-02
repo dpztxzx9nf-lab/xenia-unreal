@@ -1,4 +1,5 @@
 #include "XeniaRange.h"
+#include "HAL/FileManager.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaFeel.h"
@@ -254,9 +255,12 @@ void AXeniaV06Test::Tick(float Dt)
 		XS::ReloadFromDisk();
 		Check(TEXT("settings_save_load"), FMath::IsNearlyEqual(XS::Sens(XS::LookH), 1.37f, 0.001f) && FMath::IsNearlyEqual(XS::Sens(XS::AdsV), 0.62f, 0.001f) && XS::StickCurve() == XS::Dynamic && FMath::IsNearlyEqual(XS::DeadInner(XS::LookStick), 0.21f, 0.001f) && XS::InvertY() && XS::RawMouse() && XS::AdsToggle() && !XS::LookAccel(),
 			FString::Printf(TEXT("lookH=%.2f adsV=%.2f curve=%d"), XS::Sens(XS::LookH), XS::Sens(XS::AdsV), XS::StickCurve()));
-		FConfigFile Disk; Disk.Read(GGameUserSettingsIni);
+		// GGameUserSettingsIni is a short config name in UE5, so find the real file under Saved/Config
+		FString DiskPath; { TArray<FString> Found; IFileManager::Get().FindFilesRecursive(Found, *FPaths::GeneratedConfigDir(), TEXT("GameUserSettings.ini"), true, false);
+			FDateTime Best = FDateTime::MinValue(); for (const FString& F : Found) { const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*F); if (Stamp > Best) { Best = Stamp; DiskPath = F; } } }
+		FConfigFile Disk; if (!DiskPath.IsEmpty()) Disk.Read(DiskPath);
 		FString V; const bool bOnDisk = Disk.GetString(TEXT("/Script/Xenia.XeniaSettings"), TEXT("Sens_LookH"), V) && FMath::IsNearlyEqual(FCString::Atof(*V), 1.37f, 0.001f);
-		Check(TEXT("settings_on_disk"), bOnDisk, FString::Printf(TEXT("%s Sens_LookH=%s"), *FPaths::GetCleanFilename(GGameUserSettingsIni), *V));
+		Check(TEXT("settings_on_disk"), bOnDisk, FString::Printf(TEXT("%s Sens_LookH=%s"), *FPaths::GetCleanFilename(DiskPath), *V));
 		// stick shaping: deadzones and curves
 		const float In = XS::DeadInner(XS::LookStick);
 		Check(TEXT("stick_deadzone_inner"), XS::ShapeStick(FVector2D(In * 0.9f, 0.f), XS::LookStick).IsNearlyZero(), TEXT(""));
