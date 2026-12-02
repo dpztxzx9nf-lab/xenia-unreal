@@ -51,11 +51,10 @@ struct FXeniaProfileClaim
 	UPROPERTY() TArray<FXeniaGun> CarriedGuns;
 	UPROPERTY() TArray<FXeniaGun> BagGuns;
 	UPROPERTY() FString Seal;              // hex, or "LEGACY" (v0.3 save, not sealed yet) or "TAMPERED"
-	UPROPERTY() FString PlayerKey;         // random id from the player's profile (not sealed); the always-on server keys its ledger on it
 };
 
-// The always-on server's own record of one player's economy. Once a player has been on the server, this - not the
-// player's local save - is the truth for their stockpile, carried ore and loot when they come back.
+// The always-on server's own record of one player, keyed by their Xenia account id. On the server this - not the
+// player's local save - is the only truth for their stockpile, carried ore, loot, gear, ammo and progress.
 USTRUCT()
 struct FXeniaLedger
 {
@@ -65,6 +64,9 @@ struct FXeniaLedger
 	UPROPERTY() TArray<int32> Carry;
 	UPROPERTY() TArray<FXeniaGun> Known;       // guns the server has seen this player own (vouches loot loadouts)
 	UPROPERTY() TArray<FXeniaGun> CarryGuns;
+	UPROPERTY() TArray<int32> Gear;            // plating, beam, tuning levels
+	UPROPERTY() int32 Ammo = 0;                // Charged Rounds packs
+	UPROPERTY() uint8 Tut = 0;
 	UPROPERTY() int64 LastSeenUnix = 0;
 };
 

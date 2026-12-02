@@ -19,6 +19,9 @@ public:
 	virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
 	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	// always-on server: only signed-in players (a valid game ticket in the join URL) get in
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal) override;
 	bool IsServerWorld() const { return bServerWorld; }
 
 	EXeniaMode Mode = EXeniaMode::Menu;
@@ -34,6 +37,10 @@ private:
 	bool bServerWorld = false;      // always-on headless server (-XeniaServer or a dedicated build)
 	float LedgerT = 30.f;
 	void WriteAllLedgers();
+	// restart with a warning: the deploy script drops <control dir>/restart-request (seconds, default 60)
+	void TickRestart(float Dt);
+	float RestartCheckT = 1.f, RestartLeft = -1.f;
+	int32 RestartWarned = 1 << 30;
 	bool IsHeadlessHost(const AController* C) const;
 	void UpdateDuelBot();
 	void ResetDuel();

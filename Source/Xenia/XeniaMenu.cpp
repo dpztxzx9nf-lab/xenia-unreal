@@ -9,6 +9,7 @@
 #include "XeniaBase.h"
 #include "XeniaSettings.h"
 #include "XeniaCharacter.h"
+#include "XeniaAccount.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -144,12 +145,14 @@ void SXeniaMenu::Show(EScreen S)
 	case EScreen::Pause: Root->SetContent(BuildPause()); break;
 	case EScreen::Base: Root->SetContent(BuildBase()); break;
 	case EScreen::Settings: Root->SetContent(BuildSettings()); break;
+	case EScreen::Account: Root->SetContent(BuildAccount()); if (XeniaAccount::IsSignedIn() && !XeniaAccount::IsBusy() && XeniaAccount::Devices().Num() == 0) XeniaAccount::FetchDevices(); break;
 	default: Root->SetContent(BuildMain()); break;
 	}
 }
 
 void SXeniaMenu::Back()
 {
+	if (Screen == EScreen::Account) { Show(EScreen::Settings); return; }
 	if (bPause) { if (Screen == EScreen::Pause || Screen == EScreen::Base) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
 	if (Screen != EScreen::Main) Show(EScreen::Main);
 }
@@ -214,7 +217,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("ONLINE  -  ALWAYS ON"), TEXT("JOIN XENIA SERVER"), TEXT("Join the Xenia server: one shared world that never sleeps. Your base keeps producing - and keeps getting raided - while you're away."), [O]() { if (O.IsValid()) { UXeniaSave::PendingNotice() = FString(); O->JoinServer(); } }, 500.f) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("ONLINE  -  ALWAYS ON"), TEXT("JOIN XENIA SERVER"), XeniaAccount::IsSignedIn() ? FString::Printf(TEXT("Play as %s in one shared world that never sleeps. Your base keeps producing - and keeps getting raided - while you're away."), XeniaAccount::Name().IsEmpty() ? TEXT("you") : *XeniaAccount::Name()) : FString(TEXT("Join the Xenia server: one shared world that never sleeps. First time: sign in with your email (no password).")), [O]() { if (O.IsValid()) { UXeniaSave::PendingNotice() = FString(); O->JoinServer(); } }, 500.f) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("PLAY SOLO"), TEXT("Land, mine and fight. Rattler packs are tuned for one."), [O]() { if (O.IsValid()) O->PlaySolo(); }, 380.f) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
@@ -653,6 +656,12 @@ TSharedRef<SWidget> SXeniaMenu::BuildSettings()
 	];
 	Keys->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(TEXT("Fixed keys: WASD move, Q / wheel pick a piece, M map, Tab scores, Esc menu, mouse buttons shoot and mine."), 12, Dim, false, true) ] ];
 	Keys->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(SettingsNote, 14, Orange, true, true) ] ];
+	Keys->AddSlot().AutoHeight().Padding(0, 18, 0, 0)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("ACCOUNT"), [this]() { Show(EScreen::Account); }, 190, 44, 1, 15) ]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0)[ Label(XeniaAccount::IsSignedIn() ? FString::Printf(TEXT("Signed in as %s"), *XeniaAccount::Name()) : FString(TEXT("Not signed in")), 13, Dim) ]
+	];
 
 	return Panel(TEXT("SETTINGS"),
 		SNew(SHorizontalBox)
@@ -841,4 +850,86 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 		[ SNew(STextBlock).Font(Font(15)).Text_Lambda([WP]() { return FText::FromString(WP.IsValid() && WP->BaseMsgT > 0.f ? WP->BaseMsg : FString()); })
 			.ColorAndOpacity_Lambda([WP]() { return FSlateColor(WP.IsValid() && WP->bBaseMsgOk ? Cyan : Red); }) ];
 	return Panel(FString::Printf(TEXT("BASE  -  CORE TIER %d"), B->CoreTier), Body, 1500.f);
+}
+
+void SXeniaMenu::Tick(const FGeometry& G, const double Now, const float Dt)
+{
+	SCompoundWidget::Tick(G, Now, Dt);
+	// account calls finish in the background: re-layout the screens that show account state
+	if (SeenAcctVersion != XeniaAccount::Version())
+	{
+		SeenAcctVersion = XeniaAccount::Version();
+		if (Screen == EScreen::Account || Screen == EScreen::Main) Refresh();
+	}
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildAccount()
+{
+	namespace XA = XeniaAccount;
+	auto Field = [](FString* Store, const TCHAR* Hint, float W, TFunction<void()> OnEnter) -> TSharedRef<SWidget>
+	{
+		return SNew(SBox).WidthOverride(W).HeightOverride(48)
+		[
+			SNew(SEditableTextBox).Font(Font(18, false)).Text(FText::FromString(*Store)).HintText(FText::FromString(Hint))
+			.OnTextChanged_Lambda([Store](const FText& T) { *Store = T.ToString(); })
+			.OnTextCommitted_Lambda([Store, OnEnter](const FText& T, ETextCommit::Type C) { *Store = T.ToString(); if (C == ETextCommit::OnEnter && OnEnter) OnEnter(); })
+		];
+	};
+	auto Row = [](TSharedRef<SWidget> A, TSharedRef<SWidget> B) -> TSharedRef<SWidget>
+	{
+		return SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[ A ] + SHorizontalBox::Slot().AutoWidth().Padding(12, 0, 0, 0)[ B ];
+	};
+	const bool bBusy = XA::IsBusy();
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
+	auto Add = [&Body](TSharedRef<SWidget> W, float Top = 0.f) { Body->AddSlot().AutoHeight().Padding(0, Top, 0, 0)[ W ]; };
+
+	if (!XA::IsSignedIn())
+	{
+		auto Send = [this]() { if (!XeniaAccount::IsBusy()) XeniaAccount::RequestCode(AcctEmail, [this](bool bOk) { bCodeSent = bCodeSent || bOk; }); };
+		auto Verify = [this]() { if (!XeniaAccount::IsBusy()) XeniaAccount::Verify(AcctEmail, AcctCode, AcctName, [this](bool bOk) { if (bOk) { AcctCode.Reset(); AcctName.Reset(); bCodeSent = false; } }); };
+		Add(Label(TEXT("Sign in to play on the Xenia server. No password: we email you a 6-digit code. This PC then stays signed in."), 15, Dim, false, true));
+		Add(Label(TEXT("1. YOUR EMAIL"), 14, Orange), 18);
+		Add(Row(Field(&AcctEmail, TEXT("you@example.com"), 420, Send), Button(bCodeSent ? TEXT("SEND AGAIN") : TEXT("SEND CODE"), Send, 180, 48, 1, 15)), 6);
+		if (bCodeSent || XA::NeedName())
+		{
+			Add(Label(TEXT("2. THE CODE FROM THE EMAIL"), 14, Orange), 18);
+			Add(Field(&AcctCode, TEXT("123456"), 220, Verify), 6);
+			if (XA::NeedName())
+			{
+				Add(Label(TEXT("3. PICK YOUR PLAYER NAME"), 14, Orange), 18);
+				Add(Field(&AcctName, TEXT("3-16 letters or numbers"), 320, Verify), 6);
+			}
+			Add(Button(XA::NeedName() ? TEXT("CREATE ACCOUNT") : TEXT("SIGN IN"), Verify, 220, 54, 1, 17), 14);
+		}
+	}
+	else
+	{
+		auto SaveName = [this]() { if (!XeniaAccount::IsBusy()) XeniaAccount::SetName(NewName, [this](bool bOk) { if (bOk) NewName.Reset(); }); };
+		auto SendEmail = [this]() { if (!XeniaAccount::IsBusy()) XeniaAccount::RequestEmailChange(NewEmail, [this](bool bOk) { bEmailCodeSent = bEmailCodeSent || bOk; }); };
+		auto ConfirmEmail = [this]() { if (!XeniaAccount::IsBusy()) XeniaAccount::ConfirmEmailChange(NewEmail, NewEmailCode, [this](bool bOk) { if (bOk) { NewEmail.Reset(); NewEmailCode.Reset(); bEmailCodeSent = false; } }); };
+		Add(Label(FString::Printf(TEXT("%s"), XA::Name().IsEmpty() ? TEXT("Signed in") : *XA::Name()), 26, Txt));
+		Add(Label(XA::EmailHint(), 14, Dim), 2);
+		Add(Label(TEXT("PLAYER NAME"), 14, Orange), 18);
+		Add(Row(Field(&NewName, TEXT("new name"), 320, SaveName), Button(TEXT("CHANGE NAME"), SaveName, 180, 48, 0, 14)), 6);
+		Add(Label(TEXT("EMAIL"), 14, Orange), 18);
+		Add(Row(Field(&NewEmail, TEXT("new email address"), 320, SendEmail), Button(bEmailCodeSent ? TEXT("SEND AGAIN") : TEXT("SEND CODE"), SendEmail, 180, 48, 0, 14)), 6);
+		if (bEmailCodeSent) Add(Row(Field(&NewEmailCode, TEXT("code sent to the new address"), 320, ConfirmEmail), Button(TEXT("CONFIRM"), ConfirmEmail, 180, 48, 1, 14)), 8);
+		Add(Label(TEXT("SIGNED-IN DEVICES"), 14, Orange), 18);
+		const FDateTime NowUtc = FDateTime::UtcNow();
+		for (const XA::FDevice& D : XA::Devices())
+		{
+			const FTimespan Ago = NowUtc - FDateTime::FromUnixTimestamp(D.LastSeenMs / 1000);
+			const FString When = Ago.GetTotalMinutes() < 2 ? FString(TEXT("active now")) : Ago.GetTotalHours() < 48 ? FString::Printf(TEXT("%d h ago"), FMath::Max(1, (int32)Ago.GetTotalHours())) : FString::Printf(TEXT("%d days ago"), (int32)Ago.GetTotalDays());
+			const FString Id = D.Id;
+			TSharedRef<SHorizontalBox> R = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(330)[ Label(D.Label + (D.bCurrent ? TEXT("  (this PC)") : TEXT("")), 15, D.bCurrent ? Cyan : Txt) ] ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(140)[ Label(When, 13, Dim) ] ];
+			if (!D.bCurrent) R->AddSlot().AutoWidth()[ Button(TEXT("SIGN OUT"), [Id]() { if (!XeniaAccount::IsBusy()) XeniaAccount::RevokeDevice(Id); }, 130, 34, 3, 12) ];
+			Add(R, 4);
+		}
+		Add(Row(Button(TEXT("SIGN OUT"), []() { if (!XeniaAccount::IsBusy()) XeniaAccount::SignOut(); }, 180, 46, 0, 14),
+			Button(TEXT("SIGN OUT EVERYWHERE"), []() { if (!XeniaAccount::IsBusy()) XeniaAccount::SignOutEverywhere(); }, 260, 46, 3, 14)), 18);
+	}
+	Add(SNew(SBox).WidthOverride(640)[ Label(bBusy ? FString(TEXT("Working...")) : XA::Status(), 14, Cyan, true, true) ], 16);
+	return Panel(TEXT("ACCOUNT"), Body, 860.f);
 }

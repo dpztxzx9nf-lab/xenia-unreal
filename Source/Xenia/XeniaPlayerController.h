@@ -25,7 +25,10 @@ public:
 	void HostCoop();
 	void HostDuel();
 	void Join(const FString& Address);
-	void JoinServer();                // the always-on Xenia world (Xenia::ServerAddress)
+	void JoinServer();                // the always-on Xenia world (Xenia::ServerAddress): needs a signed-in account
+	// server: who this connection is (from the checked game ticket); empty for LAN / solo games
+	FString AccountId, AccountName;
+	void OpenAccountScreen();
 	void ToMainMenu();
 	void QuitXenia();
 	void ClosePause();

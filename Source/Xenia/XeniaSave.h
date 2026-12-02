@@ -33,10 +33,8 @@ public:
 	UPROPERTY() uint8 Tut = 0;
 	// integrity seal over the economy fields (see Xenia::SealOf). "" = saved by v0.3 (legacy), "TAMPERED" = edited by hand once
 	UPROPERTY() FString Seal;
-	// always-on server: a random id for this profile (sent when joining), and - on the server itself - every player's ledger
-	UPROPERTY() FString PlayerKey;
+	// on the always-on server itself: every player's record, keyed by account id
 	UPROPERTY() TMap<FString, FXeniaLedger> Ledger;
-	const FString& EnsurePlayerKey();
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
 	FString CurrentSeal() const;                    // sent along with the claim
@@ -44,6 +42,10 @@ public:
 	int32 Ore(int32 T) const { return Stockpile.IsValidIndex(T) ? Stockpile[T] : 0; }
 
 	static UXeniaSave* Get();   // loads once, cached for the session
+	// while connected to the always-on server the game works on a throwaway copy (the server owns that progress), so
+	// server play never changes this PC's solo save and nothing from the server copy is written to disk
+	static void SetServerSession(bool bOn);
+	static bool InServerSession();
 	static void Store();
 	static void MarkDirty();          // store soon (mining banks ore many times a second)
 	static void FlushIfDirty(float Dt);

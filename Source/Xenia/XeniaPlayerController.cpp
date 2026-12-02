@@ -1,4 +1,5 @@
 #include "XeniaPlayerController.h"
+#include "XeniaAccount.h"
 #include "XeniaSettings.h"
 #include "XeniaMenu.h"
 #include "XeniaCharacter.h"
@@ -86,7 +87,7 @@ void AXeniaPlayerController::BeginPlay()
 	Super::BeginPlay();
 	if (!IsLocalController()) return;
 	if (Xenia::IsServerProcess()) return;   // the headless server has no screen, menu or settings
-	{ static bool bVol = false; if (!bVol) { bVol = true; XeniaSettings::ApplyStartup(); } }
+	{ static bool bVol = false; if (!bVol) { bVol = true; XeniaSettings::ApplyStartup(); XeniaAccount::Load(); } }
 	XeniaCaves::SpawnDecor(GetWorld());
 	static bool bBound = false;
 	if (!bBound && GEngine)
@@ -98,6 +99,7 @@ void AXeniaPlayerController::BeginPlay()
 	bAuto = FParse::Param(FCommandLine::Get(), TEXT("XeniaAuto"));
 	bTour = FParse::Param(FCommandLine::Get(), TEXT("XeniaMenuTour"));
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
+	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu, solo, hosting)
 	if (GM && GM->Mode == EXeniaMode::Menu)
 	{
 		SetupShowcase();
@@ -182,7 +184,28 @@ void AXeniaPlayerController::ClosePause()
 void AXeniaPlayerController::PlaySolo() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo")); }
 void AXeniaPlayerController::PlayDuelBot() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=duel")); }
 void AXeniaPlayerController::HostCoop() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=coop")); }
-void AXeniaPlayerController::JoinServer() { Join(Xenia::ServerAddress()); }
+void AXeniaPlayerController::JoinServer()
+{
+	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }
+	TWeakObjectPtr<AXeniaPlayerController> Self(this);
+	XeniaAccount::GetTicket([Self](bool bOk, const FString& Ticket)
+	{
+		if (!Self.IsValid()) return;
+		if (!bOk) { Self->OpenAccountScreen(); return; }
+		FString A = Xenia::ServerAddress().TrimStartAndEnd();
+		if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
+		JoinTarget = TEXT("the Xenia server");
+		UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin server %s (signed in)"), *A);   // the ticket itself is never logged
+		UXeniaSave::SetServerSession(true);
+		Self->ClientTravel(A + TEXT("?XT=") + Ticket, TRAVEL_Absolute);
+	});
+}
+
+void AXeniaPlayerController::OpenAccountScreen()
+{
+	if (!Menu.IsValid()) OpenMenu(CurrentMode() != EXeniaMode::Menu);
+	if (Menu.IsValid()) Menu->Show(SXeniaMenu::EScreen::Account);
+}
 void AXeniaPlayerController::HostDuel() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=duel")); }
 void AXeniaPlayerController::ToMainMenu() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=menu")); }
 void AXeniaPlayerController::QuitXenia() { UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }

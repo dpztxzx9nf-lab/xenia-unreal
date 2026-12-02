@@ -15,7 +15,7 @@ public:
 		SLATE_ARGUMENT(bool, bPause)
 	SLATE_END_ARGS()
 
-	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base, Settings };
+	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base, Settings, Account };
 
 	void Construct(const FArguments& Args);
 	void Show(EScreen S);
@@ -35,6 +35,8 @@ private:
 	TSharedRef<SWidget> BuildPause();
 	TSharedRef<SWidget> BuildBase();
 	TSharedRef<SWidget> BuildSettings();
+	TSharedRef<SWidget> BuildAccount();
+	virtual void Tick(const FGeometry& G, const double Now, const float Dt) override;
 	TSharedRef<SWidget> Panel(const FString& Title, TSharedRef<SWidget> Body, float Width = 980.f);
 
 	TWeakObjectPtr<AXeniaPlayerController> Owner;
@@ -47,5 +49,9 @@ private:
 	FString JoinStatus, FwStatus;
 	int32 RebindAction = -1;   // Settings: waiting for a key press for this action (-1 = none)
 	FString SettingsNote;
+	// Account page (the strings survive re-layouts; codes are cleared once used)
+	FString AcctEmail, AcctCode, AcctName, NewName, NewEmail, NewEmailCode;
+	bool bCodeSent = false, bEmailCodeSent = false;
+	uint32 SeenAcctVersion = 0;
 	static bool bShowPublicIP;   // hidden by default so it never ends up on a stream
 };

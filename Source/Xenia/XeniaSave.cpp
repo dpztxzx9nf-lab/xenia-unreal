@@ -34,8 +34,24 @@ static UXeniaSave* LoadFromFile(const FString& Path)
 	return Cast<UXeniaSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
 }
 
+static UXeniaSave* GServerCopy = nullptr;
+void UXeniaSave::SetServerSession(bool bOn)
+{
+	if (bOn == (GServerCopy != nullptr)) return;
+	if (!bOn) { GServerCopy->RemoveFromRoot(); GServerCopy = nullptr; return; }
+	UXeniaSave* Real = Get();
+	GServerCopy = Cast<UXeniaSave>(UGameplayStatics::CreateSaveGameObject(UXeniaSave::StaticClass()));
+	GServerCopy->AddToRoot();
+	GServerCopy->Loadout = Real->Loadout;            // looks and stock weapon choice come along
+	GServerCopy->Loadout.bLootGun = false;           // loot guns and gear come from the server's record
+	GServerCopy->Loadout.UpPlating = GServerCopy->Loadout.UpBeam = GServerCopy->Loadout.UpTuning = 0;
+	GServerCopy->LastJoin = Real->LastJoin;
+}
+bool UXeniaSave::InServerSession() { return GServerCopy != nullptr; }
+
 UXeniaSave* UXeniaSave::Get()
 {
+	if (GServerCopy) return GServerCopy;
 	static UXeniaSave* Cached = nullptr;
 	if (!Cached)
 	{
@@ -65,6 +81,7 @@ static bool GDirty = false; static float GDirtyT = 0.f;
 void UXeniaSave::Store()
 {
 	GDirty = false;
+	if (GServerCopy) return;   // server play: nothing to write here
 	if (!Get()->bTampered) Get()->Seal = Xenia::SealOf(Get()->MakeClaim());
 	TArray<uint8> Bytes;
 	if (!UGameplayStatics::SaveGameToMemory(Get(), Bytes) || Bytes.Num() == 0) return;
@@ -94,12 +111,6 @@ int32 UXeniaSave::StockpileValue() const
 }
 
 bool UXeniaSave::IsTestProfile() { return SlotName().StartsWith(TEXT("XeniaProfile_Test")); }
-
-const FString& UXeniaSave::EnsurePlayerKey()
-{
-	if (PlayerKey.IsEmpty()) { PlayerKey = FGuid::NewGuid().ToString(EGuidFormats::Digits); Store(); }
-	return PlayerKey;
-}
 
 FString& UXeniaSave::PendingNotice() { static FString S; return S; }
 

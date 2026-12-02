@@ -24,8 +24,13 @@ You need a gaming graphics card. Keyboard and mouse only for now.
 
 1. Open Xenia.
 2. Click **JOIN XENIA SERVER** on the main menu.
+3. The first time, it asks you to sign in: type your email, click **SEND CODE**, then type the 6-digit code from the email (it comes from noreply@thinkcore.io) and pick a player name. There’s no password, and your PC stays signed in after that.
 
-That’s it. No accounts, no addresses, no extra apps. The server is one shared world that is always on: your base keeps producing ore while you’re away, and the Rattler horde keeps raiding it, so build walls and turrets before you log off. The server keeps your stockpile for you.
+After that it’s one click. The server is one shared world that is always on: your base keeps producing ore while you’re away, and the Rattler horde keeps raiding it, so build walls and turrets before you log off. The server keeps your stockpile, gear and progress on your account, so they follow you to any PC.
+
+To change your name or email, see your signed-in PCs, or sign out everywhere: **SETTINGS** → **ACCOUNT**.
+
+When the server gets an update, players online see a short countdown (60 seconds) and the world saves before it restarts. Just join again a minute later.
 
 Everyone needs the same version (it’s under the XENIA title on the main menu). If the server says your version is different, download the newest zip from this page.
 

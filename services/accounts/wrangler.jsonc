@@ -1,0 +1,14 @@
+// Xenia accounts (Cloudflare Worker + D1 + Email Sending from noreply@thinkcore.io). Provisioned by ThinkCore.
+{
+  "name": "xenia-accounts",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-28",
+  "workers_dev": true,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "xenia-accounts", "database_id": "REPLACE_WITH_D1_ID", "migrations_dir": "migrations" }
+  ],
+  "vars": { "MAIL_FROM": "noreply@thinkcore.io", "MAIL_MODE": "send" },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@thinkcore.io"] }],
+  "observability": { "enabled": true }
+  // secrets (wrangler secret put, never in this file): EMAIL_PEPPER, TICKET_KEY (same value as the game server's ticket.key)
+}
