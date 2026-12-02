@@ -359,6 +359,17 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 		DrawText(L2, bFull ? FLinearColor(1.f, 0.75f, 0.2f) : FLinearColor(0.4f, 1.f, 0.9f), Sp.X - TW * 0.5f, Sp.Y + 22 * S, Med, S);
 		if (bFull) { GetTextSize(TEXT("FULL - walk up to collect"), TW, TH, Med, S * 0.9f); DrawText(TEXT("FULL - walk up to collect"), FLinearColor(1.f, 0.75f, 0.2f), Sp.X - TW * 0.5f, Sp.Y + 42 * S, Med, S * 0.9f); }
 	}
+	// damaged pieces: a health bar (raids), green while the beam repairs
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+	{
+		const float F = It->HPFrac();
+		if (F >= 0.999f || FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) > 4500.f) continue;
+		FVector2D Sp;
+		if (!PC || !PC->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0, 0, It->Type == XeniaBase::P_Floor ? 60 : 380), Sp)) continue;
+		const float BW = (It->Type == XeniaBase::P_Core ? 120.f : 70.f) * S, BH = 7 * S;
+		DrawRect(FLinearColor(0, 0, 0, 0.6f), Sp.X - BW * 0.5f - 2 * S, Sp.Y - 2 * S, BW + 4 * S, BH + 4 * S);
+		DrawRect(FLinearColor::LerpUsingHSV(FLinearColor(1, 0.15f, 0.05f), FLinearColor(1.f, 0.8f, 0.2f), F), Sp.X - BW * 0.5f, Sp.Y, BW * F, BH);
+	}
 	// the tycoon line: income and the next goal, always a few minutes away
 	if (B->bClaimed)
 	{

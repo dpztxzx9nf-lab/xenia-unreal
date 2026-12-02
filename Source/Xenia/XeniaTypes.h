@@ -49,6 +49,7 @@ struct FXeniaBasePiece
 	UPROPERTY() uint8 Rot = 0;      // 0..3 (edge pieces: which side of the cell)
 	UPROPERTY() uint8 Level = 1;
 	UPROPERTY() TArray<float> Stored;   // production waiting to be collected, per ore tier
+	UPROPERTY() float HP = -1.f;        // -1 = full (raids damage pieces; repairs persist)
 };
 
 USTRUCT()

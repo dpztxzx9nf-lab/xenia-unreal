@@ -539,6 +539,12 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	BeamEnd = End; bBeamOn = true;
 	if (bHit && Hit.GetActor())
 	{
+		if (AXeniaPiece* Pc = Cast<AXeniaPiece>(Hit.GetActor()))
+		{
+			// the beam welds your own base back together (for Ferrite)
+			if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->BeamRepair(this, Pc, Dt);
+			return;
+		}
 		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>() || Hit.GetActor()->IsA<AXeniaDigPlug>();   // the beam is a mining tool
 		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) : 20.f;
 		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
@@ -1070,4 +1076,12 @@ void AXeniaCharacter::ServerUseAmmo_Implementation()
 	if (GS && GS->Mode == EXeniaMode::Duel) return;
 	EmberT = XeniaBase::EmberRoundsSeconds;
 	ClientBaseMsg(TEXT("Charged Rounds loaded: +20% damage for 4 minutes"), true);
+}
+
+void AXeniaCharacter::ServerRepairAll_Implementation()
+{
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || !B->bClaimed) return;
+	FString Msg; const bool bOk = B->TryRepairAll(this, Msg);
+	ClientBaseMsg(Msg, bOk);
 }
