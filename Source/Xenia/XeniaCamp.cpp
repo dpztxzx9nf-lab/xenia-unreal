@@ -59,7 +59,9 @@ void AXeniaCamp::BuildProps()
 	auto Add = [&](UStaticMesh* M, const FVector& Loc, const FVector& Sc, const FRotator& Rot, UMaterialInterface* Mat, bool bCollide)
 	{
 		if (!M) return (UStaticMeshComponent*)nullptr;
-		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		// deterministic names on server and clients so players can stand on props in co-op
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("CampProp%d"), Props.Num()));
+		C->SetNetAddressable();
 		C->SetStaticMesh(M);
 		C->SetupAttachment(RootComponent);
 		C->SetRelativeLocation(Loc); C->SetRelativeRotation(Rot); C->SetRelativeScale3D(Sc);

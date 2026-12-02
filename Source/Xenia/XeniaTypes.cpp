@@ -63,7 +63,7 @@ static const TCHAR* MakerBlurbs[NumMakers] = {
 const TCHAR* MakerName(int32 I) { return Makers[FMath::Clamp(I, 0, NumMakers - 1)]; }
 const TCHAR* MakerBlurb(int32 I) { return MakerBlurbs[FMath::Clamp(I, 0, NumMakers - 1)]; }
 
-static const TCHAR* Rarities[NumRarities] = { TEXT("Common"), TEXT("Uncommon"), TEXT("Rare"), TEXT("Epic"), TEXT("Relic") };
+static const TCHAR* Rarities[NumRarities] = { TEXT("Common"), TEXT("Uncommon"), TEXT("Rare"), TEXT("Epic"), TEXT("Legendary") };
 static const FLinearColor RarityCols[NumRarities] = { {0.85f, 0.87f, 0.9f}, {0.25f, 0.95f, 0.3f}, {0.2f, 0.55f, 1.f}, {0.72f, 0.3f, 1.f}, {1.f, 0.55f, 0.08f} };
 const TCHAR* RarityName(int32 I) { return Rarities[FMath::Clamp(I, 0, NumRarities - 1)]; }
 FLinearColor RarityColor(int32 I) { return RarityCols[FMath::Clamp(I, 0, NumRarities - 1)]; }
