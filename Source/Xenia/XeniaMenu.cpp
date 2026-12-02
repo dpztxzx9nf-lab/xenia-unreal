@@ -480,7 +480,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 		const FLinearColor C = bCleared ? Dim : Red;
 		Marks->AddSlot().Position(P).Size(FVector2D(18, 18)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[ SNew(SImage).Image(White()).ColorAndOpacity(C).RenderTransform(FSlateRenderTransform(FQuat2D(PI / 4))).RenderTransformPivot(FVector2D(0.5f, 0.5f)) ];
-		Marks->AddSlot().Position(P + FVector2D(0, 22)).Size(FVector2D(200, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		Marks->AddSlot().Position(P - FVector2D(0, 24)).Size(FVector2D(200, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[ SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(6, 2)).HAlign(HAlign_Center)[ Label(bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(i)) : FString(Xenia::CampName(i)).ToUpper(), 11, C) ] ];
 	}
 	const FVector2D Home = Xenia::MapUV(FVector::ZeroVector) * Sz;
