@@ -1,0 +1,3 @@
+EMAIL_PEPPER=local-test-pepper
+TICKET_KEY=local-test-ticket-key
+MAIL_MODE=dev

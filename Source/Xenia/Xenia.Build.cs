@@ -7,7 +7,8 @@ public class Xenia : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-			"Core", "CoreUObject", "Engine", "InputCore", "AIModule", "GameplayTasks", "NavigationSystem", "Slate", "SlateCore", "HTTP", "Sockets", "ApplicationCore", "NetCore", "RenderCore"
+			"Core", "CoreUObject", "Engine", "InputCore", "AIModule", "GameplayTasks", "NavigationSystem", "Slate", "SlateCore", "HTTP", "Sockets", "ApplicationCore", "NetCore", "RenderCore", "Json"
 		});
+		if (Target.Platform == UnrealTargetPlatform.Win64) PublicSystemLibraries.Add("Crypt32.lib");   // DPAPI for the account token
 	}
 }

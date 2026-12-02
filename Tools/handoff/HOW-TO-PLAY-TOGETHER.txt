@@ -1,57 +1,40 @@
-HOW TO PLAY XENIA TOGETHER  (version 0.3)
+HOW TO PLAY XENIA TOGETHER  (version 0.5)
 =========================================
-Xenia is co-op for two: one player HOSTS, the second player JOINS.
 
-1. INSTALL (both players, 5 minutes)
-   - Download Xenia-v0.3.zip from the link the host sent you.
+1. INSTALL (everyone, 5 minutes)
+   - Download Xenia-v0.5.zip from github.com/dpztxzx9nf-lab/xenia-unreal
    - Right-click it > Extract All... > pick a folder such as C:\Games > Extract.
-   - Open the Xenia-v0.3 folder and double-click Xenia.exe.
+   - Open the Xenia-v0.5 folder and double-click Xenia.exe.
    - If Windows says "Windows protected your PC": click More info > Run anyway.
      (The game isn't signed by a big studio, so Windows doesn't know it yet.)
    - Needs Windows 10 or 11 (64-bit) and a gaming graphics card.
 
-2. GET CONNECTED (once)
-   Same house, same Wi-Fi?  Skip this step.
-   Different houses?  Both players use Tailscale (free; it makes your two PCs
-   act like they're on the same Wi-Fi):
-   - The host installs Tailscale (tailscale.com/download), signs in, and
-     invites the second player (Tailscale admin page > Users > Invite users,
-     or share the host PC with them).
-   - The second player accepts the invite, installs Tailscale and signs in.
-   - Leave Tailscale running on both PCs (icon by the clock).
+2. PLAY ON THE XENIA SERVER (any house, nothing to set up)
+   - Main menu > JOIN XENIA SERVER.
+   - First time only: type your email > SEND CODE > type the 6-digit code
+     from the email (from noreply@thinkcore.io) > pick a player name.
+     No password. Your PC stays signed in.
+   - Change name or email, or sign out everywhere: SETTINGS > ACCOUNT.
+   - It's one shared world that is always on. Your base keeps producing ore
+     while you're away - and the Rattler horde keeps raiding it, so build
+     walls and turrets before you log off.
+   - The server keeps your stockpile, gear and progress on your account.
 
-3. PLAY
-   The host:
-   - Xenia > INVITE FRIEND. The first time: click ALLOW XENIA, then Yes.
-     (Or double-click "Allow Xenia through firewall" in the game folder.)
-   - Click COPY INVITE and send the message to the second player, then click
-     HOST CO-OP. (While you wait, the top of the screen shows the addresses.)
-   The second player:
-   - Xenia > INVITE FRIEND. Paste the address (or the host's whole invite
-     message) into the JOIN box and click JOIN GAME.
-   - Use the TAILSCALE address (starts with 100.) if you're in different
-     houses, or the SAME WI-FI address (starts with 192.168. or 10.) if not.
-   - You're in within a few seconds. If not, it gives up after 20 seconds
-     and the main menu says what to check, in plain words.
+3. OR HOST ON YOUR OWN PC (same house, same Wi-Fi)
+   - The host: INVITE FRIEND > ALLOW XENIA (first time, then Yes) > HOST CO-OP.
+   - The second player: INVITE FRIEND > type the host's SAME WI-FI address
+     (starts with 192.168. or 10.) into JOIN > JOIN GAME.
 
 4. IN THE GAME
    - H shows the controls. Esc is the menu.
    - Follow the OBJECTIVE box (top left): mine ore, clear a Rattler camp,
-     claim a plot (the base is shared), build walls and a turret, then
-     survive a Rattler night together.
+     claim a plot, build walls and a turret, then survive a Rattler night.
    - Mined ore is carried until you walk back onto the base. If you die it
      drops in a bag (orange light pillar): run back and grab it within 5:00.
-     Quitting is safe: the bag waits for you next time.
-   - Raids are bigger with two players, and each of you gets a bigger payout.
-   - Your guns, ore and progress save on your own PC. The base lives on the
-     host's PC, so keep the same host each time.
 
 5. IF IT DOESN'T CONNECT
-   - Is the host in the game after clicking HOST CO-OP (not solo)?
-   - Is the address exactly what the host's screen shows (100.x for Tailscale)?
-   - Is Tailscale on (signed in) on BOTH PCs?
-   - Did the host allow the firewall (step 3)? Then try again.
-   - "Different Xenia versions": both players need this same v0.3 download
-     (the version is under the XENIA title on the main menu).
+   - Server: wait a minute and try again (it restarts itself after updates).
+   - "Different Xenia versions": download the newest zip (the version is
+     under the XENIA title on the main menu).
 
 Have fun! Afterwards, fill in "Feedback checklist.txt" together.

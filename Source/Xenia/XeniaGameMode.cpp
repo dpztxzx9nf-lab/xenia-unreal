@@ -12,6 +12,8 @@
 #include "XeniaCaveData.h"
 #include "XeniaBase.h"
 #include "XeniaBag.h"
+#include "XeniaAccount.h"
+#include "HAL/FileManager.h"
 #include "Engine/OverlapResult.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -57,6 +59,8 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else if (M == TEXT("duel")) Mode = EXeniaMode::Duel;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
+	bServerWorld = Xenia::IsServerProcess();
+	if (bServerWorld) Mode = EXeniaMode::Coop;   // the always-on world is one shared co-op map
 	FString CmdMode;
 	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaMode="), CmdMode))
 	{
@@ -65,11 +69,93 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	UE_LOG(LogXenia, Log, TEXT("XeniaMode %s options=%s"), *Xenia::ModeName(Mode), *Options);
 }
 
+// the headless server's own (invisible) local controller is not a player
+bool AXeniaGameMode::IsHeadlessHost(const AController* C) const
+{
+	const APlayerController* PC = Cast<APlayerController>(C);
+	return bServerWorld && PC && PC->IsLocalController();
+}
+
+bool AXeniaGameMode::PlayerCanRestart_Implementation(APlayerController* Player)
+{
+	if (IsHeadlessHost(Player)) return false;   // no body for the server itself
+	return Super::PlayerCanRestart_Implementation(Player);
+}
+
 int32 AXeniaGameMode::HumanCount() const
 {
 	int32 N = 0;
-	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It) if (It->IsValid()) ++N;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It) if (It->IsValid() && !IsHeadlessHost(It->Get())) ++N;
 	return FMath::Max(1, N);
+}
+
+void AXeniaGameMode::WriteAllLedgers()
+{
+	if (!bServerWorld) return;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) It->WriteLedger();
+}
+
+void AXeniaGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (!ErrorMessage.IsEmpty() || !bServerWorld) return;
+	FString Id, Name, Why;
+	if (!XeniaTicket::Check(UGameplayStatics::ParseOption(Options, TEXT("XT")), Id, Name, Why)) { ErrorMessage = Why; UE_LOG(LogXenia, Log, TEXT("XeniaServer refused a join: %s"), *Why); return; }
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		if (const AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(It->Get()); PC && PC->AccountId == Id) { ErrorMessage = TEXT("You're already in the Xenia server on another PC."); return; }
+}
+
+FString AXeniaGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId, const FString& Options, const FString& Portal)
+{
+	const FString R = Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+	if (bServerWorld && R.IsEmpty())
+		if (AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(NewPlayerController); PC && !PC->IsLocalController())
+		{
+			FString Id, Name, Why;
+			if (XeniaTicket::Check(UGameplayStatics::ParseOption(Options, TEXT("XT")), Id, Name, Why)) { PC->AccountId = Id; PC->AccountName = Name; UE_LOG(LogXenia, Log, TEXT("XeniaServer %s signed in"), *Name); }
+			else return Why;
+		}
+	return R;
+}
+
+void AXeniaGameMode::TickRestart(float Dt)
+{
+	if (RestartLeft < 0.f)
+	{
+		if ((RestartCheckT -= Dt) > 0.f) return;
+		RestartCheckT = 1.f;
+		FString Dir; if (!FParse::Value(FCommandLine::Get(), TEXT("XeniaControlDir="), Dir)) Dir = FPaths::ProjectSavedDir();
+		const FString F = Dir / TEXT("restart-request");
+		if (!IFileManager::Get().FileExists(*F)) return;
+		FString Txt; FFileHelper::LoadFileToString(Txt, *F); IFileManager::Get().Delete(*F, false, true, true);
+		const int32 Sec = FCString::Atoi(*Txt.TrimStartAndEnd());
+		RestartLeft = (float)FMath::Clamp(Sec > 0 ? Sec : 60, 5, 600);
+		RestartWarned = 1 << 30;
+		UE_LOG(LogXenia, Log, TEXT("XeniaServer restart requested in %.0f s"), RestartLeft);
+	}
+	// warnings: when it starts (60 s by default), then at 30 s and 10 s
+	auto Warn = [this](int32 Sec)
+	{
+		if (AXeniaGameState* GS = XGS()) { GS->ShowBanner(FString::Printf(TEXT("SERVER RESTARTING IN %d s - your progress is saved"), Sec), 5.f); GS->AddFeed(FString::Printf(TEXT("Server restart in %d s"), Sec)); }
+		UE_LOG(LogXenia, Log, TEXT("XeniaServer restart warning %d s"), Sec);
+	};
+	if (RestartWarned == (1 << 30)) { RestartWarned = FMath::CeilToInt(RestartLeft); Warn(RestartWarned); }
+	RestartLeft -= Dt;
+	for (const int32 M : { 30, 10 })
+		if (RestartLeft <= M && RestartWarned > M) { RestartWarned = M; Warn(M); break; }
+	if (RestartLeft <= 0.f)
+	{
+		WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store();
+		UE_LOG(LogXenia, Log, TEXT("XeniaServer restarting now (world saved)"));
+		RestartLeft = 1e9f;   // once
+		FPlatformMisc::RequestExit(false, TEXT("XeniaServer restart"));
+	}
+}
+
+void AXeniaGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (bServerWorld) { WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store(); UE_LOG(LogXenia, Log, TEXT("XeniaServer saved the world on shutdown")); }
+	Super::EndPlay(Reason);
 }
 
 float AXeniaGameMode::RattlerScale() const { return 1.f + 0.35f * (HumanCount() - 1); }
@@ -84,6 +170,7 @@ FVector AXeniaGameMode::DuelSpot(int32 I) const
 APawn* AXeniaGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot)
 {
 	if (Mode == EXeniaMode::Menu) return nullptr;   // the menu uses a showcase camera instead
+	if (IsHeadlessHost(NewPlayer)) return nullptr;
 	FVector Loc; float Yaw = 0.f;
 	if (Mode == EXeniaMode::Duel) { Loc = DuelSpot(SpawnIndex); Yaw = SpawnIndex % 2 ? 0.f : 180.f; }
 	else
@@ -103,7 +190,14 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 	if (AXeniaGameState* GS = XGS())
 	{
 		GS->Humans = HumanCount();
-		if (GS->Humans > 1)
+		if (bServerWorld && !IsHeadlessHost(NewPlayer))
+		{
+			const AXeniaPlayerController* XPC = Cast<AXeniaPlayerController>(NewPlayer);
+			if (AXeniaCharacter* Ch = Cast<AXeniaCharacter>(NewPlayer->GetPawn()); Ch && XPC && !XPC->AccountId.IsEmpty() && !Ch->bServerLedger) Ch->LoadLedger(XPC->AccountId, XPC->AccountName);
+			GS->AddFeed(FString::Printf(TEXT("%s landed"), XPC && !XPC->AccountName.IsEmpty() ? *XPC->AccountName : TEXT("A player")));
+			if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->ShowAwayNews();
+		}
+		else if (GS->Humans > 1)
 		{
 			GS->AddFeed(TEXT("A second player joined"));
 			if (Mode == EXeniaMode::Duel) ResetDuel();
@@ -115,7 +209,8 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 
 void AXeniaGameMode::Logout(AController* Exiting)
 {
-	const AXeniaCharacter* Leaver = Exiting ? Cast<AXeniaCharacter>(Exiting->GetPawn()) : nullptr;
+	AXeniaCharacter* Leaver = Exiting ? Cast<AXeniaCharacter>(Exiting->GetPawn()) : nullptr;
+	if (Leaver && bServerWorld) { Leaver->WriteLedger(); UXeniaSave::Store(); }
 	const FString Who = Leaver ? Leaver->DisplayName() : FString(TEXT("The other player"));
 	Super::Logout(Exiting);
 	if (AXeniaGameState* GS = XGS())
@@ -264,7 +359,7 @@ void AXeniaGameMode::StartPlay()
 	if (AXeniaGameState* GS = XGS())
 	{
 		GS->Mode = Mode;
-		GS->bListen = GetNetMode() == NM_ListenServer;
+		GS->bListen = GetNetMode() == NM_ListenServer && !bServerWorld;
 		GS->Humans = HumanCount();
 		if (Mode == EXeniaMode::Duel) GS->ShowBanner(FString::Printf(TEXT("DUEL - FIRST TO %d"), GS->DuelTarget), 3.f);
 	}
@@ -317,11 +412,19 @@ void AXeniaGameMode::StartPlay()
 	}
 	Phase = bLag ? EPhase::Warmup : EPhase::Off;
 	UE_LOG(LogXenia, Log, TEXT("XeniaSliceReady lagtest=%d"), bLag ? 1 : 0);
+	if (bServerWorld) UE_LOG(LogXenia, Log, TEXT("XeniaServerReady version=%s port=%d netmode=%d saved=%s"), Xenia::Version, GetWorld()->URL.Port, (int32)GetNetMode(), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
 }
 
 void AXeniaGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	if (bServerWorld)
+	{
+		// the always-on world saves itself: player ledgers every 30 s, and the world file whenever something changed
+		if ((LedgerT -= Dt) <= 0.f) { LedgerT = 30.f; WriteAllLedgers(); }
+		TickRestart(Dt);
+		UXeniaSave::FlushIfDirty(Dt);
+	}
 	if (NavCheckT > 0.f)
 	{
 		NavCheckT -= Dt;

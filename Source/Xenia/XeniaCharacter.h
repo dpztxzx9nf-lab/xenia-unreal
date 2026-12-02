@@ -151,6 +151,14 @@ public:
 	UFUNCTION(Server, Reliable) void ServerCraft(uint8 Kind, uint8 A, uint8 B);
 	UFUNCTION(Server, Reliable) void ServerUseAmmo();
 	void SyncBank();
+	// always-on server: the player's account id (server only), their record, and pushing the server's numbers to their PC
+	FString AccountId;
+	bool bServerLedger = false;     // this character's economy comes from the server's record, not the player's save
+	int32 SrvGear[3] = { 0, 0, 0 };
+	int32 SrvAmmo = 0;
+	void WriteLedger();
+	void LoadLedger(const FString& Id, const FString& Name);
+	UFUNCTION(Client, Reliable) void ClientWallet(const FXeniaLedger& L, const FString& Msg);
 	// server-side trust state for a joined client (not replicated): what the sealed profile vouched for plus everything the host issued
 	TArray<FXeniaGun> KnownGuns;
 	void NoteKnownGun(const FXeniaGun& G) { if (KnownGuns.Contains(G)) return; KnownGuns.Add(G); if (KnownGuns.Num() > 96) KnownGuns.RemoveAt(0); }

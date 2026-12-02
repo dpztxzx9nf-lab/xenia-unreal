@@ -67,7 +67,7 @@ Basis: DirectX 12 / shader model 6, Unreal Engine 5.8 Shipping, no Lumen, no Nan
 | Memory | 8 GB RAM | 16 GB RAM |
 | Graphics | DirectX 12 / SM6, 4 GB VRAM, e.g. GTX 1060 6 GB or RX 580 | 6 GB VRAM, e.g. RTX 2060 or RX 6600 |
 | Storage | 2 GB free (SSD recommended) | 2 GB free on SSD |
-| Network | Broadband for co-op (LAN or a VPN like Tailscale) | same |
+| Network | Broadband (always-on Xenia server, or LAN co-op) | same |
 
 ## Early Access FAQ (required by Epic: first three questions)
 **What is included in Early Access?**
@@ -76,7 +76,7 @@ the armory, claiming a plot and building a base, night raids, workbench crafting
 
 **What is the current state of the product?**
 Playable and stable for a first session, but unfinished. Expect rough edges, placeholder art in places, a small map and one
-objective chain. Co-op connects by address (same Wi-Fi, or a VPN such as Tailscale). Keyboard and mouse only for now.
+objective chain. Online play is one always-on shared world (JOIN XENIA SERVER); LAN co-op connects by address. Keyboard and mouse only for now.
 
 **Will I have access during the entire Early Access phase?**
 Yes. Xenia is free, and it stays free and playable throughout Early Access.

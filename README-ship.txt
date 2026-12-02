@@ -156,8 +156,8 @@ PLAYING WITH A FRIEND (easier in v0.3)
         JOIN > JOIN GAME. If it can't connect it gives up after 20 s and the
         main menu says exactly what to check.
   Same Wi-Fi: use the SAME WI-FI address (192.168... / 10...).
-  Different houses: both run the free Tailscale app (tailscale.com) on the same
-        tailnet and use the TAILSCALE address (100.x.x.x) - no router setup.
+  Different houses: everyone clicks JOIN XENIA SERVER on the main menu (always-on
+        shared world) - no setup.
         (Or forward UDP 7777 on the host's router and use the INTERNET address.)
   The base lives in the host's save, so keep the same host each time.
   Your internet address is hidden on screen by default (stream-safe).

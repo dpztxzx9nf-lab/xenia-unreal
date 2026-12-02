@@ -25,6 +25,10 @@ public:
 	void HostCoop();
 	void HostDuel();
 	void Join(const FString& Address);
+	void JoinServer();                // the always-on Xenia world (Xenia::ServerAddress): needs a signed-in account
+	// server: who this connection is (from the checked game ticket); empty for LAN / solo games
+	FString AccountId, AccountName;
+	void OpenAccountScreen();
 	void ToMainMenu();
 	void QuitXenia();
 	void ClosePause();
@@ -34,7 +38,6 @@ public:
 
 	FString LocalAddress() const;
 	const FString& PublicAddress();   // starts a lookup the first time
-	FString TailscaleAddress() const; // 100.64.0.0/10 adapter (Tailscale), empty if none
 	// Windows firewall: is there an inbound rule for this exe? (-1 unknown, 0 no, 1 yes). Fix asks Windows for permission (UAC).
 	static int32 FirewallState(bool bRecheck = false);
 	static void FixFirewall();

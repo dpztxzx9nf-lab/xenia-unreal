@@ -184,6 +184,7 @@ void AXeniaCharacter::ApplyLook()
 
 void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 {
+	const FString AccountName = Loadout.Name;
 	Loadout = L;
 	Loadout.Weapon = FMath::Min<uint8>(L.Weapon, Xenia::NumWeapons - 1);
 	Loadout.Perk = FMath::Min<uint8>(L.Perk, Xenia::NumPerks - 1);
@@ -205,6 +206,13 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 		if (GS->Mode == EXeniaMode::Duel) { Loadout.bLootGun = false; Loadout.UpPlating = Loadout.UpBeam = Loadout.UpTuning = 0; }   // duels stay even
 	Loadout.Name = L.Name.TrimStartAndEnd().Left(16);
 	if (Loadout.Name.IsEmpty()) Loadout.Name = TEXT("Prospector");
+	if (bServerLedger)
+	{
+		// always-on server: the account decides the name and the gear levels (unique names, crafted on this server)
+		Loadout.Name = AccountName;
+		Loadout.UpPlating = (uint8)SrvGear[0]; Loadout.UpBeam = (uint8)SrvGear[1]; Loadout.UpTuning = (uint8)SrvGear[2];
+	}
+	else
 	// two players with the same name read badly in the kill feed
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 		if (*It != this && It->Loadout.Name == Loadout.Name) { Loadout.Name = Loadout.Name.Left(14) + TEXT(" 2"); break; }
@@ -857,6 +865,65 @@ void AXeniaCharacter::SyncBank()
 	else { FXeniaProfileClaim C = S->MakeClaim(); C.Seal = S->CurrentSeal(); ServerSyncProfile(C); ServerSetTut(S->Tut); }
 }
 
+// The always-on server remembers every player's economy itself (in its world save). Called when they leave, every
+// 30 s by the game mode, and when the server shuts down.
+void AXeniaCharacter::WriteLedger()
+{
+	if (!HasAuthority() || bIsBot || AccountId.IsEmpty() || !bServerLedger) return;
+	FXeniaLedger E;
+	E.Name = DisplayName();
+	E.Bank = { Bank[0], Bank[1], Bank[2], Bank[3] };
+	E.Carry = { Carry[0], Carry[1], Carry[2], Carry[3] };
+	E.Known = KnownGuns; E.CarryGuns = CarryGuns;
+	E.Gear = { SrvGear[0], SrvGear[1], SrvGear[2] };
+	E.Ammo = SrvAmmo; E.Tut = Tut;
+	E.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
+	UXeniaSave::Get()->Ledger.Add(AccountId, E);
+	UXeniaSave::MarkDirty();
+}
+
+// The server's record for this account (a new account starts from nothing: local saves are never imported).
+void AXeniaCharacter::LoadLedger(const FString& Id, const FString& Name)
+{
+	AccountId = Id; bServerLedger = true; bProfileSynced = true; bTutSynced = true;
+	FXeniaLedger E;
+	if (const FXeniaLedger* Found = UXeniaSave::Get()->Ledger.Find(Id)) E = *Found;
+	auto At = [](const TArray<int32>& A, int32 i, int32 Max) { return A.IsValidIndex(i) ? FMath::Clamp(A[i], 0, Max) : 0; };
+	for (int32 t = 0; t < 4; ++t) { Bank[t] = At(E.Bank, t, 100000000); Carry[t] = At(E.Carry, t, 100000000); VerBagOre[t] = 0; }
+	UE_LOG(LogTemp, Log, TEXT("XeniaLedger %s %s bank=%d carry=%d gear=%d/%d/%d"), *Name, E.LastSeenUnix > 0 ? TEXT("returning") : TEXT("new"), Bank[0] + Bank[1] + Bank[2] + Bank[3], Carry[0] + Carry[1] + Carry[2] + Carry[3], At(E.Gear, 0, 9), At(E.Gear, 1, 9), At(E.Gear, 2, 9));
+	for (int32 g = 0; g < 3; ++g) SrvGear[g] = At(E.Gear, g, XeniaBase::MaxGear);
+	SrvAmmo = FMath::Max(0, E.Ammo); Tut = FMath::Min<uint8>(E.Tut, 5);
+	KnownGuns = E.Known; CarryGuns = E.CarryGuns; VerBagGuns.Reset();
+	E.Name = Name;
+	E.Bank = { Bank[0], Bank[1], Bank[2], Bank[3] }; E.Carry = { Carry[0], Carry[1], Carry[2], Carry[3] };
+	E.Gear = { SrvGear[0], SrvGear[1], SrvGear[2] }; E.Ammo = SrvAmmo; E.Tut = Tut;
+	UXeniaSave::Get()->Ledger.Add(Id, E);
+	// gear and name come from the account, whatever the player's loadout says
+	Loadout.Name = Name;
+	SetLoadoutServer(Loadout);
+	ClientWallet(E, UXeniaSave::Get()->Ledger.Num() > 0 && E.LastSeenUnix > 0 ? FString::Printf(TEXT("Welcome back, %s."), *Name) : FString::Printf(TEXT("Welcome to the Xenia server, %s. Everything you earn here is kept by the server."), *Name));
+	UE_LOG(LogTemp, Log, TEXT("XeniaTrust %s account record: bank=%d,%d,%d,%d gear=%d,%d,%d ammo=%d guns=%d"), *Name, Bank[0], Bank[1], Bank[2], Bank[3], SrvGear[0], SrvGear[1], SrvGear[2], SrvAmmo, KnownGuns.Num());
+}
+
+void AXeniaCharacter::ClientWallet_Implementation(const FXeniaLedger& L, const FString& Msg)
+{
+	// mirror the server's record into this PC's server copy for menus; the server never reads it back
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers); S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	for (int32 t = 0; t < 4; ++t)
+	{
+		S->Stockpile[t] = L.Bank.IsValidIndex(t) ? L.Bank[t] : 0;
+		S->Carried[t] = L.Carry.IsValidIndex(t) ? L.Carry[t] : 0;
+		if (!HasAuthority()) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; }
+	}
+	S->AmmoPacks = L.Ammo;
+	if (L.Gear.Num() == 3) { S->Loadout.UpPlating = L.Gear[0]; S->Loadout.UpBeam = L.Gear[1]; S->Loadout.UpTuning = L.Gear[2]; }
+	S->Tut = L.Tut;
+	bBaseDirty = true;
+	if (!Msg.IsEmpty()) { BaseMsg = Msg; bBaseMsgOk = true; BaseMsgT = 5.f; }
+	UE_LOG(LogTemp, Log, TEXT("XeniaWallet from server bank=%d,%d,%d,%d"), S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3]);
+}
+
 // A joining client reports its own profile once. The host recomputes the profile's seal (a hand-edited save fails), caps
 // unsealed v0.3 profiles, and from then on the host's own numbers are the truth: spending, banking and loot never trust
 // the client again. A failed check joins with an empty wallet and no loot gun.
@@ -864,6 +931,7 @@ void AXeniaCharacter::ServerSyncProfile_Implementation(const FXeniaProfileClaim&
 {
 	if (bProfileSynced || bIsBot) return;
 	bProfileSynced = true;
+	if (bServerLedger || Xenia::IsServerProcess()) return;   // the server keeps its own record per account (LoadLedger)
 	const bool bLegacy = Xenia::AcceptLegacy && C.Seal == TEXT("LEGACY");
 	const bool bOk = bLegacy || (C.Seal != TEXT("TAMPERED") && C.Seal == Xenia::SealOf(C));
 	if (!bOk)
@@ -1115,7 +1183,7 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 	{
 		XeniaBase::AmmoCost(C);
 		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
-		Spend(C); ClientAmmo(1);
+		Spend(C); ClientAmmo(1); if (bServerLedger) ++SrvAmmo;
 		ClientBaseMsg(TEXT("Crafted a pack of Charged Rounds"), true);
 		UE_LOG(LogTemp, Log, TEXT("XeniaCraft ammo"));
 		return;
@@ -1129,6 +1197,7 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
 		Spend(C);
 		Lv++;
+		if (bServerLedger) SrvGear[K] = Lv;
 		if (K == 0) { MaxHealth += 8.f; Health += 8.f; }
 		ClientGear((uint8)K, Lv);
 		ClientBaseMsg(FString::Printf(TEXT("%s level %d"), XeniaBase::GearName(K), Lv), true);
@@ -1141,6 +1210,7 @@ void AXeniaCharacter::ServerUseAmmo_Implementation()
 {
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
 	if (GS && GS->Mode == EXeniaMode::Duel) return;
+	if (bServerLedger) { if (SrvAmmo <= 0) return; --SrvAmmo; }
 	EmberT = XeniaBase::EmberRoundsSeconds;
 	ClientBaseMsg(TEXT("Charged Rounds loaded: +20% damage for 4 minutes"), true);
 }
@@ -1267,7 +1337,8 @@ void AXeniaCharacter::ClearBagMarker(AXeniaBag* B)
 void AXeniaCharacter::EndPlay(const EEndPlayReason::Type Why)
 {
 	// the owner left: their bag is saved on their own PC and comes back with them, so don't leave a copy here
-	if (HasAuthority() && !IsLocallyControlled()) if (AXeniaBag* Bag = LastBag.Get()) Bag->Destroy();
+	// (on the always-on server the bag stays in the world instead: the server keeps the player's record)
+	if (HasAuthority() && !IsLocallyControlled() && !bServerLedger) if (AXeniaBag* Bag = LastBag.Get()) Bag->Destroy();
 	if (IsLocallyControlled() && !bIsBot) UXeniaSave::Store();
 	Super::EndPlay(Why);
 }
