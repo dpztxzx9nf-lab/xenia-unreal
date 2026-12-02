@@ -1,4 +1,5 @@
 #include "XeniaLoot.h"
+#include "XeniaBase.h"
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
 #include "XeniaFX.h"
@@ -85,7 +86,9 @@ void AXeniaLootDrop::Tick(float Dt)
 		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
 		if (For && For != P) continue;
 		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
-		P->ClientGetLoot(Gun);
+		const bool bCarry = AXeniaBase::Get(GetWorld()) != nullptr;
+		if (bCarry) P->CarryGuns.Add(Gun);
+		P->ClientGetLoot(Gun, bCarry);
 		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s %s %s %s by %s"), Xenia::RarityName(Gun.Rarity), *Xenia::GunName(Gun), Xenia::GunPerkName(Gun.Perk), *GetName(), *P->DisplayName());
 		Destroy();
 		return;

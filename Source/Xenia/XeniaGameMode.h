@@ -44,7 +44,9 @@ private:
 	void TickCaveTest(float Dt);
 	void TickBaseTest(float Dt);
 	void BaseView(class AXeniaCharacter* P, class APlayerController* PC, class AXeniaBase* B);
-	bool bBaseTest = false;
+	bool bBaseTest = false, bRaidTest = false;
+	void TickRaidTest(class AXeniaCharacter* P, class APlayerController* PC, class AXeniaBase* B);
+	TWeakObjectPtr<class AXeniaPiece> RepairPiece; int32 BankBefore = 0;
 	int32 BaseStep = 0; float BaseStepT = 0.f, BaseT = 0.f;
 	FVector BaseVantage = FVector::ZeroVector;
 	bool bCaveTest = false;
