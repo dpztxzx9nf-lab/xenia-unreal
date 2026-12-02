@@ -12,9 +12,9 @@ public static class Idle2 {
 function Wait-Idle { $t=Get-Date; while ([Idle2]::Seconds() -lt 120 -and ((Get-Date)-$t).TotalSeconds -lt 180) { Start-Sleep 5 }; "idle_s=$([Idle2]::Seconds())" }
 & "$u\compile.ps1" -Zip $Zip
 Wait-Idle
-$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaMenuTour" -Seconds 22 -ShotAt @(1,3,6,9,12,15,18) -Tag menu -ResX 1600 -ResY 900 2>&1
+$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaProfile=Test -XeniaMenuTour" -Seconds 22 -ShotAt @(1,3,6,9,12,15,18) -Tag menu -ResX 1600 -ResY 900 2>&1
 Select-String "$u\Xenia\Saved\Logs\Xenia.log" -Pattern 'XeniaMenuTour' | Select -Last 2 | % Line
 Wait-Idle
-$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaMode=duel -XeniaAuto" -Seconds 60 -ShotAt @(10,30,50) -Tag duel -ResX 1600 -ResY 900 2>&1
+$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaProfile=Test -XeniaMode=duel -XeniaAuto" -Seconds 60 -ShotAt @(10,30,50) -Tag duel -ResX 1600 -ResY 900 2>&1
 Select-String "$u\Xenia\Saved\Logs\Xenia.log" -Pattern 'XeniaBanner|XeniaFeed' | Select -Last 14 | % Line
 Select-String "$u\Xenia\Saved\Logs\Xenia.log" -Pattern 'XeniaAuto t=' | Select -Last 2 | % Line

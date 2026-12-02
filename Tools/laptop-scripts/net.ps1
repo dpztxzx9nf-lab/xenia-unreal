@@ -8,9 +8,9 @@ $hl="$u\$Tag-host.log"; $cl="$u\$Tag-client.log"; Remove-Item $hl,$cl -ErrorActi
 $common = @('-game','-windowed','-ResX=960','-ResY=540','-nosplash','-XeniaAuto','-ExecCmds=t.MaxFPS 120')
 $hc = if ($HostArgs -match 'XeniaCampTest') { $common | ? { $_ -ne '-XeniaAuto' } } else { $common }
 . "$u\verify_idle.ps1"; Wait-Idle
-$h = Start-Process $ed -ArgumentList (@("$p\Xenia.uproject", "/Game/XeniaSlice?listen?mode=$Mode", '-WinX=0', '-WinY=0', "-abslog=$hl") + $hc + @($HostArgs -split ' ' | ? { $_ })) -PassThru
+$h = Start-Process $ed -ArgumentList (@("$p\Xenia.uproject", "/Game/XeniaSlice?listen?mode=$Mode", '-WinX=0', '-WinY=0', "-abslog=$hl") + $hc + @('-XeniaProfile=TestHost') + @($HostArgs -split ' ' | ? { $_ })) -PassThru
 Start-Sleep 14
-$c = Start-Process $ed -ArgumentList (@("$p\Xenia.uproject", '127.0.0.1', '-WinX=962', '-WinY=0', "-abslog=$cl") + $common) -PassThru
+$c = Start-Process $ed -ArgumentList (@("$p\Xenia.uproject", '127.0.0.1', '-WinX=962', '-WinY=0', "-abslog=$cl", '-XeniaProfile=TestClient') + $common) -PassThru
 $t0 = Get-Date
 foreach ($s in 20, 35) {
   while (((Get-Date) - $t0).TotalSeconds -lt $s) { Start-Sleep -Milliseconds 200 }

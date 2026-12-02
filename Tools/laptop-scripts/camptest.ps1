@@ -5,7 +5,7 @@ if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming";
 . "$u\verify_idle.ps1"
 Wait-Idle
 $shots = @(8, 20, 35, 50, 70, 90, 110, 130) | ? { $_ -lt $Seconds }
-$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaCampTest $Args2" -Seconds $Seconds -ShotAt $shots -Tag $Tag -ResX 1600 -ResY 900 2>&1
+$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaProfile=Test -XeniaCampTest $Args2" -Seconds $Seconds -ShotAt $shots -Tag $Tag -ResX 1600 -ResY 900 2>&1
 $log = "$u\Xenia\Saved\Logs\Xenia.log"
 Select-String $log -Pattern 'XeniaAI tree|XeniaCamps|XeniaCamp |XeniaLoot|XeniaBanner|XeniaFeed|Error|Ensure|Assertion' | % Line | % { $_.Substring([Math]::Min(30,$_.Length)) } | select -First 80
 Select-String $log -Pattern 'XeniaAI eqs' | select -First 6 | % Line
