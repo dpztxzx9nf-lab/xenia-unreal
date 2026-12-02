@@ -113,6 +113,24 @@ void AXeniaPlayerController::BeginPlay()
 			FTimerHandle Th; TWeakObjectPtr<AXeniaPlayerController> Self(this);
 			GetWorldTimerManager().SetTimer(Th, [Self, JT]() { if (Self.IsValid()) { UE_LOG(LogTemp, Log, TEXT("XeniaJoinTest joining %s"), *JT); Self->Join(JT); } }, 3.f, false);
 		}
+		// -XeniaServerTest=email,name: sign in through a local dev accounts service, then JOIN XENIA SERVER, unattended
+		FString ST;
+		if (!bJoinTried && FParse::Value(FCommandLine::Get(), TEXT("XeniaServerTest="), ST, false))
+		{
+			bJoinTried = true;
+			FString Email, Name; if (!ST.Split(TEXT(","), &Email, &Name)) Email = ST;
+			FTimerHandle Th; TWeakObjectPtr<AXeniaPlayerController> Self(this);
+			GetWorldTimerManager().SetTimer(Th, [Self, Email, Name]()
+			{
+				if (!Self.IsValid()) return;
+				if (XeniaAccount::IsSignedIn()) { UE_LOG(LogTemp, Log, TEXT("XeniaServerTest already signed in as %s"), *XeniaAccount::Name()); Self->JoinServer(); return; }
+				XeniaAccount::DevAutoSignIn(Email, Name, [Self](bool bOk)
+				{
+					UE_LOG(LogTemp, Log, TEXT("XeniaServerTest sign-in %s as %s (%s)"), bOk ? TEXT("ok") : TEXT("FAILED"), *XeniaAccount::Name(), *XeniaAccount::Status());
+					if (bOk && Self.IsValid()) Self->JoinServer();
+				});
+			}, 3.f, false);
+		}
 	}
 	else
 	{

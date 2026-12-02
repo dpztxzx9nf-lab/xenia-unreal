@@ -25,7 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaAccount, Log, All);
 
 namespace
 {
-	struct FState
+	struct FAcctState
 	{
 		FString Refresh;   // secret: never logged
 		FString Name, EmailHint, Status;
@@ -33,8 +33,8 @@ namespace
 		TArray<XeniaAccount::FDevice> Devices;
 		uint32 Version = 1;
 	};
-	FState& S() { static FState St; return St; }
-	void Bump() { ++S().Version; }
+	FAcctState& Acct() { static FAcctState St; return St; }
+	void Bump() { ++Acct().Version; }
 
 	FString ApiBase()
 	{
@@ -63,16 +63,16 @@ namespace
 	void SaveToken()
 	{
 		const FString P = TokenFile();
-		if (S().Refresh.IsEmpty()) { IFileManager::Get().Delete(*P, false, true, true); return; }
-		FTCHARToUTF8 U(*S().Refresh);
+		if (Acct().Refresh.IsEmpty()) { IFileManager::Get().Delete(*P, false, true, true); return; }
+		FTCHARToUTF8 U(*Acct().Refresh);
 		TArray<uint8> Plain((const uint8*)U.Get(), U.Length()), Enc;
 		if (Protect(Plain, Enc, true)) FFileHelper::SaveArrayToFile(Enc, *P);
 		FMemory::Memzero(Plain.GetData(), Plain.Num());
 	}
 	void ClearSession(const FString& Why)
 	{
-		S().Refresh.Reset(); S().Name.Reset(); S().EmailHint.Reset(); S().Devices.Reset(); S().bNeedName = false;
-		S().Status = Why; SaveToken(); Bump();
+		Acct().Refresh.Reset(); Acct().Name.Reset(); Acct().EmailHint.Reset(); Acct().Devices.Reset(); Acct().bNeedName = false;
+		Acct().Status = Why; SaveToken(); Bump();
 	}
 
 	FString Friendly(int32 Code, const FString& Err)
@@ -91,7 +91,7 @@ namespace
 	void Apply(const TSharedPtr<FJsonObject>& J)
 	{
 		const TSharedPtr<FJsonObject>* A;
-		if (J.IsValid() && J->TryGetObjectField(TEXT("account"), A)) { S().Name = (*A)->GetStringField(TEXT("name")); S().EmailHint = (*A)->GetStringField(TEXT("email")); }
+		if (J.IsValid() && J->TryGetObjectField(TEXT("account"), A)) { Acct().Name = (*A)->GetStringField(TEXT("name")); Acct().EmailHint = (*A)->GetStringField(TEXT("email")); }
 	}
 
 	using FOnJson = TFunction<void(int32 Code, TSharedPtr<FJsonObject> J)>;
@@ -104,10 +104,10 @@ namespace
 		R->SetHeader(TEXT("User-Agent"), TEXT("Xenia"));
 		R->SetTimeout(15.f);
 		R->SetContentAsString(Txt);
-		S().bBusy = true; Bump();
+		Acct().bBusy = true; Bump();
 		R->OnProcessRequestComplete().BindLambda([Then, P = FString(Path)](FHttpRequestPtr, FHttpResponsePtr Resp, bool bConnected)
 		{
-			S().bBusy = false;
+			Acct().bBusy = false;
 			const int32 Code = (bConnected && Resp.IsValid()) ? Resp->GetResponseCode() : 0;
 			TSharedPtr<FJsonObject> J;
 			if (Code) { TSharedRef<TJsonReader<>> Rd = TJsonReaderFactory<>::Create(Resp->GetContentAsString()); FJsonSerializer::Deserialize(Rd, J); }
@@ -119,42 +119,53 @@ namespace
 		R->ProcessRequest();
 	}
 	FString ErrOf(const TSharedPtr<FJsonObject>& J) { FString E; if (J.IsValid()) J->TryGetStringField(TEXT("error"), E); return E; }
-	TSharedRef<FJsonObject> WithToken() { TSharedRef<FJsonObject> B = MakeShared<FJsonObject>(); B->SetStringField(TEXT("refresh"), S().Refresh); return B; }
+	TSharedRef<FJsonObject> WithToken() { TSharedRef<FJsonObject> B = MakeShared<FJsonObject>(); B->SetStringField(TEXT("refresh"), Acct().Refresh); return B; }
 	void Finish(XeniaAccount::FDone& Done, bool bOk) { if (Done) Done(bOk); }
 }
 
 void XeniaAccount::Load()
 {
-	if (S().bLoaded) return;
-	S().bLoaded = true;
+	if (Acct().bLoaded) return;
+	Acct().bLoaded = true;
 	TArray<uint8> Enc, Plain;
 	if (FFileHelper::LoadFileToArray(Enc, *TokenFile()) && Enc.Num() && Protect(Enc, Plain, false))
 	{
-		S().Refresh = FString(FUTF8ToTCHAR((const ANSICHAR*)Plain.GetData(), Plain.Num()));
+		Acct().Refresh = FString(FUTF8ToTCHAR((const ANSICHAR*)Plain.GetData(), Plain.Num()));
 		FMemory::Memzero(Plain.GetData(), Plain.Num());
 		// learn the name (and check the device is still signed in) in the background
 		GetTicket([](bool, const FString&) {});
 	}
 	Bump();
 }
-bool XeniaAccount::IsSignedIn() { return !S().Refresh.IsEmpty(); }
-bool XeniaAccount::IsBusy() { return S().bBusy; }
-const FString& XeniaAccount::Name() { return S().Name; }
-const FString& XeniaAccount::EmailHint() { return S().EmailHint; }
-const FString& XeniaAccount::Status() { return S().Status; }
-bool XeniaAccount::NeedName() { return S().bNeedName; }
-const TArray<XeniaAccount::FDevice>& XeniaAccount::Devices() { return S().Devices; }
-uint32 XeniaAccount::Version() { return S().Version; }
+bool XeniaAccount::IsSignedIn() { return !Acct().Refresh.IsEmpty(); }
+bool XeniaAccount::IsBusy() { return Acct().bBusy; }
+const FString& XeniaAccount::Name() { return Acct().Name; }
+const FString& XeniaAccount::EmailHint() { return Acct().EmailHint; }
+const FString& XeniaAccount::Status() { return Acct().Status; }
+bool XeniaAccount::NeedName() { return Acct().bNeedName; }
+const TArray<XeniaAccount::FDevice>& XeniaAccount::Devices() { return Acct().Devices; }
+uint32 XeniaAccount::Version() { return Acct().Version; }
 
 void XeniaAccount::RequestCode(const FString& Email, FDone Done)
 {
 	TSharedRef<FJsonObject> B = MakeShared<FJsonObject>(); B->SetStringField(TEXT("email"), Email.TrimStartAndEnd());
-	S().bNeedName = false;
+	Acct().bNeedName = false;
 	Post(TEXT("/v1/code"), B, [Done, Email](int32 Code, TSharedPtr<FJsonObject> J) mutable
 	{
 		const bool bOk = Code == 200;
-		S().Status = bOk ? FString::Printf(TEXT("We emailed a 6-digit code to %s. It works for 10 minutes."), *Email.TrimStartAndEnd()) : Friendly(Code, ErrOf(J));
+		Acct().Status = bOk ? FString::Printf(TEXT("We emailed a 6-digit code to %s. It works for 10 minutes."), *Email.TrimStartAndEnd()) : Friendly(Code, ErrOf(J));
 		Finish(Done, bOk);
+	});
+}
+
+void XeniaAccount::DevAutoSignIn(const FString& Email, const FString& Name, FDone Done)
+{
+	TSharedRef<FJsonObject> B = MakeShared<FJsonObject>(); B->SetStringField(TEXT("email"), Email.TrimStartAndEnd());
+	Post(TEXT("/v1/code"), B, [Done, Email, Name](int32 Code, TSharedPtr<FJsonObject> J) mutable
+	{
+		FString Dev;   // the code itself is never logged
+		if (Code != 200 || !J.IsValid() || !J->TryGetStringField(TEXT("devCode"), Dev)) { Acct().Status = TEXT("Test sign-in needs the local dev accounts service."); Finish(Done, false); return; }
+		XeniaAccount::Verify(Email, Dev, Name, Done);
 	});
 }
 
@@ -169,16 +180,16 @@ void XeniaAccount::Verify(const FString& Email, const FString& Code6, const FStr
 		bool bNeed = false;
 		if (Code == 200 && J.IsValid() && J->TryGetBoolField(TEXT("needName"), bNeed) && bNeed)
 		{
-			S().bNeedName = true; S().Status = TEXT("Code accepted. Pick your player name (everyone sees it)."); Finish(Done, false); return;
+			Acct().bNeedName = true; Acct().Status = TEXT("Code accepted. Pick your player name (everyone sees it)."); Finish(Done, false); return;
 		}
 		FString Tok;
 		if (Code == 200 && J.IsValid() && J->TryGetStringField(TEXT("refresh"), Tok) && !Tok.IsEmpty())
 		{
-			S().Refresh = Tok; S().bNeedName = false; Apply(J); SaveToken();
-			S().Status = FString::Printf(TEXT("Signed in as %s. This PC stays signed in."), *S().Name);
+			Acct().Refresh = Tok; Acct().bNeedName = false; Apply(J); SaveToken();
+			Acct().Status = FString::Printf(TEXT("Signed in as %s. This PC stays signed in."), *Acct().Name);
 			Finish(Done, true); return;
 		}
-		S().Status = Friendly(Code, ErrOf(J)); Finish(Done, false);
+		Acct().Status = Friendly(Code, ErrOf(J)); Finish(Done, false);
 	});
 }
 
@@ -189,7 +200,7 @@ void XeniaAccount::GetTicket(TFunction<void(bool, const FString&)> Done)
 	{
 		FString T;
 		const bool bOk = Code == 200 && J.IsValid() && J->TryGetStringField(TEXT("ticket"), T);
-		if (bOk) Apply(J); else if (Code != 401) S().Status = Friendly(Code, ErrOf(J));
+		if (bOk) Apply(J); else if (Code != 401) Acct().Status = Friendly(Code, ErrOf(J));
 		if (Done) Done(bOk, T);
 	});
 }
@@ -200,7 +211,7 @@ void XeniaAccount::SetName(const FString& NewName, FDone Done)
 	Post(TEXT("/v1/name"), B, [Done](int32 Code, TSharedPtr<FJsonObject> J) mutable
 	{
 		const bool bOk = Code == 200; if (bOk) Apply(J);
-		S().Status = bOk ? FString::Printf(TEXT("You're now %s."), *S().Name) : Friendly(Code, ErrOf(J)); Finish(Done, bOk);
+		Acct().Status = bOk ? FString::Printf(TEXT("You're now %s."), *Acct().Name) : Friendly(Code, ErrOf(J)); Finish(Done, bOk);
 	});
 }
 
@@ -210,7 +221,7 @@ void XeniaAccount::RequestEmailChange(const FString& NewEmail, FDone Done)
 	Post(TEXT("/v1/email/code"), B, [Done, NewEmail](int32 Code, TSharedPtr<FJsonObject> J) mutable
 	{
 		const bool bOk = Code == 200;
-		S().Status = bOk ? FString::Printf(TEXT("We emailed a code to %s. Type it below to switch."), *NewEmail.TrimStartAndEnd()) : Friendly(Code, ErrOf(J)); Finish(Done, bOk);
+		Acct().Status = bOk ? FString::Printf(TEXT("We emailed a code to %s. Type it below to switch."), *NewEmail.TrimStartAndEnd()) : Friendly(Code, ErrOf(J)); Finish(Done, bOk);
 	});
 }
 
@@ -220,7 +231,7 @@ void XeniaAccount::ConfirmEmailChange(const FString& NewEmail, const FString& Co
 	Post(TEXT("/v1/email/confirm"), B, [Done](int32 Code, TSharedPtr<FJsonObject> J) mutable
 	{
 		const bool bOk = Code == 200; if (bOk) Apply(J);
-		S().Status = bOk ? FString::Printf(TEXT("Email changed to %s."), *S().EmailHint) : Friendly(Code, ErrOf(J)); Finish(Done, bOk);
+		Acct().Status = bOk ? FString::Printf(TEXT("Email changed to %s."), *Acct().EmailHint) : Friendly(Code, ErrOf(J)); Finish(Done, bOk);
 	});
 }
 
@@ -231,24 +242,24 @@ void XeniaAccount::FetchDevices(FDone Done)
 		const TArray<TSharedPtr<FJsonValue>>* L;
 		if (Code == 200 && J.IsValid() && J->TryGetArrayField(TEXT("devices"), L))
 		{
-			S().Devices.Reset();
+			Acct().Devices.Reset();
 			for (const TSharedPtr<FJsonValue>& V : *L)
 			{
 				const TSharedPtr<FJsonObject> O = V->AsObject(); if (!O.IsValid()) continue;
 				FDevice D; D.Id = O->GetStringField(TEXT("id")); D.Label = O->GetStringField(TEXT("label"));
 				D.LastSeenMs = (int64)O->GetNumberField(TEXT("lastSeen")); D.bCurrent = O->GetBoolField(TEXT("current"));
-				S().Devices.Add(D);
+				Acct().Devices.Add(D);
 			}
 			Finish(Done, true); return;
 		}
-		S().Status = Friendly(Code, ErrOf(J)); Finish(Done, false);
+		Acct().Status = Friendly(Code, ErrOf(J)); Finish(Done, false);
 	});
 }
 
 void XeniaAccount::RevokeDevice(const FString& Id, FDone Done)
 {
 	TSharedRef<FJsonObject> B = WithToken(); B->SetStringField(TEXT("id"), Id);
-	Post(TEXT("/v1/devices/revoke"), B, [Done](int32 Code, TSharedPtr<FJsonObject> J) mutable { const bool bOk = Code == 200; S().Status = bOk ? FString(TEXT("That device is signed out.")) : Friendly(Code, ErrOf(J)); if (bOk) FetchDevices(Done); else Finish(Done, false); });
+	Post(TEXT("/v1/devices/revoke"), B, [Done](int32 Code, TSharedPtr<FJsonObject> J) mutable { const bool bOk = Code == 200; Acct().Status = bOk ? FString(TEXT("That device is signed out.")) : Friendly(Code, ErrOf(J)); if (bOk) FetchDevices(Done); else Finish(Done, false); });
 }
 
 void XeniaAccount::SignOut(FDone Done)
@@ -261,7 +272,7 @@ void XeniaAccount::SignOutEverywhere(FDone Done)
 	Post(TEXT("/v1/signout-all"), WithToken(), [Done](int32 Code, TSharedPtr<FJsonObject> J) mutable
 	{
 		if (Code == 200 || Code == 401) { ClearSession(TEXT("Signed out on every device.")); Finish(Done, true); }
-		else { S().Status = Friendly(Code, ErrOf(J)); Finish(Done, false); }
+		else { Acct().Status = Friendly(Code, ErrOf(J)); Finish(Done, false); }
 	});
 }
 

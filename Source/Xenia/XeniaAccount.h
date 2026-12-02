@@ -28,6 +28,9 @@ namespace XeniaAccount
 	XENIA_API void RevokeDevice(const FString& Id, FDone Done = nullptr);
 	XENIA_API void SignOut(FDone Done = nullptr);
 	XENIA_API void SignOutEverywhere(FDone Done = nullptr);
+	// automated tests only: against a LOCAL dev accounts service (which hands the code back) sign in without typing.
+	// A real service never returns the code, so this simply fails there.
+	XENIA_API void DevAutoSignIn(const FString& Email, const FString& Name, FDone Done = nullptr);
 }
 
 // Server side: checks a game ticket offline (HMAC-SHA1 with the key the accounts service shares with the server).
