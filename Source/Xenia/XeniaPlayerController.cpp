@@ -1,4 +1,5 @@
 #include "XeniaPlayerController.h"
+#include "XeniaSettings.h"
 #include "XeniaMenu.h"
 #include "XeniaCharacter.h"
 #include "XeniaGameMode.h"
@@ -84,6 +85,7 @@ void AXeniaPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!IsLocalController()) return;
+	{ static bool bVol = false; if (!bVol) { bVol = true; XeniaSettings::ApplyStartup(); } }
 	XeniaCaves::SpawnDecor(GetWorld());
 	static bool bBound = false;
 	if (!bBound && GEngine)

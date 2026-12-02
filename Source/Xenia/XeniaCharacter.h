@@ -161,6 +161,8 @@ public:
 	void SetPreviewPose();
 
 private:
+	void BindActionKeys();   // (re)binds every key from XeniaSettings; runs again when the player rebinds a key
+	TWeakObjectPtr<class UInputComponent> ActionIC; uint32 BoundKeysVer = 0;
 	void TickTut(float Dt); void TutAdvance(); void TickLocal(float Dt); void ToggleHelp() { bHelpCard = !bHelpCard; }
 	float TutT = 0.f, BagSaveT = 0.f; bool bBagRestoreSent = false;
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }

@@ -1,4 +1,5 @@
 #include "XeniaHUD.h"
+#include "XeniaSettings.h"
 #include "XeniaBag.h"
 #include "XeniaCharacter.h"
 #include "XeniaGameState.h"
@@ -221,9 +222,9 @@ void AXeniaHUD::DrawHUD()
 		FString Line, Hint;
 		switch (P->Tut)
 		{
-		case 0: Line = FString::Printf(TEXT("Mine ore  %d / %d"), FMath::Min(P->TutMined, (int32)AXeniaCharacter::TutMineGoal), (int32)AXeniaCharacter::TutMineGoal); Hint = TEXT("Hold right click (or E) on glowing rocks"); break;
+		case 0: Line = FString::Printf(TEXT("Mine ore  %d / %d"), FMath::Min(P->TutMined, (int32)AXeniaCharacter::TutMineGoal), (int32)AXeniaCharacter::TutMineGoal); Hint = FString::Printf(TEXT("Hold right click (or %s) on glowing rocks"), *XeniaSettings::KeyLabel(XeniaSettings::Beam)); break;
 		case 1: Line = TEXT("Clear a Rattler camp"); Hint = TEXT("Red diamonds on the map (M). Kill the pack and its Alpha"); break;
-		case 2: Line = TEXT("Claim a plot"); Hint = TEXT("Go to a green cross on the map (M), press B, then click"); break;
+		case 2: Line = TEXT("Claim a plot"); Hint = FString::Printf(TEXT("Go to a green cross on the map (M), press %s, then click"), *XeniaSettings::KeyLabel(XeniaSettings::Build)); break;
 		case 3:
 		{
 			int32 Walls = 0, Turrets = 0;
@@ -241,7 +242,7 @@ void AXeniaHUD::DrawHUD()
 		DrawText(Hint, FLinearColor(0.8f, 0.85f, 0.9f), 24 * S, OY + 56 * S, Med, S * 0.95f);
 		OY += 96 * S;
 	}
-	DrawText(TEXT("H  controls"), FLinearColor(1, 1, 1, 0.55f), 24 * S, OY, Med, S * 0.9f);
+	DrawText(FString::Printf(TEXT("%s  controls"), *XeniaSettings::KeyLabel(XeniaSettings::Help)), FLinearColor(1, 1, 1, 0.55f), 24 * S, OY, Med, S * 0.9f);
 
 	// controls card: H, and on its own for the first 15 s of a brand-new profile
 	if (P->bHelpCard || (HelpT < 15.f && P->Tut == 0 && !bDuel))

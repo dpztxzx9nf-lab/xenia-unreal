@@ -7,6 +7,7 @@
 #include "XeniaCaveData.h"
 #include "XeniaCamp.h"
 #include "XeniaBase.h"
+#include "XeniaSettings.h"
 #include "XeniaCharacter.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
@@ -15,6 +16,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -130,6 +132,7 @@ void SXeniaMenu::Construct(const FArguments& Args)
 void SXeniaMenu::Show(EScreen S)
 {
 	Screen = S;
+	if (S != EScreen::Settings) { RebindAction = -1; SettingsNote.Reset(); }
 	if (Owner.IsValid()) Owner->SetPreviewFocus(S == EScreen::Character);
 	switch (S)
 	{
@@ -140,6 +143,7 @@ void SXeniaMenu::Show(EScreen S)
 	case EScreen::Map: Root->SetContent(BuildMap()); break;
 	case EScreen::Pause: Root->SetContent(BuildPause()); break;
 	case EScreen::Base: Root->SetContent(BuildBase()); break;
+	case EScreen::Settings: Root->SetContent(BuildSettings()); break;
 	default: Root->SetContent(BuildMain()); break;
 	}
 }
@@ -152,6 +156,16 @@ void SXeniaMenu::Back()
 
 FReply SXeniaMenu::OnKeyDown(const FGeometry& G, const FKeyEvent& E)
 {
+	if (Screen == EScreen::Settings && RebindAction >= 0)
+	{
+		const FKey K = E.GetKey();
+		if (K == EKeys::Escape) { RebindAction = -1; SettingsNote = TEXT("Rebind cancelled."); Refresh(); return FReply::Handled(); }
+		FString Why;
+		if (XeniaSettings::CanBind(K, Why)) { XeniaSettings::SetKey(RebindAction, K); SettingsNote = FString::Printf(TEXT("%s is now %s."), XeniaSettings::ActionName(RebindAction), *K.GetDisplayName().ToString()); RebindAction = -1; }
+		else SettingsNote = Why;
+		Refresh();
+		return FReply::Handled();
+	}
 	if (E.GetKey() == EKeys::Escape) { Back(); return FReply::Handled(); }
 	return FReply::Unhandled();
 }
@@ -207,13 +221,15 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("1v1 DUEL"), [this]() { Show(EScreen::Duel); }, 160, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("1v1 DUEL"), [this]() { Show(EScreen::Duel); }, 140, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("LOADOUT"), [this]() { Show(EScreen::Loadout); }, 160, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("LOADOUT"), [this]() { Show(EScreen::Loadout); }, 140, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("CHARACTER"), [this]() { Show(EScreen::Character); }, 160, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("CHARACTER"), [this]() { Show(EScreen::Character); }, 150, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("MAP"), [this]() { Show(EScreen::Map); }, 120, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("MAP"), [this]() { Show(EScreen::Map); }, 100, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("SETTINGS"), [this]() { Show(EScreen::Settings); }, 140, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("QUIT"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 98, 56, 3) ]
 			]
@@ -582,6 +598,70 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 		1180.f);
 }
 
+TSharedRef<SWidget> SXeniaMenu::BuildSettings()
+{
+	namespace XS = XeniaSettings;
+	// a row of choice buttons: the current one is highlighted
+	auto Choice = [this](const TCHAR* Head, const TArray<FString>& Names, int32 Cur, TFunction<void(int32)> Set) -> TSharedRef<SWidget>
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 i = 0; i < Names.Num(); ++i)
+			Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[ Button(Names[i], [this, Set, i]() { Set(i); Refresh(); }, 124, 44, i == Cur ? 2 : 0, 14) ];
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[ Label(Head, 13, Dim) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)[ Row ];
+	};
+	auto Slider = [](const TCHAR* Head, TFunction<float()> Get, TFunction<void(float)> Set, TFunction<FString()> Text) -> TSharedRef<SWidget>
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ SNew(SBox).WidthOverride(260)[ Label(Head, 13, Dim) ] ]
+				+ SHorizontalBox::Slot().AutoWidth()[ SNew(STextBlock).Font(Font(14)).ColorAndOpacity(FSlateColor(Cyan)).Text_Lambda([Text]() { return FText::FromString(Text()); }) ]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 16)
+			[
+				SNew(SBox).WidthOverride(400).HeightOverride(26)
+				[ SNew(SSlider).Value_Lambda([Get]() { return Get(); }).StepSize(0.01f).OnValueChanged_Lambda([Set](float V) { Set(V); }) ]
+			];
+	};
+	TSharedRef<SVerticalBox> Left = SNew(SVerticalBox);
+	Left->AddSlot().AutoHeight()[ Choice(TEXT("GRAPHICS QUALITY"), { TEXT("LOW"), TEXT("MEDIUM"), TEXT("HIGH"), TEXT("EPIC") }, XS::Quality(), [](int32 I) { XS::SetQuality(I); }) ];
+	Left->AddSlot().AutoHeight()[ Choice(TEXT("WINDOW"), { TEXT("FULLSCREEN"), TEXT("BORDERLESS"), TEXT("WINDOWED") }, XS::WindowMode(), [](int32 I) { XS::SetWindowMode(I); }) ];
+	Left->AddSlot().AutoHeight()[ Choice(TEXT("VSYNC"), { TEXT("ON"), TEXT("OFF") }, XS::VSync() ? 0 : 1, [](int32 I) { XS::SetVSync(I == 0); }) ];
+	Left->AddSlot().AutoHeight()[ Slider(TEXT("MOUSE SENSITIVITY"), []() { return (XS::Sensitivity() - 0.2f) / 2.8f; }, [](float V) { XS::SetSensitivity(0.2f + 2.8f * V); }, []() { return FString::Printf(TEXT("%.2fx"), XS::Sensitivity()); }) ];
+	Left->AddSlot().AutoHeight()[ Slider(TEXT("VOLUME"), []() { return XS::Volume(); }, [](float V) { XS::SetVolume(V); }, []() { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(XS::Volume() * 100.f)); }) ];
+	Left->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Label(TEXT("Quality, window and vsync apply at once and are remembered."), 12, Dim, false, true) ];
+
+	TSharedRef<SVerticalBox> Keys = SNew(SVerticalBox);
+	Keys->AddSlot().AutoHeight().Padding(0, 0, 0, 8)[ Label(TEXT("KEYS  (click one, then press the new key)"), 13, Dim) ];
+	for (int32 i = 0; i < XS::NumActions; ++i)
+	{
+		const bool bWait = RebindAction == i;
+		Keys->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(230)[ Label(XS::ActionName(i), 15, Txt) ] ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(bWait ? FString(TEXT("PRESS A KEY...")) : XS::KeyLabel(i).ToUpper(), [this, i]() { RebindAction = i; SettingsNote = TEXT("Press the new key (Esc cancels)."); Refresh(); }, 190, 38, bWait ? 1 : 0, 14) ]
+		];
+	}
+	Keys->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("RESET KEYS"), [this]() { XS::ResetKeys(); RebindAction = -1; SettingsNote = TEXT("Keys reset to defaults."); Refresh(); }, 190, 38, 3, 14) ]
+	];
+	Keys->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(TEXT("Fixed keys: WASD move, Q / wheel pick a piece, M map, Tab scores, Esc menu, mouse buttons shoot and mine."), 12, Dim, false, true) ] ];
+	Keys->AddSlot().AutoHeight().Padding(0, 8, 0, 0)[ SNew(SBox).WidthOverride(430)[ Label(SettingsNote, 14, Orange, true, true) ] ];
+
+	return Panel(TEXT("SETTINGS"),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[ Left ]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(50) ]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ Keys ],
+		1060.f);
+}
+
 TSharedRef<SWidget> SXeniaMenu::BuildPause()
 {
 	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
@@ -611,6 +691,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildPause()
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("RESUME"), [O]() { if (O.IsValid()) O->ClosePause(); }, 420, 60, 1, 20) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("LOADOUT & ARMORY"), [this]() { Show(EScreen::Loadout); }, 420, 56) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("SETTINGS"), [this]() { Show(EScreen::Settings); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10)[ Button(TEXT("MAIN MENU"), [O]() { if (O.IsValid()) O->ToMainMenu(); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("QUIT XENIA"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 420, 56, 3) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)
@@ -686,7 +767,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 			];
 		}
 	}
-	if (NProd == 0) Col1->AddSlot().AutoHeight().Padding(0, 10)[ Label(TEXT("No Drill yet. Press B, pick Drill (Q / mouse wheel) and place it on your plot. It mines for you, even while you're away."), 13, Dim, false, true) ];
+	if (NProd == 0) Col1->AddSlot().AutoHeight().Padding(0, 10)[ Label(FString::Printf(TEXT("No Drill yet. Press %s, pick Drill (Q / mouse wheel) and place it on your plot. It mines for you, even while you're away."), *XeniaSettings::KeyLabel(XeniaSettings::Build)), 13, Dim, false, true) ];
 
 	// ---- forge column
 	FString Why; const bool bBench = P->CraftReady(Why);

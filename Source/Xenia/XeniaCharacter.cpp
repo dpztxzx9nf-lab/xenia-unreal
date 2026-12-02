@@ -1,4 +1,5 @@
 #include "XeniaCharacter.h"
+#include "XeniaSettings.h"
 #include "XeniaBag.h"
 #include "Misc/CommandLine.h"
 #include "XeniaAssetHub.h"
@@ -291,25 +292,36 @@ void AXeniaCharacter::SetupPlayerInputComponent(UInputComponent* IC)
 	IC->BindAxis(TEXT("MoveRight"), this, &AXeniaCharacter::MoveD);
 	IC->BindAxis(TEXT("Turn"), this, &AXeniaCharacter::LookX);
 	IC->BindAxis(TEXT("LookUp"), this, &AXeniaCharacter::LookY);
+	ActionIC = IC;
+	BindActionKeys();
+}
+
+void AXeniaCharacter::BindActionKeys()
+{
+	UInputComponent* IC = ActionIC.Get();
+	if (!IC) return;
+	namespace XS = XeniaSettings;
+	IC->KeyBindings.Reset();
+	BoundKeysVer = XS::KeysVersion();
 	IC->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AXeniaCharacter::FireDown);
 	IC->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AXeniaCharacter::FireUp);
 	IC->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AXeniaCharacter::BeamDown);
 	IC->BindKey(EKeys::RightMouseButton, IE_Released, this, &AXeniaCharacter::BeamUp);
-	IC->BindKey(EKeys::E, IE_Pressed, this, &AXeniaCharacter::BeamDown);
-	IC->BindKey(EKeys::E, IE_Released, this, &AXeniaCharacter::BeamUp);
-	IC->BindKey(EKeys::LeftShift, IE_Pressed, this, &AXeniaCharacter::SprintDown);
-	IC->BindKey(EKeys::LeftShift, IE_Released, this, &AXeniaCharacter::SprintUp);
-	IC->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AXeniaCharacter::JumpDown);
-	IC->BindKey(EKeys::SpaceBar, IE_Released, this, &AXeniaCharacter::JumpUp);
+	IC->BindKey(XS::GetKey(XS::Beam), IE_Pressed, this, &AXeniaCharacter::BeamDown);
+	IC->BindKey(XS::GetKey(XS::Beam), IE_Released, this, &AXeniaCharacter::BeamUp);
+	IC->BindKey(XS::GetKey(XS::Sprint), IE_Pressed, this, &AXeniaCharacter::SprintDown);
+	IC->BindKey(XS::GetKey(XS::Sprint), IE_Released, this, &AXeniaCharacter::SprintUp);
+	IC->BindKey(XS::GetKey(XS::Jump), IE_Pressed, this, &AXeniaCharacter::JumpDown);
+	IC->BindKey(XS::GetKey(XS::Jump), IE_Released, this, &AXeniaCharacter::JumpUp);
 	// base building
-	IC->BindKey(EKeys::B, IE_Pressed, this, &AXeniaCharacter::ToggleBuild);
-	IC->BindKey(EKeys::H, IE_Pressed, this, &AXeniaCharacter::ToggleHelp);
+	IC->BindKey(XS::GetKey(XS::Build), IE_Pressed, this, &AXeniaCharacter::ToggleBuild);
+	IC->BindKey(XS::GetKey(XS::Help), IE_Pressed, this, &AXeniaCharacter::ToggleHelp);
 	IC->BindKey(EKeys::Q, IE_Pressed, this, &AXeniaCharacter::BuildNext);
 	IC->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AXeniaCharacter::BuildPrev);
 	IC->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AXeniaCharacter::BuildNext);
-	IC->BindKey(EKeys::R, IE_Pressed, this, &AXeniaCharacter::BuildRotate);
-	IC->BindKey(EKeys::X, IE_Pressed, this, &AXeniaCharacter::RemoveDown);
-	IC->BindKey(EKeys::F, IE_Pressed, this, &AXeniaCharacter::InteractDown);
+	IC->BindKey(XS::GetKey(XS::Rotate), IE_Pressed, this, &AXeniaCharacter::BuildRotate);
+	IC->BindKey(XS::GetKey(XS::Remove), IE_Pressed, this, &AXeniaCharacter::RemoveDown);
+	IC->BindKey(XS::GetKey(XS::Interact), IE_Pressed, this, &AXeniaCharacter::InteractDown);
 }
 
 void AXeniaCharacter::Move(float F, float R)
@@ -321,8 +333,8 @@ void AXeniaCharacter::Move(float F, float R)
 	if (R != 0.f) AddMovementInput(RM.GetUnitAxis(EAxis::Y), R);
 }
 
-void AXeniaCharacter::LookX(float V) { if (V != 0.f) AddControllerYawInput(V * 0.9f); }
-void AXeniaCharacter::LookY(float V) { if (V != 0.f) AddControllerPitchInput(-V * 0.9f); }
+void AXeniaCharacter::LookX(float V) { if (V != 0.f) AddControllerYawInput(V * 0.9f * XeniaSettings::Sensitivity()); }
+void AXeniaCharacter::LookY(float V) { if (V != 0.f) AddControllerPitchInput(-V * 0.9f * XeniaSettings::Sensitivity()); }
 
 bool AXeniaCharacter::IsLocalShooter() const { return IsLocallyControlled(); }
 
@@ -1020,7 +1032,7 @@ void AXeniaCharacter::InteractDown()
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetController());
 	if (!B || !PC || bDead) return;
-	if (!B->bClaimed) { BaseMsg = TEXT("No base yet: press B and claim a plot first"); bBaseMsgOk = false; BaseMsgT = 3.f; return; }
+	if (!B->bClaimed) { BaseMsg = *FString::Printf(TEXT("No base yet: press %s and claim a plot first"), *XeniaSettings::KeyLabel(XeniaSettings::Build)); bBaseMsgOk = false; BaseMsgT = 3.f; return; }
 	if (!B->OnPlot(GetActorLocation(), 600.f)) { BaseMsg = TEXT("Go to your base to open the base menu (M shows it)"); bBaseMsgOk = false; BaseMsgT = 3.f; return; }
 	PC->OpenBaseMenu();
 }
@@ -1293,6 +1305,7 @@ void AXeniaCharacter::RestoreBag(const int32 In[4], const TArray<FXeniaGun>& Gun
 // owner side: keep the saved bag's remaining time current (so a quit pauses it), and drop it once it's gone
 void AXeniaCharacter::TickLocal(float Dt)
 {
+	if (ActionIC.IsValid() && BoundKeysVer != XeniaSettings::KeysVersion()) BindActionKeys();   // the player rebound a key
 	BagSaveT -= Dt;
 	if (BagSaveT > 0.f) return;
 	BagSaveT = 2.f;

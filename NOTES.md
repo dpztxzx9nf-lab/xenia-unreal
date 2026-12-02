@@ -110,3 +110,8 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   vouched bag and works once. ServerSetTut once. Test hook: -XeniaTamperSeal on a client (use -XeniaProfile=TestClient).
 - Version 0.4 / ProjectVersion 0.4.0: RPC signatures changed, so v0.3 and v0.4 cannot join each other.
 - Docs: docs/epic-early-access.md (checklist), docs/store-page-draft.md (copy, FAQ, system requirements estimate).
+- Settings (XeniaSettings.h/.cpp + SXeniaMenu::BuildSettings): stored per PC in GameUserSettings.ini section
+  [/Script/Xenia.XeniaSettings] (Sensitivity, Volume, Key_<Action>); quality / window mode / vsync via UGameUserSettings.
+  Rebindable: jump, sprint, alt beam, build, interact, rotate, remove, controls card. The character rebinds when
+  XeniaSettings::KeysVersion() changes (BindActionKeys). Fixed keys: WASD, Q/wheel, M, Tab, Esc, mouse.
+  Likely first compile fixes: FAudioDevice::SetTransientPrimaryVolume name, SSlider lambdas, braced TArray<FString> args.

@@ -24,6 +24,8 @@ MAIN MENU
                   Tough, Runner, Prospector, Medic. Saved automatically.
   CHARACTER       name, body (Quinn/Manny), suit and accent colours.
   MAP             the map of Xenia, built from the real terrain.
+  SETTINGS        graphics quality, window mode, vsync, mouse sensitivity, volume, and rebinding
+                  the action keys (also under Esc in a match).
 
 RATTLER CAMPS AND LOOT
   Three camps: Burrow, Shelf and Dune. They are the red diamonds on the MAP

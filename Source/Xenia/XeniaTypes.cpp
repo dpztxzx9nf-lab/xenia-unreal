@@ -1,5 +1,6 @@
 #include "XeniaTypes.h"
 #include "XeniaCaveData.h"
+#include "XeniaSettings.h"
 #include "Misc/SecureHash.h"
 
 namespace Xenia
@@ -152,13 +153,18 @@ int32 OreTierForDepth(float DepthCm) { return DepthCm < 400.f ? 0 : DepthCm < 13
 
 const TArray<TPair<FString, FString>>& Xenia::Controls()
 {
-	static const TArray<TPair<FString, FString>> C = {
-		{ TEXT("WASD"), TEXT("move") }, { TEXT("Mouse"), TEXT("aim / look") }, { TEXT("Space"), TEXT("jump") }, { TEXT("Shift"), TEXT("sprint") },
-		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click / E"), TEXT("mining beam; repairs your base pieces") },
+	// rebuilt only when the player rebinds a key
+	static TArray<TPair<FString, FString>> C; static uint32 Ver = 0;
+	if (Ver == XeniaSettings::KeysVersion() && C.Num()) return C;
+	Ver = XeniaSettings::KeysVersion();
+	namespace XS = XeniaSettings;
+	C = {
+		{ TEXT("WASD"), TEXT("move") }, { TEXT("Mouse"), TEXT("aim / look") }, { XS::KeyLabel(XS::Jump), TEXT("jump") }, { XS::KeyLabel(XS::Sprint), TEXT("sprint") },
+		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { FString::Printf(TEXT("Right click / %s"), *XS::KeyLabel(XS::Beam)), TEXT("mining beam; repairs your base pieces") },
 		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your bag") }, { TEXT("Tab"), TEXT("scores") },
-		{ TEXT("B"), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), TEXT("pick a piece      R  rotate      X  remove") },
-		{ TEXT("F"), TEXT("base menu on your plot: upgrades, repair all, forge") },
-		{ TEXT("H"), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite friend, loadout, quit)") },
+		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
+		{ XS::KeyLabel(XS::Interact), TEXT("base menu on your plot: upgrades, repair all, forge") },
+		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite friend, loadout, settings, quit)") },
 	};
 	return C;
 }

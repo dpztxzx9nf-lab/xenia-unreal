@@ -15,7 +15,7 @@ public:
 		SLATE_ARGUMENT(bool, bPause)
 	SLATE_END_ARGS()
 
-	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base };
+	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base, Settings };
 
 	void Construct(const FArguments& Args);
 	void Show(EScreen S);
@@ -34,6 +34,7 @@ private:
 	TSharedRef<SWidget> BuildMap();
 	TSharedRef<SWidget> BuildPause();
 	TSharedRef<SWidget> BuildBase();
+	TSharedRef<SWidget> BuildSettings();
 	TSharedRef<SWidget> Panel(const FString& Title, TSharedRef<SWidget> Body, float Width = 980.f);
 
 	TWeakObjectPtr<AXeniaPlayerController> Owner;
@@ -44,5 +45,7 @@ private:
 	FString JoinText;
 	FString Copied;
 	FString JoinStatus, FwStatus;
+	int32 RebindAction = -1;   // Settings: waiting for a key press for this action (-1 = none)
+	FString SettingsNote;
 	static bool bShowPublicIP;   // hidden by default so it never ends up on a stream
 };
