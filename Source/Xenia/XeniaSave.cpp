@@ -2,6 +2,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 
 // -XeniaProfile=Name uses a separate save slot (XeniaProfile_Name) so automated test runs
 // never touch the real profile.
@@ -17,12 +20,33 @@ static const FString& SlotName()
 }
 #define XeniaSlotName (*SlotName())
 
+// Crash-safe saving: the profile is serialized to memory, written to <slot>.sav.tmp, the previous good file is kept as
+// <slot>.sav.bak, and only then is the tmp file moved over the real one. A crash or power cut in the middle of a write can
+// therefore never leave the only copy half-written; Get() falls back to the .bak if the main file does not load.
+static FString SlotFile() { return FPaths::ProjectSavedDir() / TEXT("SaveGames") / (SlotName() + TEXT(".sav")); }
+
+static UXeniaSave* LoadFromFile(const FString& Path)
+{
+	TArray<uint8> Bytes;
+	if (!IFileManager::Get().FileExists(*Path) || !FFileHelper::LoadFileToArray(Bytes, *Path) || Bytes.Num() == 0) return nullptr;
+	return Cast<UXeniaSave>(UGameplayStatics::LoadGameFromMemory(Bytes));
+}
+
 UXeniaSave* UXeniaSave::Get()
 {
 	static UXeniaSave* Cached = nullptr;
 	if (!Cached)
 	{
 		Cached = Cast<UXeniaSave>(UGameplayStatics::LoadGameFromSlot(XeniaSlotName, 0));
+		if (!Cached)
+		{
+			// main file missing or unreadable: try the backup from the previous successful save
+			if (UXeniaSave* B = LoadFromFile(SlotFile() + TEXT(".bak")))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("XeniaSave: main profile unreadable, recovered from backup (%s)"), *SlotName());
+				Cached = B;
+			}
+		}
 		if (!Cached) Cached = Cast<UXeniaSave>(UGameplayStatics::CreateSaveGameObject(UXeniaSave::StaticClass()));
 		Cached->AddToRoot();
 	}
@@ -30,7 +54,27 @@ UXeniaSave* UXeniaSave::Get()
 }
 
 static bool GDirty = false; static float GDirtyT = 0.f;
-void UXeniaSave::Store() { UGameplayStatics::SaveGameToSlot(Get(), XeniaSlotName, 0); GDirty = false; }
+void UXeniaSave::Store()
+{
+	GDirty = false;
+	TArray<uint8> Bytes;
+	if (!UGameplayStatics::SaveGameToMemory(Get(), Bytes) || Bytes.Num() == 0) return;
+	IFileManager& FM = IFileManager::Get();
+	const FString Path = SlotFile(), Tmp = Path + TEXT(".tmp"), Bak = Path + TEXT(".bak");
+	if (!FFileHelper::SaveArrayToFile(Bytes, *Tmp) || FM.FileSize(*Tmp) != Bytes.Num())
+	{
+		// disk full or locked: fall back to the engine's own writer so progress is not silently lost
+		FM.Delete(*Tmp, false, true, true);
+		UGameplayStatics::SaveGameToSlot(Get(), XeniaSlotName, 0);
+		return;
+	}
+	if (FM.FileExists(*Path)) FM.Copy(*Bak, *Path, true, true);   // keep the last good copy
+	if (!FM.Move(*Path, *Tmp, true, true, true))                   // replace the profile
+	{
+		FM.Delete(*Tmp, false, true, true);
+		UGameplayStatics::SaveGameToSlot(Get(), XeniaSlotName, 0);
+	}
+}
 void UXeniaSave::MarkDirty() { if (!GDirty) { GDirty = true; GDirtyT = 2.f; } }
 void UXeniaSave::FlushIfDirty(float Dt) { if (GDirty && (GDirtyT -= Dt) <= 0.f) Store(); }
 int32 UXeniaSave::StockpileValue() const
