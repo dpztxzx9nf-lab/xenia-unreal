@@ -11,6 +11,9 @@
 #include "XeniaCave.h"
 #include "XeniaCaveData.h"
 #include "XeniaBase.h"
+#include "Engine/OverlapResult.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerState.h"
 #include "Camera/CameraComponent.h"
 #include "XeniaPlayerController.h"
@@ -759,6 +762,34 @@ void AXeniaGameMode::TickCampTest(float Dt)
 	}
 }
 
+// screenshot spot: a clear patch of ground a little outside the plot, looking back at the core
+void AXeniaGameMode::BaseView(AXeniaCharacter* P, APlayerController* PC, AXeniaBase* B)
+{
+	const int32 R = XeniaBase::PlotHalf(B->CoreTier) + 4;
+	FVector Best = B->CellWorld(-R, -R);
+	for (int32 a = 0; a < 16; ++a)
+	{
+		const float Ang = a * PI / 8.f + PI * 1.25f;
+		const FVector Try = (FVector)B->Center + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0) * R * XeniaBase::Cell;
+		FVector G; if (!GroundAt(FVector2D(Try), G)) continue;
+		TArray<FOverlapResult> Ov; FCollisionQueryParams Q(TEXT("XeniaView"), false, P);
+		GetWorld()->OverlapMultiByChannel(Ov, G + FVector(0, 0, 200), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(350.f), Q);
+		bool bClear = true;
+		for (const FOverlapResult& O : Ov)
+		{
+			const UStaticMeshComponent* SM = Cast<UStaticMeshComponent>(O.GetComponent());
+			const FString N = SM && SM->GetStaticMesh() ? SM->GetStaticMesh()->GetName() : TEXT("?");
+			if (!N.Contains(TEXT("Terrain"))) { bClear = false; break; }
+		}
+		for (TActorIterator<AXeniaOreNode> It(GetWorld()); It && bClear; ++It) if (FVector::Dist2D(It->GetActorLocation(), G) < 700.f) bClear = false;
+		if (bClear) { Best = G; break; }
+	}
+	P->TeleportTo(Best + FVector(0, 0, 120), FRotator::ZeroRotator);
+	FRotator Look = ((FVector)B->Center - Best).Rotation(); Look.Pitch = -14.f;
+	P->SetActorRotation(FRotator(0, Look.Yaw, 0)); PC->SetControlRotation(Look);
+	UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest view at=%s"), *Best.ToCompactString());
+}
+
 // -XeniaBaseTest: claims a plot at the first good site, builds a small base, crafts, upgrades,
 // lets the drills work, collects, checks a turret kill and (with two players) the pair builds.
 // A second run on the same test profile (optionally -XeniaOfflineSim=1800) checks offline production.
@@ -788,9 +819,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 		if (BaseStep == 500) { for (AXeniaPiece* Pc : Prod) { Msg = FString::Printf(TEXT("%s lv%d stored=%.1f"), Def(Pc->Type).Name, Pc->Level, Pc->StoredTotal()); Log(TEXT("reloaded"), true); } Msg = B->OfflineReport; Log(TEXT("offline report"), !B->OfflineReport.IsEmpty()); }
 		if (I < Prod.Num()) { if ((BaseStep - 500) % 6 == 0) Stand(Prod[I]->CellX + 1, Prod[I]->CellY, 180.f); ++BaseStep; return; }
 		Msg = FString::Printf(TEXT("tier=%d pieces=%d"), B->CoreTier, B->Pieces.Num()); Log(TEXT("reload done"), true);
-		const FVector V = B->CellWorld(-7, -7); FVector G; GroundAt(FVector2D(V), G);
-		P->TeleportTo(G + FVector(0, 0, 400), FRotator(0, 45, 0));
-		PC->SetControlRotation(((FVector)B->Center - (G + FVector(0, 0, 400))).Rotation() + FRotator(-6, 0, 0));
+		BaseView(P, PC, B);
 		UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest done"));
 		BaseStep = 1000; return;
 	}
@@ -859,6 +888,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 		int32 Moved = 0;
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 			if (*It != P && !It->bIsBot && It->IsPlayerControlled()) { It->TeleportTo(B->CellWorld(-1, 0) + FVector(0, 0, 150), FRotator::ZeroRotator); ++Moved; }
+		if (Moved == 0 && GetNetMode() == NM_ListenServer && BaseT < 75.f) return;   // co-op run: wait for the client to join
 		Msg = FString::Printf(TEXT("partners=%d humans=%d"), Moved, HumanCount()); Log(TEXT("pair gather"), Moved > 0);
 		break;
 	}
@@ -873,7 +903,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 		if (AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding))
 		{ R->Setup(ERattlerKind::Biter, 1.f, nullptr, -1); R->FinishSpawning(T); }
 		Msg = TEXT("rattler spawned near the turrets"); Log(TEXT("turret bait"), true);
-		Stand(1, 0, 0.f);   // inside the room, out of the way
+		Stand(-1, 0, 0.f);   // at the door, looking in at the workbench
 		break;
 	}
 	default:
@@ -887,10 +917,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 			float Inc[4]; Msg = FString::Printf(TEXT("income=%.1f next=\"%s\" pieces=%d tier=%d"), B->Income(Inc), *B->NextGoal(P->Bank), B->Pieces.Num(), B->CoreTier); Log(TEXT("summary"), true);
 			B->SaveNow(); UXeniaSave::Store();
 			// vantage for screenshots
-			const FVector V = B->CellWorld(-7, -7);
-			FVector G; GroundAt(FVector2D(V), G);
-			P->TeleportTo(G + FVector(0, 0, 400), FRotator(0, 45, 0));
-			PC->SetControlRotation(((FVector)B->Center - (G + FVector(0, 0, 400))).Rotation() + FRotator(-6, 0, 0));
+			BaseView(P, PC, B);
 			UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest done"));
 			BaseStep = 1000; return;
 		}
