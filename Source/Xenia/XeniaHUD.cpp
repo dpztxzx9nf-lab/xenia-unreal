@@ -4,6 +4,7 @@
 #include "XeniaPlayerController.h"
 #include "XeniaOreNode.h"
 #include "XeniaRattler.h"
+#include "XeniaCamp.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -71,7 +72,7 @@ void AXeniaHUD::DrawHUD()
 	const float F = FMath::Clamp(P->Health / FMath::Max(P->MaxHealth, 1.f), 0.f, 1.f);
 	DrawRect(FLinearColor::LerpUsingHSV(FLinearColor(1, 0.1f, 0.05f), FLinearColor(0.2f, 1, 0.6f), F), BX, BY, BW * F, BH);
 	DrawText(FString::Printf(TEXT("HP %d"), FMath::CeilToInt(P->Health)), FLinearColor::White, BX + 8 * S, BY - 30 * S, Med, S * 1.3f);
-	DrawText(FString::Printf(TEXT("%s  |  %s"), P->Weapon().Name, Xenia::PerkName(P->Loadout.Perk)), FLinearColor(1, 0.7f, 0.35f), BX + 8 * S, BY + 30 * S, Med, S * 1.05f);
+	DrawText(FString::Printf(TEXT("%s  |  %s"), *P->WeaponLabel(), Xenia::PerkName(P->Loadout.Perk)), P->WeaponColor(), BX + 8 * S, BY + 30 * S, Med, S * 1.05f);
 
 	// ore + kills (bottom-right)
 	if (!bDuel)
@@ -111,6 +112,34 @@ void AXeniaHUD::DrawHUD()
 			GetTextSize(GS->Feed[i], TW, TH, Med, S * 1.15f);
 			DrawText(GS->Feed[i], FLinearColor(1, 1, 1, A), W - TW - 24 * S, (60 + i * 28) * S, Med, S * 1.15f);
 		}
+	}
+
+	// Alpha boss bar: the nearest living Alpha that is close
+	if (!bDuel)
+	{
+		AXeniaRattler* Alpha = nullptr; float BD = 3800.f;
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+			if (It->Kind == ERattlerKind::Alpha && It->HealthPct > 0 && !It->IsHidden())
+			{ const float D = FVector::Dist(It->GetActorLocation(), P->GetActorLocation()); if (D < BD) { BD = D; Alpha = *It; } }
+		if (Alpha)
+		{
+			const FString Camp = Alpha->CampIndex >= 0 ? FString::Printf(TEXT("RATTLER ALPHA  -  %s"), Xenia::CampName(Alpha->CampIndex)) : TEXT("RATTLER ALPHA");
+			const float AW = 620 * S, AH = 16 * S, AX = W * 0.5f - AW * 0.5f, AY = 96 * S;
+			DrawCentered(Camp.ToUpper(), AY - 30 * S, Med, S * 1.2f, FLinearColor(1.f, 0.45f, 0.2f));
+			DrawRect(FLinearColor(0, 0, 0, 0.65f), AX - 3 * S, AY - 3 * S, AW + 6 * S, AH + 6 * S);
+			DrawRect(FLinearColor(0.95f, 0.18f, 0.05f), AX, AY, AW * Alpha->HealthPct / 100.f, AH);
+		}
+	}
+	// loot toast
+	if (P->LootToastT > 0.f)
+	{
+		const float A = FMath::Clamp(P->LootToastT, 0.f, 1.f);
+		const float Y = H * 0.68f;
+		float LW, LH; GetTextSize(P->LootToast, LW, LH, Big, S * 1.25f);
+		DrawRect(FLinearColor(0, 0, 0, 0.55f * A), W * 0.5f - LW * 0.5f - 18 * S, Y - 34 * S, LW + 36 * S, LH + 46 * S);
+		DrawRect(FLinearColor(P->LootColor.R, P->LootColor.G, P->LootColor.B, A), W * 0.5f - LW * 0.5f - 18 * S, Y - 34 * S, LW + 36 * S, 4 * S);
+		DrawCentered(TEXT("LOOT"), Y - 28 * S, Med, S * 1.0f, FLinearColor(1, 1, 1, 0.8f * A));
+		DrawCentered(P->LootToast, Y, Big, S * 1.25f, FLinearColor(P->LootColor.R, P->LootColor.G, P->LootColor.B, A));
 	}
 
 	if (P->bDead)
@@ -183,6 +212,22 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S); }
 	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
 	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(FLinearColor(0.6f, 1, 0.15f), M.X - 3 * S, M.Y - 3 * S, 6 * S, 6 * S); }
+	// Rattler camps: red ring while occupied (pulsing when awake), grey when cleared
+	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const float Pulse = It->bAlert ? 0.5f + 0.5f * FMath::Sin(GetWorld()->GetTimeSeconds() * 8.f) : 1.f;
+		const FLinearColor C = It->bCleared ? FLinearColor(0.6f, 0.6f, 0.6f, 0.9f) : FLinearColor(1.f, 0.25f * Pulse, 0.1f, 1.f);
+		const float R = 13 * S;
+		for (int32 k = 0; k < 16; ++k)
+		{
+			const float A0 = k * 2 * PI / 16, A1 = (k + 1) * 2 * PI / 16;
+			DrawLine(M.X + FMath::Cos(A0) * R, M.Y + FMath::Sin(A0) * R, M.X + FMath::Cos(A1) * R, M.Y + FMath::Sin(A1) * R, C, 3 * S);
+		}
+		DrawLine(M.X - 6 * S, M.Y - 6 * S, M.X + 6 * S, M.Y + 6 * S, C, 3 * S); DrawLine(M.X + 6 * S, M.Y - 6 * S, M.X - 6 * S, M.Y + 6 * S, C, 3 * S);
+		const FString N = It->bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(It->CampIndex)) : FString::Printf(TEXT("%s  %d"), Xenia::CampName(It->CampIndex), It->Alive);
+		DrawText(N, C, M.X + 17 * S, M.Y - 9 * S, Med, S * 0.95f);
+	}
 	for (int32 i = 0; i < Xenia::NumRegions; ++i)
 	{
 		const FXeniaRegion& R = Xenia::Region(i);

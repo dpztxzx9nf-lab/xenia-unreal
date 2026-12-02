@@ -5,8 +5,11 @@
 
 class UStaticMeshComponent; class UMaterialInstanceDynamic; class UPointLightComponent;
 
+UENUM()
+enum class ERattlerKind : uint8 { Biter, Spitter, Alpha };
+
 // Six-legged critter with an armored carapace, crystal spines and a glowing rattle tail.
-// Paths around rocks on the navmesh, lunges and bites.
+// Brain: AXeniaRattlerAI (Behavior Tree + EQS). This class is the body: movement, attacks, damage, looks.
 UCLASS()
 class XENIA_API AXeniaRattler : public ACharacter
 {
@@ -19,14 +22,39 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	float Health = 90.f;
+	float MaxHealth = 90.f;
 	UPROPERTY(Replicated) bool bChasing = false;
+	UPROPERTY(ReplicatedUsing = OnRep_Kind) ERattlerKind Kind = ERattlerKind::Biter;
+	UPROPERTY(Replicated) bool bFleeing = false;
+	UPROPERTY(Replicated) uint8 HealthPct = 100;   // for the Alpha's boss bar
+	UPROPERTY(Replicated) int32 CampIndex = -1;
+
+	TWeakObjectPtr<class AXeniaCamp> Camp;   // server only
+	bool bAggro = false;
+	float Scale = 1.f;                       // co-op toughness
+
+	// server: set before FinishSpawning
+	void Setup(ERattlerKind InKind, float InScale, class AXeniaCamp* InCamp, int32 InCampIndex);
+
+	// --- actions used by the behavior tree tasks (server)
+	class AXeniaCharacter* PickTarget(float& OutDist, float MaxDist) const;
+	void Pounce(class AXeniaCharacter* P, float Dt);           // chase + lunge + bite
+	bool CanSpit(const AActor* T) const { return SpitCd <= 0.f && HasLOS(T); }
+	bool HasLOS(const AActor* T) const;
+	void SpitAt(const AActor* T, int32 Count);
+	bool CanSlam() const { return Kind == ERattlerKind::Alpha && SlamCd <= 0.f && SlamT <= 0.f; }
+	void StartSlam();
+	bool IsSlamming() const { return SlamT > 0.f; }
+	void SetFleeing(bool b);
+	float AttackCd = 0.f, SpitCd = 0.f;
 private:
 	UFUNCTION(NetMulticast, Unreliable) void MulticastHurt();
 	UFUNCTION(NetMulticast, Reliable) void MulticastDie();
 	UFUNCTION(NetMulticast, Unreliable) void MulticastBite();
-	class AXeniaCharacter* PickTarget(float& OutDist) const;
-	UStaticMeshComponent* Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Scale, const FRotator& Rot, UMaterialInterface* Mat);
-	void Chase(class AXeniaCharacter* P, float Dist, float Dt);
+	UFUNCTION(NetMulticast, Reliable) void MulticastSlam(bool bHit);
+	UFUNCTION() void OnRep_Kind();
+	void ApplyKind();
+	UStaticMeshComponent* Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Sc, const FRotator& Rot, UMaterialInterface* Mat);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Visual;
 	UPROPERTY() TObjectPtr<class UNavigationInvokerComponent> NavInvoker;
@@ -34,9 +62,30 @@ private:
 	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Tail;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> BodyMat;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlowMat;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> SlamRing;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> SlamMat;
 	TArray<float> HipYaw;
+	FLinearColor BodyCol, GlowCol;
 
-	float Phase = 0.f, AttackCd = 0.f, Flash = 0.f, WanderT = 0.f, Lunge = 0.f, RepathT = 0.f, HurtSndT = 0.f;
-	FVector WanderDir = FVector::ForwardVector;
-	bool bBuilt = false, bAggro = false, bDirect = false;
+	float Phase = 0.f, Flash = 0.f, Lunge = 0.f, RepathT = 0.f, HurtSndT = 0.f, SlamT = 0.f, SlamCd = 3.f, SlamFx = 0.f;
+	bool bBuilt = false, bDirect = false, bKindApplied = false;
+};
+
+// Acid glob. Both sides simulate the same arc from the replicated launch; the server decides hits.
+UCLASS()
+class XENIA_API AXeniaSpit : public AActor
+{
+	GENERATED_BODY()
+public:
+	AXeniaSpit();
+	virtual void BeginPlay() override;
+	virtual void Tick(float Dt) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+	UPROPERTY(Replicated) FVector_NetQuantize100 Vel;
+	UPROPERTY(Replicated) FVector_NetQuantize Origin;
+	float Damage = 11.f;
+	TWeakObjectPtr<AActor> Shooter;
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Ball;
+	float Age = 0.f;
 };

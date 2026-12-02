@@ -2,6 +2,10 @@
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
 #include "XeniaFX.h"
+#include "XeniaRattlerAI.h"
+#include "XeniaCamp.h"
+#include "XeniaLoot.h"
+#include "XeniaGameState.h"
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
@@ -18,6 +22,10 @@
 
 static const FLinearColor RattlerBody(0.42f, 0.09f, 0.04f);
 static const FLinearColor RattlerGlow(0.55f, 1.0f, 0.12f);
+static const FLinearColor SpitterBody(0.16f, 0.04f, 0.22f);
+static const FLinearColor SpitterGlow(1.0f, 0.2f, 0.85f);
+static const FLinearColor AlphaBody(0.07f, 0.02f, 0.02f);
+static const FLinearColor AlphaGlow(1.0f, 0.28f, 0.05f);
 
 AXeniaRattler::AXeniaRattler()
 {
@@ -30,7 +38,7 @@ AXeniaRattler::AXeniaRattler()
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 40.f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	AIControllerClass = AAIController::StaticClass();
+	AIControllerClass = AXeniaRattlerAI::StaticClass();
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	bUseControllerRotationYaw = false;
 	UCharacterMovementComponent* M = GetCharacterMovement();
@@ -46,9 +54,10 @@ AXeniaRattler::AXeniaRattler()
 	Visual->SetRelativeLocation(FVector(0, 0, -12));
 	GetMesh()->SetVisibility(false);
 	Tags.Add(TEXT("Xenia"));
+	BodyCol = RattlerBody; GlowCol = RattlerGlow;
 }
 
-UStaticMeshComponent* AXeniaRattler::Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Scale, const FRotator& Rot, UMaterialInterface* Mat)
+UStaticMeshComponent* AXeniaRattler::Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Sc, const FRotator& Rot, UMaterialInterface* Mat)
 {
 	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, Name);
 	C->SetCanEverAffectNavigation(false);
@@ -56,7 +65,7 @@ UStaticMeshComponent* AXeniaRattler::Part(const TCHAR* Name, USceneComponent* Pa
 	C->SetStaticMesh(InMesh);
 	C->SetRelativeLocation(Loc);
 	C->SetRelativeRotation(Rot);
-	C->SetRelativeScale3D(Scale);
+	C->SetRelativeScale3D(Sc);
 	C->SetMaterial(0, Mat);
 	C->SetCollisionProfileName(TEXT("NoCollision"));
 	C->SetCastShadow(true);
@@ -135,14 +144,67 @@ void AXeniaRattler::BeginPlay()
 		Prev = Seg;
 		Off = FVector(-22, 0, 0);
 	}
-	WanderDir = FRotator(0, FMath::FRand() * 360.f, 0).Vector();
 	bBuilt = true;
+	ApplyKind();
+}
+
+void AXeniaRattler::Setup(ERattlerKind InKind, float InScale, AXeniaCamp* InCamp, int32 InCampIndex)
+{
+	Kind = InKind; Scale = InScale; Camp = InCamp; CampIndex = InCampIndex;
+	MaxHealth = (Kind == ERattlerKind::Alpha ? 2600.f : (Kind == ERattlerKind::Spitter ? 70.f : 90.f)) * Scale;
+	Health = MaxHealth;
+}
+
+void AXeniaRattler::OnRep_Kind() { ApplyKind(); }
+
+void AXeniaRattler::ApplyKind()
+{
+	if (!bBuilt) return;
+	const bool bAlpha = Kind == ERattlerKind::Alpha;
+	BodyCol = bAlpha ? AlphaBody : (Kind == ERattlerKind::Spitter ? SpitterBody : RattlerBody);
+	GlowCol = bAlpha ? AlphaGlow : (Kind == ERattlerKind::Spitter ? SpitterGlow : RattlerGlow);
+	if (bKindApplied || Kind == ERattlerKind::Biter) return;
+	bKindApplied = true;
+	UCharacterMovementComponent* M = GetCharacterMovement();
+	if (Kind == ERattlerKind::Spitter)
+	{
+		Visual->SetRelativeScale3D(FVector(0.9f, 0.9f, 1.05f));
+		M->MaxWalkSpeed = 430.f;
+	}
+	else if (bAlpha)
+	{
+		// the camp leader: twice the size, a crown of burning spines, a ground-slam
+		GetCapsuleComponent()->SetCapsuleSize(90.f, 70.f);
+		Visual->SetRelativeScale3D(FVector(1.95f));
+		Visual->SetRelativeLocation(FVector(0, 0, -45));
+		M->MaxWalkSpeed = 520.f;
+		M->bUseRVOAvoidance = false;
+		AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+		if (Hub)
+		{
+			UStaticMesh* Spike = Hub->Crystal ? Hub->Crystal.Get() : Hub->Cone.Get();
+			for (int32 i = 0; i < 5; ++i)
+				Part(*FString::Printf(TEXT("Crown%d"), i), Visual, Spike, FVector(40 - i * 6, (i - 2) * 11.f, 44), FVector(0.3f, 0.3f, 0.7f), FRotator(-15, 0, (i - 2) * 16.f), GlowMat);
+			if (Hub->Cylinder)
+			{
+				SlamRing = Part(TEXT("SlamRing"), RootComponent, Hub->Cylinder, FVector(0, 0, -68), FVector(10.4f, 10.4f, 0.02f), FRotator::ZeroRotator, nullptr);
+				SlamMat = AXeniaFX::Glow(this, FLinearColor(1.f, 0.15f, 0.03f), 2.f);
+				SlamRing->SetMaterial(0, SlamMat);
+				SlamRing->SetCastShadow(false);
+				SlamRing->SetVisibility(false);
+			}
+		}
+	}
 }
 
 void AXeniaRattler::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaRattler, bChasing);
+	DOREPLIFETIME(AXeniaRattler, Kind);
+	DOREPLIFETIME(AXeniaRattler, bFleeing);
+	DOREPLIFETIME(AXeniaRattler, HealthPct);
+	DOREPLIFETIME(AXeniaRattler, CampIndex);
 }
 
 float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
@@ -155,15 +217,26 @@ float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 		// weak spot: the head end of the body
 		const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
 		const FVector Local = GetActorTransform().InverseTransformPosition(PD.HitInfo.ImpactPoint);
-		bCrit = Local.X > 28.f && Amount > 5.f;
-		if (bCrit) Amount *= Shooter ? Shooter->Weapon().CritMult : 2.f;
+		const bool bAlpha = Kind == ERattlerKind::Alpha;
+		bCrit = Local.X > (bAlpha ? 70.f : 28.f) && (!bAlpha || Local.Z > -10.f) && Amount > 5.f;   // Alpha: only the raised head
+		const float Mult = Shooter ? Shooter->Weapon().CritMult : 2.f;
+		if (bCrit) Amount *= bAlpha ? 1.f + (Mult - 1.f) * 0.6f : Mult;
 	}
+	if (bFleeing) Amount *= 1.5f;   // a broken pack is easy prey
+	if (Kind == ERattlerKind::Alpha && Shooter && Shooter->GunPerk() == Xenia::GP_Hunter) Amount *= 1.f + 0.35f * Shooter->GunPerkF();
+	Amount = FMath::Min(Amount, Health);
 	Health -= Amount;
-	if (Shooter && Amount > 5.f && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f);
+	HealthPct = (uint8)FMath::Clamp(FMath::CeilToInt(100.f * Health / FMath::Max(MaxHealth, 1.f)), 0, 100);
+	if (Shooter && Amount > 3.f && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f);
+	if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(GetController())) AI->OnHurt(Shooter);
+	if (Camp.IsValid()) Camp->OnMemberHurt(this, Shooter);
 	if (Health <= 0.f)
 	{
 		if (Shooter) Shooter->AddKill();
 		MulticastDie();
+		if (Camp.IsValid()) Camp->OnMemberDied(this, Shooter);
+		else AXeniaLootDrop::DropFor(GetWorld(), GetActorLocation(), 0, 0, 0.1f, TEXT("roamer"));
+		DetachFromControllerPendingDestroy();
 		SetLifeSpan(0.05f);
 		SetActorEnableCollision(false);
 	}
@@ -184,7 +257,7 @@ void AXeniaRattler::MulticastHurt_Implementation()
 
 void AXeniaRattler::MulticastDie_Implementation()
 {
-	AXeniaFX::Burst(GetWorld(), GetActorLocation(), RattlerGlow, 70.f, 0.3f, 12);
+	AXeniaFX::Burst(GetWorld(), GetActorLocation(), GlowCol, Kind == ERattlerKind::Alpha ? 160.f : 70.f, 0.3f, Kind == ERattlerKind::Alpha ? 30 : 12);
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->RattlerDeath, GetActorLocation(), 0.8f);
 	if (Visual) Visual->SetVisibility(false, true);
 }
@@ -194,26 +267,40 @@ void AXeniaRattler::MulticastBite_Implementation()
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->Bite, GetActorLocation(), 0.9f);
 }
 
-AXeniaCharacter* AXeniaRattler::PickTarget(float& OutDist) const
+void AXeniaRattler::MulticastSlam_Implementation(bool bHit)
 {
-	AXeniaCharacter* Best = nullptr; OutDist = 1e9f;
+	if (!bHit) { SlamFx = 0.9f; if (SlamRing) SlamRing->SetVisibility(true); return; }
+	SlamFx = 0.f;
+	if (SlamRing) SlamRing->SetVisibility(false);
+	const FVector G = GetActorLocation() - FVector(0, 0, 60);
+	AXeniaFX::Burst(GetWorld(), G, FLinearColor(1.f, 0.35f, 0.08f), 260.f, 0.45f, 26);
+	AXeniaFX::Burst(GetWorld(), G, FLinearColor(0.5f, 0.3f, 0.2f), 180.f, 0.6f, 14);
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) { AXeniaAssetHub::Play(this, Hub->OreCrack, G, 1.f, 0.f); AXeniaAssetHub::Play(this, Hub->Land, G, 1.f, 0.f); }
+}
+
+AXeniaCharacter* AXeniaRattler::PickTarget(float& OutDist, float MaxDist) const
+{
+	AXeniaCharacter* Best = nullptr; OutDist = MaxDist;
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 	{
-		if (It->bDead) continue;
+		if (It->bDead || !It->GetController()) continue;   // the menu preview has no controller
 		const float D = (It->GetActorLocation() - GetActorLocation()).Size2D();
 		if (D < OutDist) { OutDist = D; Best = *It; }
 	}
 	return Best;
 }
 
-void AXeniaRattler::Chase(AXeniaCharacter* P, float Dist, float Dt)
+void AXeniaRattler::Pounce(AXeniaCharacter* P, float Dt)
 {
+	if (!P) return;
 	AAIController* AI = Cast<AAIController>(GetController());
 	const FVector To = P->GetActorLocation() - GetActorLocation();
+	const float Dist = To.Size2D();
 	const FVector Dir = FVector(To.X, To.Y, 0).GetSafeNormal();
-	if (Dist < 380.f || !AI || bDirect)
+	const float Reach = Kind == ERattlerKind::Alpha ? 520.f : 380.f;
+	if (Dist < Reach || !AI || bDirect)
 	{
-		if (AI && Dist < 380.f) AI->StopMovement();
+		if (AI && Dist < Reach) AI->StopMovement();
 		AddMovementInput(Dir, 1.f);
 		if (bDirect) { RepathT -= Dt; if (RepathT <= 0.f) bDirect = false; }
 	}
@@ -227,43 +314,105 @@ void AXeniaRattler::Chase(AXeniaCharacter* P, float Dist, float Dt)
 			if (R == EPathFollowingRequestResult::Failed) { bDirect = true; RepathT = 1.f; }
 		}
 	}
-	if (Dist < 380.f && AttackCd <= 0.f && GetCharacterMovement()->IsMovingOnGround())
+	if (Kind == ERattlerKind::Alpha) return;   // the Alpha slams and spits instead of lunging
+	if (Dist < Reach && AttackCd <= 0.f && GetCharacterMovement()->IsMovingOnGround())
 	{
 		LaunchCharacter(Dir * 900.f + FVector(0, 0, 380.f), true, true);
-		AttackCd = 1.6f;
+		AttackCd = 2.0f;
 		Lunge = 0.45f;
 	}
 	if (Lunge > 0.f && Dist < 140.f)
 	{
-		UGameplayStatics::ApplyDamage(P, 10.f, GetController(), this, nullptr);
+		UGameplayStatics::ApplyDamage(P, 8.f * (Scale > 1.f ? 1.15f : 1.f), GetController(), this, nullptr);
 		MulticastBite();
 		Lunge = 0.f;
 	}
+}
+
+bool AXeniaRattler::HasLOS(const AActor* T) const
+{
+	if (!T) return false;
+	FHitResult H;
+	FCollisionQueryParams Q(TEXT("SpitLOS"), false, this);
+	Q.AddIgnoredActor(T);
+	return !GetWorld()->LineTraceSingleByChannel(H, GetActorLocation() + FVector(0, 0, 50), T->GetActorLocation() + FVector(0, 0, 40), ECC_Visibility, Q);
+}
+
+void AXeniaRattler::SpitAt(const AActor* T, int32 Count)
+{
+	if (!T) return;
+	SpitCd = Kind == ERattlerKind::Alpha ? 2.8f : 2.2f;
+	const FVector From = GetActorLocation() + GetActorForwardVector() * 60.f * Visual->GetRelativeScale3D().X + FVector(0, 0, 40);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FVector Aim = T->GetActorLocation() + FVector(0, 0, 20) + T->GetVelocity() * 0.35f;
+		if (i > 0) Aim += FVector(FMath::FRandRange(-220.f, 220.f), FMath::FRandRange(-220.f, 220.f), 0);
+		const float Dist = FVector::Dist(From, Aim);
+		const float Tof = FMath::Clamp(Dist / 1500.f, 0.35f, 1.5f);
+		const FVector G(0, 0, -980.f * 0.6f);
+		const FVector V = (Aim - From) / Tof - 0.5f * G * Tof;
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AXeniaSpit* S = GetWorld()->SpawnActorDeferred<AXeniaSpit>(AXeniaSpit::StaticClass(), FTransform(From), this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!S) continue;
+		S->Vel = V; S->Origin = From; S->Shooter = this;
+		S->Damage = (Kind == ERattlerKind::Alpha ? 10.f : 8.f) * (Scale > 1.f ? 1.15f : 1.f);
+		S->FinishSpawning(FTransform(From));
+	}
+	MulticastBite();
+}
+
+void AXeniaRattler::StartSlam()
+{
+	if (!CanSlam()) return;
+	SlamT = 0.9f;   // telegraph: the ring glows, then the ground cracks
+	SlamCd = 5.f;
+	if (AAIController* AI = Cast<AAIController>(GetController())) AI->StopMovement();
+	MulticastSlam(false);
+}
+
+void AXeniaRattler::SetFleeing(bool b)
+{
+	bFleeing = b;
+	GetCharacterMovement()->MaxWalkSpeed = b ? 640.f : (Kind == ERattlerKind::Alpha ? 520.f : (Kind == ERattlerKind::Spitter ? 430.f : 470.f));
 }
 
 void AXeniaRattler::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!bBuilt) return;
-	AttackCd -= Dt; Flash -= Dt; WanderT -= Dt; Lunge -= Dt; HurtSndT -= Dt;
+	AttackCd -= Dt; SpitCd -= Dt; SlamCd -= Dt; Flash -= Dt; Lunge -= Dt; HurtSndT -= Dt;
 
-	if (HasAuthority())
+	if (HasAuthority() && SlamT > 0.f)
 	{
-		float Dist = 0.f;
-		AXeniaCharacter* P = PickTarget(Dist);
-		bChasing = P && (Dist < 3200.f || bAggro);
-		if (bChasing) Chase(P, Dist, Dt);
+		SlamT -= Dt;
+		if (SlamT <= 0.f)
+		{
+			for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+			{
+				if (It->bDead) continue;
+				const FVector D = It->GetActorLocation() - GetActorLocation();
+				if (D.Size2D() < 520.f && FMath::Abs(D.Z) < 250.f)
+				{
+					UGameplayStatics::ApplyDamage(*It, 26.f * Scale, GetController(), this, nullptr);
+					It->LaunchCharacter(D.GetSafeNormal2D() * 900.f + FVector(0, 0, 450.f), true, true);
+				}
+			}
+			MulticastSlam(true);
+		}
 	}
-	if (HasAuthority() && !bChasing)
+	if (SlamFx > 0.f && SlamRing)
 	{
-		if (WanderT <= 0.f) { WanderDir = FRotator(0, FMath::FRand() * 360.f, 0).Vector(); WanderT = FMath::FRandRange(2.f, 4.f); }
-		if (WanderT > 1.f) AddMovementInput(WanderDir, 0.35f);
+		SlamFx -= Dt;
+		const float A = 1.f - FMath::Clamp(SlamFx / 0.9f, 0.f, 1.f);
+		SlamRing->SetRelativeScale3D(FVector(10.4f * (0.25f + 0.75f * A), 10.4f * (0.25f + 0.75f * A), 0.02f));
+		if (SlamMat) SlamMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.15f, 0.03f) * (1.5f + 6.f * A * (0.6f + 0.4f * FMath::Sin(A * 40.f))));
+		if (SlamFx <= 0.f) SlamRing->SetVisibility(false);
 	}
 
 	// procedural skitter: alternating tripod gait
 	const float Speed = GetVelocity().Size2D();
 	const float Amt = FMath::Clamp(Speed / 300.f, 0.12f, 1.f);
-	Phase += Dt * (5.f + Speed * 0.035f);
+	Phase += Dt * (5.f + Speed * 0.035f) / (Kind == ERattlerKind::Alpha ? 1.6f : 1.f);
 	for (int32 i = 0; i < Hips.Num(); ++i)
 	{
 		const float Ph = Phase + (((i % 2) + (i / 2)) % 2) * PI;
@@ -271,10 +420,70 @@ void AXeniaRattler::Tick(float Dt)
 		const float Lift = FMath::Max(0.f, FMath::Cos(Ph)) * 14.f * Amt;
 		Hips[i]->SetRelativeRotation(FRotator(Lift, HipYaw[i] + Swing, 0));
 	}
-	const float Rattle = FMath::Sin(GetWorld()->GetTimeSeconds() * (bChasing ? 42.f : 6.f));
+	const float Rattle = FMath::Sin(GetWorld()->GetTimeSeconds() * (bFleeing ? 60.f : (bChasing ? 42.f : 6.f)));
 	for (int32 i = 0; i < Tail.Num(); ++i)
 		Tail[i]->SetRelativeRotation(FRotator((i == 0 ? 20.f : 22.f) + (i == 3 ? Rattle * 10.f : 0.f), Rattle * (bChasing ? 5.f : 2.f), 0));
-	Visual->SetRelativeLocation(FVector(0, 0, -12 + FMath::Abs(FMath::Sin(Phase * 2.f)) * 3.f * Amt));
-	if (BodyMat) BodyMat->SetVectorParameterValue(TEXT("Color"), Flash > 0.f ? FLinearColor(3, 3, 3) : RattlerBody);
-	if (GlowMat) GlowMat->SetVectorParameterValue(TEXT("Color"), RattlerGlow * (bChasing ? 1.6f + 1.0f * FMath::Abs(Rattle) : 0.9f));
+	const float BaseZ = Kind == ERattlerKind::Alpha ? -45.f : -12.f;
+	Visual->SetRelativeLocation(FVector(0, 0, BaseZ + FMath::Abs(FMath::Sin(Phase * 2.f)) * 3.f * Amt));
+	if (BodyMat) BodyMat->SetVectorParameterValue(TEXT("Color"), Flash > 0.f ? FLinearColor(3, 3, 3) : BodyCol);
+	// fleeing: the glow gutters out; chasing: it pulses hot
+	const float GlowAmt = bFleeing ? 0.35f + 0.3f * FMath::Abs(Rattle) : (bChasing ? 1.6f + 1.0f * FMath::Abs(Rattle) : 0.9f);
+	if (GlowMat) GlowMat->SetVectorParameterValue(TEXT("Color"), GlowCol * GlowAmt);
+}
+
+// ---------------------------------------------------------------- spit
+AXeniaSpit::AXeniaSpit()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	SetReplicateMovement(false);
+	Ball = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ball"));
+	RootComponent = Ball;
+	Ball->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Ball->SetCanEverAffectNavigation(false);
+	Ball->SetCastShadow(false);
+	InitialLifeSpan = 3.f;
+}
+
+void AXeniaSpit::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaSpit, Vel);
+	DOREPLIFETIME(AXeniaSpit, Origin);
+}
+
+void AXeniaSpit::BeginPlay()
+{
+	Super::BeginPlay();
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
+	{
+		Ball->SetStaticMesh(Hub->Sphere);
+		Ball->SetWorldScale3D(FVector(0.24f));
+		Ball->SetMaterial(0, AXeniaFX::Glow(this, FLinearColor(0.9f, 0.25f, 1.f), 6.f));
+	}
+	if (!HasAuthority()) SetActorLocation(Origin);
+}
+
+void AXeniaSpit::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	Age += Dt;
+	const FVector From = GetActorLocation();
+	FVector V = Vel; V.Z -= 980.f * 0.6f * Dt; Vel = V;
+	const FVector To = From + V * Dt;
+	if (HasAuthority())
+	{
+		FHitResult H;
+		FCollisionQueryParams Q(TEXT("Spit"), false, this);
+		if (Shooter.IsValid()) Q.AddIgnoredActor(Shooter.Get());
+		if (GetWorld()->SweepSingleByChannel(H, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(28.f), Q))
+		{
+			if (AXeniaCharacter* P = Cast<AXeniaCharacter>(H.GetActor()))
+				UGameplayStatics::ApplyDamage(P, Damage, nullptr, Shooter.IsValid() ? Shooter.Get() : this, nullptr);
+			AXeniaFX::Burst(GetWorld(), H.ImpactPoint, FLinearColor(0.9f, 0.25f, 1.f), 60.f, 0.3f, 8);
+			Destroy();
+			return;
+		}
+	}
+	SetActorLocation(To);
 }

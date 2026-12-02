@@ -48,7 +48,13 @@ public:
 
 	bool bAiming() const { return bFiring || bBeam || AimHold > 0.f; }
 	float SpreadDeg() const { return Spread; }
-	const FXeniaWeapon& Weapon() const { return Xenia::Weapon(Loadout.Weapon); }
+	const FXeniaWeapon& Weapon() const { return CurWeapon; }
+	int32 WeaponType() const { return Loadout.bLootGun ? Loadout.Gun.Type : Loadout.Weapon; }
+	int32 GunPerk() const { return Loadout.bLootGun ? Loadout.Gun.Perk : -1; }
+	float GunPerkF() const { return Loadout.bLootGun ? Xenia::GunPerkStrength(Loadout.Gun) : 0.f; }
+	FString WeaponLabel() const;
+	FLinearColor WeaponColor() const { return Loadout.bLootGun ? Xenia::RarityColor(Loadout.Gun.Rarity) : FLinearColor(1, 0.7f, 0.35f); }
+	void RefreshWeapon();
 	FString DisplayName() const { return Loadout.Name.IsEmpty() ? TEXT("Prospector") : Loadout.Name; }
 
 	// server-side helpers
@@ -69,6 +75,10 @@ public:
 
 	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill);
 	UFUNCTION(Client, Unreliable) void ClientHurt(float Amount, FVector_NetQuantize From);
+	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G);
+	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
+	FString LootToast; FLinearColor LootColor = FLinearColor::White; float LootToastT = 0.f;
+	void SetPreviewPose();
 
 private:
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
@@ -115,4 +125,6 @@ private:
 	int32 AppliedBody = -1;
 	bool bRemoteSprint = false, bRemoteAim = false, bSentSprint = false, bSentAim = false;
 	float LastServerShot = -10.f;
+	FXeniaWeapon CurWeapon = Xenia::Weapon(0);
+	int32 ServerShotCount = 0;
 };

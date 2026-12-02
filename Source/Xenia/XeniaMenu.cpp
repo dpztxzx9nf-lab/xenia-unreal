@@ -4,6 +4,8 @@
 #include "XeniaTypes.h"
 #include "XeniaGameState.h"
 #include "XeniaOreNode.h"
+#include "XeniaCamp.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -174,7 +176,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 {
 	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
 	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
-	const FString Profile = FString::Printf(TEXT("%s   |   %s   |   %s"), *L.Name, Xenia::Weapon(L.Weapon).Name, Xenia::PerkName(L.Perk));
+	const FString Profile = FString::Printf(TEXT("%s   |   %s   |   %s   |   ARMORY %d   |   CAMPS CLEARED %d"), *L.Name, L.bLootGun ? *Xenia::GunName(L.Gun) : Xenia::Weapon(L.Weapon).Name, Xenia::PerkName(L.Perk), UXeniaSave::Get()->Armory.Num(), UXeniaSave::Get()->CampsCleared);
 	FString& Notice = UXeniaSave::PendingNotice();
 	const FString NoticeNow = Notice; Notice.Reset();
 	return SNew(SOverlay)
@@ -298,14 +300,14 @@ TSharedRef<SWidget> SXeniaMenu::BuildLoadout()
 		const FXeniaWeapon& W = Xenia::Weapon(i);
 		Weapons->AddSlot().AutoWidth().Padding(0, 0, 14, 0)
 		[
-			SNew(SBox).WidthOverride(300).HeightOverride(236)
+			SNew(SBox).WidthOverride(300).HeightOverride(206)
 			[
-				SNew(SButton).ButtonStyle(&Style(S->Loadout.Weapon == i ? 2 : 0)).ContentPadding(FMargin(18, 16))
-				.OnClicked_Lambda([this, i, O]() { UXeniaSave::Get()->Loadout.Weapon = i; UXeniaSave::Store(); if (O.IsValid()) O->RefreshPreview(); Show(EScreen::Loadout); return FReply::Handled(); })
+				SNew(SButton).ButtonStyle(&Style(!S->Loadout.bLootGun && S->Loadout.Weapon == i ? 2 : 0)).ContentPadding(FMargin(18, 14))
+				.OnClicked_Lambda([this, i, O]() { UXeniaSave::Get()->Loadout.Weapon = i; UXeniaSave::Get()->Loadout.bLootGun = false; UXeniaSave::Store(); if (O.IsValid()) O->RefreshPreview(); Show(EScreen::Loadout); return FReply::Handled(); })
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()[ Label(W.Name, 21) ]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 10)[ SNew(SBox).HeightOverride(58)[ Label(W.Blurb, 13, Dim, false, true) ] ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 6)[ SNew(SBox).HeightOverride(40)[ Label(W.Blurb, 12, Dim, false, true) ] ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("DAMAGE"), W.BarDamage) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("FIRE RATE"), W.BarRate) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("RANGE"), W.BarRange) ]
@@ -319,7 +321,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildLoadout()
 	{
 		Perks->AddSlot().AutoWidth().Padding(0, 0, 12, 0)
 		[
-			SNew(SBox).WidthOverride(219).HeightOverride(112)
+			SNew(SBox).WidthOverride(219).HeightOverride(96)
 			[
 				SNew(SButton).ButtonStyle(&Style(S->Loadout.Perk == i ? 2 : 0)).ContentPadding(FMargin(16, 12))
 				.OnClicked_Lambda([this, i]() { UXeniaSave::Get()->Loadout.Perk = i; UXeniaSave::Store(); Show(EScreen::Loadout); return FReply::Handled(); })
@@ -331,11 +333,43 @@ TSharedRef<SWidget> SXeniaMenu::BuildLoadout()
 			]
 		];
 	}
+	// Armory: guns found on Xenia, best first. Clicking one carries it instead of the stock weapon.
+	TArray<FXeniaGun> Guns = S->Armory;
+	Guns.Sort([](const FXeniaGun& A, const FXeniaGun& B) { return Xenia::GunScore(A) > Xenia::GunScore(B); });
+	TSharedRef<SScrollBox> Armory = SNew(SScrollBox).Orientation(Orient_Horizontal);
+	for (const FXeniaGun& G : Guns)
+	{
+		const FLinearColor RC = Xenia::RarityColor(G.Rarity);
+		const FXeniaWeapon St = Xenia::GunStats(G);
+		const bool bOn = S->Loadout.bLootGun && S->Loadout.Gun == G;
+		Armory->AddSlot().Padding(0, 0, 10, 0)
+		[
+			SNew(SBox).WidthOverride(236).HeightOverride(150)
+			[
+				SNew(SButton).ButtonStyle(&Style(bOn ? 2 : 0)).ContentPadding(FMargin(14, 10))
+				.OnClicked_Lambda([this, G, O]() { UXeniaSave::Get()->Loadout.bLootGun = true; UXeniaSave::Get()->Loadout.Gun = G; UXeniaSave::Store(); if (O.IsValid()) O->RefreshPreview(); Show(EScreen::Loadout); return FReply::Handled(); })
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[ SNew(SBox).HeightOverride(4)[ SNew(SImage).Image(White()).ColorAndOpacity(RC) ] ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[ Label(Xenia::GunName(G), 16, RC) ]
+					+ SVerticalBox::Slot().AutoHeight()[ Label(FString::Printf(TEXT("%s  -  %s"), Xenia::RarityName(G.Rarity), Xenia::MakerName(G.Maker)), 12, Dim, false) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[ Label(Xenia::GunPerkName(G.Perk), 13, Orange) ]
+					+ SVerticalBox::Slot().AutoHeight()[ SNew(SBox).HeightOverride(34)[ Label(Xenia::GunPerkBlurb(G), 11, Dim, false, true) ] ]
+					+ SVerticalBox::Slot().AutoHeight()[ Label(FString::Printf(TEXT("DMG %.0f%s   RATE %.1f/s"), St.Damage, St.Pellets > 1 ? *FString::Printf(TEXT("x%d"), St.Pellets) : TEXT(""), St.Rate), 12, Txt, false) ]
+				]
+			]
+		];
+	}
+	TSharedRef<SWidget> ArmoryBody = Guns.Num() > 0
+		? StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(940).HeightOverride(150)[ Armory ])
+		: StaticCastSharedRef<SWidget>(Label(TEXT("Empty. Rattler camps drop guns: three makers, five rarities, one perk each. Kill an Alpha for a Rare or better."), 13, Dim, false, true));
 	return Panel(TEXT("LOADOUT"),
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[ Label(TEXT("WEAPON"), 14, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[ Label(TEXT("STOCK WEAPON"), 14, Orange) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Weapons ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 10)[ Label(TEXT("PERK"), 14, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 10)[ Label(FString::Printf(TEXT("ARMORY  -  %d FOUND"), Guns.Num()), 14, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight()[ ArmoryBody ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 10)[ Label(TEXT("PERK"), 14, Orange) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Perks ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)[ Label(TEXT("Saved automatically. Applies to Solo, Co-op and Duels."), 13, Dim, false) ],
 		1010.f);
@@ -437,6 +471,18 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 			[ Label(R.bLocked ? FString::Printf(TEXT("%s  (locked)"), R.Name) : FString(R.Name).ToUpper(), R.bLocked ? 12 : 13, R.bLocked ? Dim : Txt) ]
 		];
 	}
+	// Rattler camps (live state in a match, fixed spots from the main menu)
+	for (int32 i = 0; i < Xenia::NumCamps; ++i)
+	{
+		bool bCleared = false;
+		if (Owner.IsValid()) for (TActorIterator<AXeniaCamp> It(Owner->GetWorld()); It; ++It) if (It->CampIndex == i) bCleared = It->bCleared;
+		const FVector2D P = Xenia::MapUV(FVector(Xenia::CampSpot(i), 0.f)) * Sz;
+		const FLinearColor C = bCleared ? Dim : Red;
+		Marks->AddSlot().Position(P).Size(FVector2D(18, 18)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[ SNew(SImage).Image(White()).ColorAndOpacity(C).RenderTransform(FSlateRenderTransform(FQuat2D(PI / 4))).RenderTransformPivot(FVector2D(0.5f, 0.5f)) ];
+		Marks->AddSlot().Position(P + FVector2D(0, 22)).Size(FVector2D(200, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[ SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(6, 2)).HAlign(HAlign_Center)[ Label(bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(i)) : FString(Xenia::CampName(i)).ToUpper(), 11, C) ] ];
+	}
 	const FVector2D Home = Xenia::MapUV(FVector::ZeroVector) * Sz;
 	Marks->AddSlot().Position(Home + FVector2D(0, 30)).Size(FVector2D(160, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ Label(TEXT("YOU LAND HERE"), 12, Orange) ];
 	Marks->AddSlot().Position(Home).Size(FVector2D(14, 14)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ SNew(SImage).Image(White()).ColorAndOpacity(Orange) ];
@@ -452,7 +498,13 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 			+ SVerticalBox::Slot().AutoHeight()[ Label(R.Desc, 13, R.bLocked ? FLinearColor(0.5f, 0.5f, 0.55f) : Dim, false, true) ]
 		];
 	}
-	List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Label(TEXT("Diamonds are ore nodes. In a match press M for the live map."), 13, Cyan, false, true) ];
+	List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("RATTLER CAMPS"), 17, Red) ]
+		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("Burrow, Shelf and Dune camps. Each has an Alpha: kill it and the pack breaks and runs. Alphas drop Rare or better guns; a cleared camp leaves a loot cache and refills in a few minutes."), 13, Dim, false, true) ]
+	];
+	List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Label(TEXT("Small diamonds are ore nodes, red diamonds are camps. In a match press M for the live map."), 13, Cyan, false, true) ];
 	return Panel(TEXT("MAP OF XENIA"),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()
@@ -481,6 +533,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildPause()
 	return Panel(TEXT("MENU"),
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("RESUME"), [O]() { if (O.IsValid()) O->ClosePause(); }, 420, 60, 1, 20) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("LOADOUT & ARMORY"), [this]() { Show(EScreen::Loadout); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10)[ Button(TEXT("MAIN MENU"), [O]() { if (O.IsValid()) O->ToMainMenu(); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("QUIT XENIA"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 420, 56, 3) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0)[ Label(Info, 14, Orange, false, true) ]

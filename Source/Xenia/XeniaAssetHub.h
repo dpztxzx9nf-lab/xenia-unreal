@@ -14,6 +14,7 @@ public:
 	UPROPERTY(EditAnywhere) TObjectPtr<USkeletalMesh> CharMesh;
 	UPROPERTY(EditAnywhere) TObjectPtr<USkeletalMesh> CharMeshAlt;
 	UPROPERTY(EditAnywhere) TSubclassOf<UAnimInstance> CharAnim;
+	UPROPERTY(EditAnywhere) TObjectPtr<class UAnimSequenceBase> RelaxedIdle;   // menu preview: rifle carried low at the side
 	UPROPERTY(EditAnywhere) TObjectPtr<UStaticMesh> GunMesh;
 	UPROPERTY(EditAnywhere) TObjectPtr<UStaticMesh> Sphere;
 	UPROPERTY(EditAnywhere) TObjectPtr<UStaticMesh> Cylinder;
