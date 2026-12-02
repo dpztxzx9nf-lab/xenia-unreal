@@ -79,3 +79,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   pair steps when a client is in, then a screenshot vantage). Test profiles (XeniaProfile_Test*) get seeded ore; real
   profiles never do. basetest.ps1 (-Keep -Args2 "-XeniaOfflineSim=1800" for the reload/offline run);
   net.ps1 -HostArgs "-XeniaBaseTest" -ShotAt "40,70,100,140" for co-op (host waits up to 75 s for the client).
+- Turrets skip Rattlers of a camp that is still asleep: shooting a wandering member woke Shelf Camp (~35 m away) and its
+  Alpha hunted the player at the base. Turrets defend; they don't start fights.
+- Packaged verification: ship4 runs menu, camp, cave, base (fresh XeniaProfile_Test.sav) and duel. shiptests.ps1 -Only base,duel
+  reruns the packaged tests without repackaging.
