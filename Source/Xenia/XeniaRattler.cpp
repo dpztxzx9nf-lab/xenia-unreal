@@ -487,7 +487,7 @@ void AXeniaSpit::Tick(float Dt)
 				UE_LOG(LogTemp, Log, TEXT("XeniaSpitHit origin=%s at=%s"), *Origin.ToCompactString(), *H.ImpactPoint.ToCompactString());
 				UGameplayStatics::ApplyDamage(P, Damage, nullptr, Shooter.IsValid() ? Shooter.Get() : this, nullptr);
 			}
-			AXeniaFX::Burst(GetWorld(), H.ImpactPoint, FLinearColor(0.9f, 0.25f, 1.f), 60.f, 0.3f, 8);
+			AXeniaFX::Burst(GetWorld(), H.ImpactPoint, FLinearColor(0.9f, 0.25f, 1.f), 26.f, 0.18f, 12);   // small core: a 60 cm unlit ball read as a flat pink disc on screen
 			Destroy();
 			return;
 		}
