@@ -480,7 +480,8 @@ void AXeniaGameMode::TickCampTest(float Dt)
 	TestStuckT += Dt;
 	if (TestStuckT > 1.5f) { if (FVector::Dist2D(P->GetActorLocation(), TestLastPos) < 60.f) P->Jump(); TestLastPos = P->GetActorLocation(); TestStuckT = 0.f; }
 	auto Ground = [&](const FVector& At) { FVector G; GroundAt(FVector2D(At), G); return G; };
-	if ((DemoT > 3.f && DemoT - Dt <= 3.f) || (TestIdleT > 0.f && (TestIdleT -= Dt) <= 0.f))
+	const bool bReady = DemoT > 3.f && (Mode != EXeniaMode::Coop || HumanCount() >= 2 || DemoT > 45.f);   // co-op: wait for the second player
+	if ((bReady && !bTestStarted) || (TestIdleT > 0.f && (TestIdleT -= Dt) <= 0.f))
 	{
 		// drop in 2.2 km from the camp, facing it
 		const FVector C = Camp->GetActorLocation();
@@ -488,9 +489,10 @@ void AXeniaGameMode::TickCampTest(float Dt)
 		const FVector At = Ground(C + Dir * 2200.f) + FVector(0, 0, 120);
 		P->TeleportTo(At, (C - At).Rotation());
 		PC->SetControlRotation(FRotator(0, (C - At).Rotation().Yaw, 0));
-		UE_LOG(LogXenia, Log, TEXT("XeniaCampTest go camp=%s"), Xenia::CampName(TestCamp));
+		bTestStarted = true;
+		UE_LOG(LogXenia, Log, TEXT("XeniaCampTest go camp=%s humans=%d"), Xenia::CampName(TestCamp), HumanCount());
 	}
-	if (DemoT < 3.5f || TestIdleT > 0.f) return;
+	if (!bTestStarted || TestIdleT > 0.f) return;
 	const FVector Me = P->GetActorLocation();
 	// walk along a navmesh path (straight lines get stuck on camp rocks)
 	auto Steer = [&](const FVector& T) -> FVector

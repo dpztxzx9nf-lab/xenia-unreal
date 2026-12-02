@@ -132,6 +132,7 @@ void AXeniaCamp::Populate()
 		SpawnMember(Kind, FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * 480.f);
 	}
 	Alive = (uint8)Members.Num();
+	PopHumans = Humans;
 	UE_LOG(LogXeniaCamp, Log, TEXT("XeniaCamp populate camp=%s members=%d humans=%d"), Xenia::CampName(CampIndex), Members.Num(), Humans);
 }
 
@@ -226,6 +227,18 @@ void AXeniaCamp::Tick(float Dt)
 		}
 		return;
 	}
+	// the cousin joined while this camp was sleeping: grow the pack to co-op size
+	if (!bAlert)
+		if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>())
+			if (GM->HumanCount() > PopHumans)
+			{
+				PopHumans = GM->HumanCount();
+				SpawnMember((int32)ERattlerKind::Biter, FVector2D(-520.f, 260.f));
+				SpawnMember((int32)ERattlerKind::Spitter, FVector2D(300.f, -520.f));
+				int32 N = 0; for (TWeakObjectPtr<AXeniaRattler>& W : Members) if (W.IsValid() && W->Health > 0.f) ++N;
+				Alive = (uint8)N;
+				UE_LOG(LogXeniaCamp, Log, TEXT("XeniaCamp grow camp=%s members=%d humans=%d"), Xenia::CampName(CampIndex), N, PopHumans);
+			}
 	ScanT -= Dt;
 	if (ScanT <= 0.f && !bAlert)
 	{

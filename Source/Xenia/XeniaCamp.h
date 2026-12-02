@@ -39,4 +39,5 @@ private:
 	UPROPERTY() TObjectPtr<class UPointLightComponent> NestLight;
 	float RespawnT = 0.f, ScanT = 0.f, PopulateT = 1.5f;
 	bool bPropsBuilt = false;
+	int32 PopHumans = 1;
 };

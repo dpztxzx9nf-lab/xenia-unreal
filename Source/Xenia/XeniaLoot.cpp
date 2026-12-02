@@ -84,7 +84,7 @@ void AXeniaLootDrop::Tick(float Dt)
 		AXeniaCharacter* P = *It;
 		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
 		if (For && For != P) continue;
-		if (FVector::DistSquared(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f) continue;
+		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
 		P->ClientGetLoot(Gun);
 		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s %s %s %s by %s"), Xenia::RarityName(Gun.Rarity), *Xenia::GunName(Gun), Xenia::GunPerkName(Gun.Perk), *GetName(), *P->DisplayName());
 		Destroy();
@@ -112,8 +112,15 @@ void AXeniaLootDrop::DropFor(UWorld* W, const FVector& Loc, int32 MinRarity, int
 		if (R.FRand() > Chance) continue;
 		const FXeniaGun G = Xenia::RollGun(R, MinRarity, Luck + (bCoop ? 1 : 0));
 		const FVector Off = bCoop ? FVector(0, (i++ == 0 ? -90.f : 90.f), 0) : FVector::ZeroVector;
+		// settle on the ground (the corpse may have died mid-lunge or on a slope)
+		FVector At = Loc + Off;
+		{
+			FHitResult GH; FCollisionQueryParams GQ(TEXT("LootGround"), false);
+			for (AXeniaCharacter* HH : Humans) GQ.AddIgnoredActor(HH);
+			if (W->LineTraceSingleByChannel(GH, At + FVector(0, 0, 300), At - FVector(0, 0, 3000), ECC_WorldStatic, GQ)) At = GH.ImpactPoint + FVector(0, 0, 30);
+		}
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AXeniaLootDrop* D = W->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), FTransform(Loc + Off));
+		AXeniaLootDrop* D = W->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), FTransform(At));
 		if (!D) continue;
 		D->Gun = G;
 		if (bCoop)
@@ -123,7 +130,7 @@ void AXeniaLootDrop::DropFor(UWorld* W, const FVector& Loc, int32 MinRarity, int
 			D->SetOwner(H->GetController());
 			D->bOnlyRelevantToOwner = true;
 		}
-		D->FinishSpawning(FTransform(Loc + Off));
+		D->FinishSpawning(FTransform(At));
 		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot drop why=%s rarity=%s gun=%s perk=%s for=%s"), Why, Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), *H->DisplayName());
 	}
 }
