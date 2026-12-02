@@ -7,6 +7,7 @@ void AXeniaGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaGameState, Mode);
 	DOREPLIFETIME(AXeniaGameState, Humans);
 	DOREPLIFETIME(AXeniaGameState, bRange);
+	DOREPLIFETIME(AXeniaGameState, bPvP);
 	DOREPLIFETIME(AXeniaGameState, Banner);
 	DOREPLIFETIME(AXeniaGameState, BannerUntil);
 	DOREPLIFETIME(AXeniaGameState, Feed);

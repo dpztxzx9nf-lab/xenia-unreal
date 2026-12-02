@@ -1,4 +1,7 @@
 #include "XeniaPlayerController.h"
+#include "XeniaTelemetry.h"
+#include "XeniaUpdate.h"
+#include "XeniaV07Test.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
@@ -68,11 +71,13 @@ static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const F
 	}
 	UXeniaSave::PendingNotice() = M;
 	UE_LOG(LogTemp, Warning, TEXT("XeniaNetFail type=%d %s"), (int32)T, *M);
+	XeniaTelemetry::Event(TEXT("net_fail"), { { TEXT("type"), FString::FromInt((int32)T) }, { TEXT("error"), Err.Left(160) } });
 }
 static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
 {
 	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't reach the Xenia server: %s. Try again in a minute."), *Err);
 	UE_LOG(LogTemp, Warning, TEXT("XeniaTravelFail type=%d %s"), (int32)T, *Err);
+	XeniaTelemetry::Event(TEXT("travel_fail"), { { TEXT("type"), FString::FromInt((int32)T) }, { TEXT("error"), Err.Left(160) } });
 }
 
 void AXeniaPlayerController::BeginPlay()
@@ -94,8 +99,12 @@ void AXeniaPlayerController::BeginPlay()
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
 	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
+	AXeniaV07Test::MaybeStart(this);   // -XeniaV07Test: PvP, magazines on gun swaps, updater, telemetry, frame cap
+	XeniaTelemetry::SessionStart();
+	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)
 	{
+		XeniaUpdate::StartCheck();   // automatic updates: a newer release on GitHub installs itself from the menu
 		SetupShowcase();
 		OpenMenu(false);
 		static bool bJoinTried = false;
@@ -187,7 +196,7 @@ void AXeniaPlayerController::ClosePause()
 	SetShowMouseCursor(false);
 }
 
-void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo?range=1")); }
+void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); XeniaTelemetry::TravelStarted(); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo?range=1")); }
 void AXeniaPlayerController::JoinServer()
 {
 	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }
@@ -200,6 +209,7 @@ void AXeniaPlayerController::JoinServer()
 		if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
 		UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin server %s (signed in)"), *A);   // the ticket itself is never logged
 		UXeniaSave::SetServerSession(true);
+		XeniaTelemetry::TravelStarted(); XeniaTelemetry::Event(TEXT("join"), {});
 		Self->ClientTravel(A + TEXT("?XT=") + Ticket, TRAVEL_Absolute);
 	});
 }

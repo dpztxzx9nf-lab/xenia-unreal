@@ -244,5 +244,26 @@ void SetWindowMode(int32 M)
 bool VSync() { UGameUserSettings* G = GUS(); return G && G->IsVSyncEnabled(); }
 void SetVSync(bool b) { if (UGameUserSettings* G = GUS()) { G->SetVSyncEnabled(b); G->ApplySettings(false); G->SaveSettings(); } }
 
-void ApplyStartup() { SetVolume(Volume()); ApplyRaw(); }
+// frame rate limit (v0.7): a steady cap keeps frame times even and the laptop cooler than running flat out.
+// 0 = unlimited. First run (no choice made yet) starts at 240.
+static const int32 FpsCaps[] = { 60, 120, 144, 165, 240, 0 };
+int32 NumFpsCaps() { return UE_ARRAY_COUNT(FpsCaps); }
+int32 FpsCapValue(int32 I) { return FpsCaps[FMath::Clamp(I, 0, NumFpsCaps() - 1)]; }
+int32 FpsCapIndex()
+{
+	int32 I = 4; if (GConfig) GConfig->GetInt(Sec, TEXT("FpsCap"), I, GGameUserSettingsIni);
+	return FMath::Clamp(I, 0, NumFpsCaps() - 1);
+}
+void SetFpsCapIndex(int32 I)
+{
+	I = FMath::Clamp(I, 0, NumFpsCaps() - 1);
+	PutI(TEXT("FpsCap"), I);
+	if (UGameUserSettings* G = GUS()) { G->SetFrameRateLimit((float)FpsCapValue(I)); G->ApplySettings(false); G->SaveSettings(); }
+}
+
+void ApplyStartup()
+{
+	SetVolume(Volume()); ApplyRaw();
+	if (UGameUserSettings* G = GUS()) { G->SetFrameRateLimit((float)FpsCapValue(FpsCapIndex())); G->ApplyNonResolutionSettings(); }
+}
 }

@@ -127,7 +127,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.6");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.7");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 3;
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
@@ -138,6 +138,9 @@ namespace Xenia
 	// address the main menu's JOIN XENIA button uses ([/Script/Xenia.Server] Address in DefaultGame.ini, or -XeniaServerAddr=)
 	XENIA_API FString ServerAddress();
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
+	// ---- open PvP (v0.7): players can hurt each other anywhere except the safe zone around the landing site
+	constexpr float SafeZoneRadius = 3200.f;   // 32 m around the world spawn (0, 0)
+	inline bool InSafeZone(const FVector& P) { return FVector2D(P.X, P.Y).SizeSquared() < SafeZoneRadius * SafeZoneRadius; }
 
 	XENIA_API const FXeniaWeapon& Weapon(int32 I);
 	// ---- ammo and tools (v0.6)

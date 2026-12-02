@@ -56,5 +56,9 @@ namespace XeniaSettings
 	XENIA_API void SetWindowMode(int32 M);
 	XENIA_API bool VSync();
 	XENIA_API void SetVSync(bool b);
+	XENIA_API int32 NumFpsCaps();
+	XENIA_API int32 FpsCapValue(int32 I);   // 0 = unlimited
+	XENIA_API int32 FpsCapIndex();
+	XENIA_API void SetFpsCapIndex(int32 I);
 	XENIA_API void ApplyStartup();                       // call once when the game starts (volume, raw mouse)
 }

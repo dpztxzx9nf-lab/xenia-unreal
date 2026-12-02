@@ -40,6 +40,12 @@ private:
 	void WriteAllLedgers();
 	// restart with a warning: the deploy script drops <control dir>/restart-request (seconds, default 60)
 	void TickRestart(float Dt);
+	// v0.7 server health + idle: one XeniaHealth line a minute; the world ticks slower and drops roaming Rattlers while nobody is on
+	void TickHealth(float Dt);
+	void TickIdle(float Dt);
+	int32 RealHumans() const;
+	double HealthWorkSum = 0.0, HealthWorkMax = 0.0, HealthFrameSum = 0.0, HealthFrameMax = 0.0; int32 HealthFrames = 0; float HealthT = 60.f;
+	float EmptyT = 0.f; int32 IdleFpsCap = 0;
 	float RestartCheckT = 1.f, RestartLeft = -1.f;
 	int32 RestartWarned = 1 << 30;
 	bool IsHeadlessHost(const AController* C) const;

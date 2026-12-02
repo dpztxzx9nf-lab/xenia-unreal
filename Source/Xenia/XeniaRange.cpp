@@ -222,9 +222,9 @@ void AXeniaV06Test::Tick(float Dt)
 		P->LootRounds(10, TEXT("test"));
 		Check(TEXT("loot_rounds"), P->Rounds == 10, FString::Printf(TEXT("reserve=%d"), P->Rounds));
 		{
-			// a different gun: the magazine goes back to the reserve and the new one loads from it
+			// a different gun (v0.7): no free refill - the new gun comes up empty and reloads on the clock from the reserve
 			FXeniaLoadout L = P->Loadout; L.Weapon = 2; P->SetLoadoutServer(L);
-			Check(TEXT("gun_change_reseats_mag"), P->MagSize() == 8 && P->Mag == 8 && P->Rounds == 2, FString::Printf(TEXT("mag=%d/%d reserve=%d"), P->Mag, P->MagSize(), P->Rounds));
+			Check(TEXT("gun_change_no_free_refill"), P->MagSize() == 8 && P->Mag == 0 && P->Rounds == 10 && P->bReloading, FString::Printf(TEXT("mag=%d/%d reserve=%d reloading=%d"), P->Mag, P->MagSize(), P->Rounds, P->bReloading));
 			L.Weapon = 0; P->SetLoadoutServer(L);
 		}
 		// the mining beam's condition and its repair cost

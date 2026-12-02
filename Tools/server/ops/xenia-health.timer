@@ -1,0 +1,10 @@
+[Unit]
+Description=Xenia health snapshot every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

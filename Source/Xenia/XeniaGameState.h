@@ -13,6 +13,7 @@ public:
 
 	UPROPERTY(Replicated) EXeniaMode Mode = EXeniaMode::Solo;
 	UPROPERTY(Replicated) int32 Humans = 1;
+	UPROPERTY(Replicated) bool bPvP = false;     // open PvP outside the safe zone (the always-on world)
 	UPROPERTY(Replicated) bool bRange = false;   // the test range (Settings > Controls > TEST RANGE)
 	UPROPERTY(Replicated) FString Banner;
 	UPROPERTY(Replicated) float BannerUntil = 0.f;
