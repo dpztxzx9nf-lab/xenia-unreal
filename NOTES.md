@@ -83,3 +83,12 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   Alpha hunted the player at the base. Turrets defend; they don't start fights.
 - Packaged verification: ship4 runs menu, camp, cave, base (fresh XeniaProfile_Test.sav) and duel. shiptests.ps1 -Only base,duel
   reruns the packaged tests without repackaging.
+
+## Death bag + raids release (Dec 2, 2026)
+- Claim sites: FindSites probes from the sky (800 grid), strict pass then relaxed pass, farthest-point pick (gap 4500/4000), 6 sites. CanClaim uses the relaxed rule within 1600 of a listed site.
+- "Pink circle" beside the player in the shipbase shot = Spitter acid-splash Burst core (60 cm unlit sphere). Not a lamp bug; shrunk to 26 cm / 0.18 s.
+- Piece HP (XeniaBase::MaxHP), damage only from Rattlers, beam repair 1 Fe / 20 HP, REPAIR ALL, broken piece destroyed; core down = stores looted, core back at 30%.
+- Raids (AXeniaBase::TickRaid): warning 30 s, 2-3 waves from radius PlotHalf+9 cells, raiders siege the blocking piece toward the core; ignore players beyond 15 m. Ends when all dead, stragglers quiet 35 s (<=8 left), or 180 s. Pair (RaidHumans()>=2): x1.6 count, 3 waves, mini Alpha, x1.5 payout + better drop. Bug fixed: pair check was counting loot drops.
+- Death bag (AXeniaBag): with a base, mined ore + picked-up guns are carried (Carry[], CarryGuns) and auto-bank on the plot (TickDeposit). Death drops a bag (300 s, marker, owner gets contents even if a cousin picks it up). Solo respawn at base.
+- Test: `basetest.ps1 -Seconds 330 -Tag raid -Args2 "-XeniaRaidTest"` (raiders ignore the player, then beam repair + repair all, then carry/die/recover/deposit). Co-op: `net.ps1 -Seconds 300 -Tag praid -HostArgs "-XeniaBaseTest -XeniaRaidTest"`.
+- Editor results: solo 9/10/11 raiders, held, broke 13 pieces, repair 40 Fe; pair 16/wave scale 1.35, payout +210 FE 60 CO 36 EM 18 VO each; bag dropped 40 FE 12 CO 1 gun, recovered, deposited (+40 Fe).

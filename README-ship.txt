@@ -1,4 +1,4 @@
-XENIA - Unreal Engine 5.8 build (claims, bases + crafting release)
+XENIA - Unreal Engine 5.8 build (death bag + raids release)
 
 Launch: double-click "Play Xenia" on the Desktop (or Xenia.exe in this folder).
 You land on the main menu. Everything is mouse-driven; Esc goes back.
@@ -38,7 +38,7 @@ RATTLER CAMPS AND LOOT
   so there is never a fight over loot. Packs get bigger and tougher with two.
   A cleared camp fills up again after a few minutes.
 
-CAVES AND ORE BY DEPTH (new)
+CAVES AND ORE BY DEPTH
   Three caves you can walk into. Their entrances are the arch markers on the
   MAP screen and on the M map in a match:
     - Glimmer Hollow  the closest cave, about 14 m down, one chamber.
@@ -53,15 +53,17 @@ CAVES AND ORE BY DEPTH (new)
   The deeper you go, the rarer the ore:
     Ferrite    (surface)   worth 1      Cobaltine (4-13 m)  worth 3
     Emberite   (13-23 m)   worth 8      Voidstone (23 m+)   worth 20
-  Everything you mine is banked to your stockpile straight away (nothing is
-  lost if you go down). MAP shows your stockpile per ore and its total value;
-  the stockpile is what your base and the forge spend (see below).
+  Once you have a base, what you mine (and guns you pick up) is CARRIED until
+  you walk back onto your plot, where it banks itself into your stockpile.
+  Before you claim a plot, mined ore banks straight away. MAP shows your
+  stockpile per ore and its total value; the base and the forge spend the
+  stockpile plus whatever you are carrying (see below).
   Cave nests only wake up if they can see or hear you underground; surface
   camps don't hunt you in the caves.
 
-CLAIMS, BASES AND CRAFTING (new)
+CLAIMS, BASES AND CRAFTING
   Claim a plot: in Solo or Co-op, the green crosses on the M map are good
-  flat spots (away from camps and caves). Walk to one, press B and click.
+  flat spots (six, spread around the map, away from camps and caves). Walk to one, press B and click.
   That places your BASE CORE (20 Ferrite) and claims a 9 x 9 grid around it.
   The base is saved; it is still there next time (it lives in the host's save).
   Build: B toggles build mode. Mouse wheel (or Q) picks a
@@ -93,6 +95,37 @@ CLAIMS, BASES AND CRAFTING (new)
   Some things are PAIR ONLY and need both of you on the plot: the Tandem Rig
   and core tiers 4 and 5 (which also unlock Relic guns). Solo tops out at tier 3.
 
+DEATH BAG (new)
+  The CARRYING row (bottom right, orange) is what you have on you but haven't
+  banked yet. If you die, it drops in a BAG where you fell: a sack under a tall
+  orange light pillar. A "YOUR BAG" marker shows the distance and a 5:00
+  countdown (it sticks to the screen edge when the bag is behind you; bags are
+  on the M map too). Walk over it to get everything back, then walk onto your
+  plot to bank it. If the timer runs out (it blinks in the last 30 s), the bag
+  and what was in it are gone. Your banked stockpile, base and Armory are
+  always safe. In co-op your cousin can pick up your bag and it goes straight
+  back to you. Solo, you respawn at your base. Quitting with a bag on the
+  ground loses it. Duels have no bags.
+
+RATTLER NIGHTS (RAIDS) (new)
+  Once you have a base, a Rattler horde comes for it every 8-10 minutes (the
+  first one about 7 minutes in). "Rattler night in" counts down on screen in
+  the last 2 minutes; then the sky turns red and violet, a 30 s warning shows,
+  and 2-3 waves attack from one or two sides (red dots on the M map).
+  Raiders go for the core and chew through whatever is in the way: walls,
+  doors, turrets and buildings all have HP (bars show on damaged pieces), and
+  a broken piece is gone. Turrets shoot them; walls hold them off. Raiders
+  that spot you nearby come for you instead.
+  HOLD the base (kill them all, or outlast them) and everyone gets an ore
+  payout and a gun drop at the core; it gets bigger with every raid you hold.
+  If the core goes down, the horde loots the stores in your buildings.
+  Scaled for 1 or 2: with your cousin, waves are bigger and tougher, there is
+  always a third wave with a mini Alpha, and the payout is 1.5x EACH plus a
+  better gun drop.
+  REPAIR: point the mining beam (right click or E) at a damaged piece to fix it
+  (1 Ferrite per 20 HP), or press REPAIR ALL in the F base menu. Raising the
+  core tier also heals everything.
+
 1v1 DUELS
   Duels are always STANDARD WEAPONS ONLY: looted guns are switched off in a
   1v1, so a duel with your cousin is always even. Your loot is untouched and
@@ -117,10 +150,11 @@ Controls
   Space       jump
   Left Shift  sprint
   Left click  shoot (also mines ore; places a piece in build mode)
-  Right click or E   mining beam (mines ore much faster, weak vs Rattlers)
+  Right click or E   mining beam (mines ore much faster, weak vs Rattlers;
+              repairs your damaged base pieces)
   B           build mode (the first click claims your plot)
   Wheel / Q   pick a piece in build mode;  R rotate;  X remove
-  F           base menu (on your plot): base, forge, rounds & gear
+  F           base menu (on your plot): base, repair all, forge, rounds & gear
   M           live map
   Esc         menu (resume, main menu, quit)
 
