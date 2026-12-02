@@ -29,6 +29,7 @@ public:
 	void OnMemberDied(AXeniaRattler* R, AXeniaCharacter* By);
 	void HearNoise(const FVector& Loc, float Radius, AActor* Source);
 	void Alert(AActor* Toward, const TCHAR* Why);
+	bool CaveCanSee(const AActor* A) const;
 	FVector Center() const { return GetActorLocation(); }
 private:
 	void BuildProps();

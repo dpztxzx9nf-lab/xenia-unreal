@@ -1,4 +1,5 @@
 #include "XeniaCharacter.h"
+#include "Misc/CommandLine.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaOreNode.h"
@@ -601,6 +602,8 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	if (Shooter && Shooter->bIsBot) Amount *= 0.85f;   // KESTREL hits a little softer than a human
 	if (const AXeniaGameMode* GM2 = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) Amount *= GM2->TestArmor();
 	Health = FMath::Max(0.f, Health - Amount);
+	static const bool bDmgLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
+	if (bDmgLog) UE_LOG(LogTemp, Log, TEXT("XeniaHurt amount=%.0f causer=%s at=%s"), Amount, *GetNameSafe(Causer), Causer ? *Causer->GetActorLocation().ToCompactString() : TEXT("-"));
 	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
 	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
 	MulticastHurt();

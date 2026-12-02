@@ -457,6 +457,7 @@ void AXeniaGameMode::SpawnCamps()
 		{
 			C->CampIndex = i;
 			C->FinishSpawning(T);
+			UE_LOG(LogXenia, Log, TEXT("XeniaCamps camp=%s at=%s"), Xenia::CampName(i), *G.ToCompactString());
 		}
 	}
 	UE_LOG(LogXenia, Log, TEXT("XeniaCamps spawned=%d"), Xenia::NumCamps);
@@ -472,7 +473,8 @@ void AXeniaGameMode::SpawnCaves()
 		const FCave& C = Caves[c];
 		for (int32 k = 0; k < C.NumOres; ++k)
 		{
-			FVector G; XeniaCaves::CaveFloor(GetWorld(), C.Ores[k], G);
+			FVector G; const bool bFloor = XeniaCaves::CaveFloor(GetWorld(), C.Ores[k], G);
+			if (k == 0) UE_LOG(LogXenia, Log, TEXT("XeniaCaves probe cave=%s floor_hit=%d at=%s depth=%.0f incave=%.0f"), C.Name, bFloor ? 1 : 0, *G.ToCompactString(), XeniaCaves::DepthBelowSurface(GetWorld(), G), XeniaCaves::CaveFactor(GetWorld(), G + FVector(0, 0, 60)));
 			const int32 Tier = Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), G));
 			const FTransform T(FRotator(0, k * 61.f, 0), G - FVector(0, 0, 20));
 			if (AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), T))
@@ -505,7 +507,7 @@ void AXeniaGameMode::TickCaveTest(float Dt)
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
 	if (!P || CaveTestCave >= NumCaves) return;
 	P->SetFiring(false); P->SetBeam(false);
-	if (P->bDead) { bCaveTestGo = false; return; }
+	if (P->bDead) { if (bCaveTestGo) UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest died cave=%s stage=%d"), Caves[CaveTestCave].Name, CaveTestStage); bCaveTestGo = false; CaveTestStage = 0; return; }
 	const FCave& C = Caves[CaveTestCave];
 	AXeniaDigPlug* Plug = nullptr;
 	for (TActorIterator<AXeniaDigPlug> It(GetWorld()); It; ++It) Plug = *It;
@@ -522,7 +524,7 @@ void AXeniaGameMode::TickCaveTest(float Dt)
 		FVector G; GroundAt(FVector2D(C.Mouth - In * 700.f), G);
 		P->TeleportTo(G + FVector(0, 0, 120), In.Rotation());
 		PC->SetControlRotation(FRotator(-5, C.MouthYaw, 0));
-		bCaveTestGo = true; CaveTestT = 0.f; CaveLiftZ = -1e9f;
+		bCaveTestGo = true; CaveTestT = 0.f; CaveLiftZ = -1e9f; CaveTestWp = 0;
 		UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest go cave=%s"), C.Name);
 		return;
 	}
@@ -581,7 +583,15 @@ void AXeniaGameMode::TickCaveTest(float Dt)
 			switch (CaveTestStage)
 			{
 			case 0:   // reach the (first) chamber
-				if (FVector::Dist(Me, C.Nest) > 450.f) { MoveTo(C.Nest); Doing = TEXT("to chamber"); }
+				// follow the tunnel waypoints (mouth -> chamber); the cave interior is walked directly, not via surface nav
+				while (CaveTestWp < C.NumPath && FVector::Dist2D(Me, C.Path[CaveTestWp]) < 260.f) ++CaveTestWp;
+				if (CaveTestWp < C.NumPath)
+				{
+					const FVector D = (C.Path[CaveTestWp] - Me).GetSafeNormal2D();
+					P->AddMovementInput(D, 1.f); PC->SetControlRotation(FRotator(-8, D.Rotation().Yaw, 0));
+					Doing = FString::Printf(TEXT("tunnel wp%d"), CaveTestWp);
+				}
+				else if (FVector::Dist(Me, C.Nest) > 450.f) { MoveTo(C.Nest); Doing = TEXT("to chamber"); }
 				else if (C.bPlug && Plug) { CaveTestStage = 1; UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest reached chamber, heading to plug")); }
 				else { Next(TEXT("chamber cleared and mined")); return; }
 				break;
@@ -619,6 +629,22 @@ void AXeniaGameMode::TickCaveTest(float Dt)
 		DemoLogT = 1.f;
 		int32 Alive = 0;
 		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->Health > 0.f && It->CampIndex == Xenia::NumSurfaceCamps + CaveTestCave) ++Alive;
+		AXeniaRattler* NR = nullptr; float ND = 1e9f;
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->Health > 0.f) { const float D = FVector::Dist(It->GetActorLocation(), Me); if (D < ND) { ND = D; NR = *It; } }
+		if (FMath::RoundToInt(CaveTestT) % 5 == 0)
+		{
+			FString LosHit = TEXT("-");
+			if (NR)
+			{
+				FHitResult LH; FCollisionQueryParams LQ(TEXT("DiagLOS"), true, NR); LQ.AddIgnoredActor(P);
+				LosHit = GetWorld()->LineTraceSingleByChannel(LH, NR->GetActorLocation() + FVector(0, 0, 50), Me + FVector(0, 0, 40), ECC_Visibility, LQ)
+					? FString::Printf(TEXT("%s/%s@%.0f"), *GetNameSafe(LH.GetActor()), *GetNameSafe(LH.GetComponent()), LH.ImpactPoint.Z) : FString(TEXT("clear"));
+				FHitResult DH; FCollisionQueryParams DQ(TEXT("DiagDown"), true, P);
+				const bool bDown = GetWorld()->LineTraceSingleByChannel(DH, Me, Me - FVector(0, 0, 3000), ECC_Visibility, DQ);
+				LosHit += FString::Printf(TEXT(" below=%s@%.0f"), bDown ? *GetNameSafe(DH.GetActor()) : TEXT("none"), bDown ? DH.ImpactPoint.Z : 0.f);
+			}
+			UE_LOG(LogXenia, Log, TEXT("XeniaCaveDiag t=%.0f me=%s nearest_rattler=%s camp=%d d=%.0f los=%s"), CaveTestT, *Me.ToCompactString(), NR ? *NR->GetActorLocation().ToCompactString() : TEXT("-"), NR ? NR->CampIndex : -9, ND, *LosHit);
+		}
 		UE_LOG(LogXenia, Log, TEXT("XeniaCaveTest t=%.0f cave=%s stage=%d doing=\"%s\" z=%.0f depth=%.0f cavet=%.2f nest_alive=%d hp=%.0f ore_value=%d fe=%d co=%d em=%d vo=%d plug=%s fps=%.0f"),
 			CaveTestT, C.Name, CaveTestStage, *Doing, Me.Z, XeniaCaves::DepthBelowSurface(GetWorld(), Me), P->CaveT, Alive, P->Health, P->Ore,
 			P->OreCount[0], P->OreCount[1], P->OreCount[2], P->OreCount[3], Plug ? (Plug->bBroken ? TEXT("broken") : *FString::Printf(TEXT("%.0f"), Plug->Health)) : TEXT("-"), 1.f / FMath::Max(Dt, 0.0001f));

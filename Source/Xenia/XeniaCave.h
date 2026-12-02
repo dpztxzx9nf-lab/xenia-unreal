@@ -11,6 +11,8 @@ namespace XeniaCaves
 	XENIA_API float CaveFactor(const UWorld* W, const FVector& P);
 	// depth (cm) of a point below the terrain surface above it
 	XENIA_API float DepthBelowSurface(const UWorld* W, const FVector& P);
+	// true when P is in the underground layer (more than 3 m of rock or ground above it)
+	inline bool Underground(const UWorld* W, const FVector& P) { return DepthBelowSurface(W, P) > 300.f; }
 	// floor under a point that is inside a cave (traces down from just above it)
 	XENIA_API bool CaveFloor(const UWorld* W, const FVector& P, FVector& Out);
 	// index of the cave whose chambers/tunnel are closest, -1 if far from every cave

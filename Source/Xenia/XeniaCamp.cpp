@@ -1,4 +1,5 @@
 #include "XeniaCamp.h"
+#include "XeniaCave.h"
 #include "XeniaRattler.h"
 #include "XeniaRattlerAI.h"
 #include "XeniaCharacter.h"
@@ -169,6 +170,7 @@ void AXeniaCamp::Alert(AActor* Toward, const TCHAR* Why)
 void AXeniaCamp::HearNoise(const FVector& Loc, float Radius, AActor* Source)
 {
 	if (bCleared || bAlert) return;
+	if (XeniaCaves::Underground(GetWorld(), Loc) != Xenia::CampInCave(CampIndex)) return;   // rock between the layers swallows the sound
 	const float D = Xenia::CampInCave(CampIndex) ? FVector::Dist(Loc, GetActorLocation()) * 1.6f : FVector::Dist2D(Loc, GetActorLocation());   // rock muffles
 	if (D < Radius) Alert(Source, TEXT("gunfire"));
 }
@@ -252,7 +254,7 @@ void AXeniaCamp::Tick(float Dt)
 	{
 		ScanT = 0.4f;
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
-			if (!It->bIsBot && !It->bDead && (Xenia::CampInCave(CampIndex) ? FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 1900.f : FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 2600.f)) { Alert(*It, TEXT("proximity")); break; }
+			if (!It->bIsBot && !It->bDead && (Xenia::CampInCave(CampIndex) ? (FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 1900.f && CaveCanSee(*It)) : (FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 2600.f && !XeniaCaves::Underground(GetWorld(), It->GetActorLocation())))) { Alert(*It, TEXT("proximity")); break; }
 	}
 	// a pack that lost everyone calms down
 	if (bAlert && ScanT <= 0.f)
@@ -263,4 +265,14 @@ void AXeniaCamp::Tick(float Dt)
 			if (!It->bIsBot && !It->bDead && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < 7000.f) bAny = true;
 		if (!bAny) bAlert = false;
 	}
+}
+
+// cave nests only notice players they could actually see (rock between the nest and the surface blocks it)
+bool AXeniaCamp::CaveCanSee(const AActor* A) const
+{
+	if (!A) return false;
+	FCollisionObjectQueryParams Static(ECC_WorldStatic);
+	FCollisionQueryParams Q(TEXT("NestSee"), true, this);
+	Q.AddIgnoredActor(A);
+	return !GetWorld()->LineTraceTestByObjectType(GetActorLocation() + FVector(0, 0, 150), A->GetActorLocation() + FVector(0, 0, 40), Static, Q);
 }

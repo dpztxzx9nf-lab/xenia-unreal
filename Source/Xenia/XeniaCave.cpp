@@ -214,10 +214,10 @@ void AXeniaCaveDecor::Tick(float Dt)
 			Last = T;
 			if (Ch->IsLocallyControlled()) UE_LOG(LogXeniaCave, Log, TEXT("XeniaCave updraft lift %s"), *Ch->DisplayName());
 		}
-		else if (Up > VentH - 150.f && T - Last < 3.f && Last > 0.f)
+		else if (Up > VentH + 120.f && T - Last < 3.f && Last > 0.f)
 		{
-			// at the top: tip them out onto the chamber floor
-			Ch->LaunchCharacter(Out * 650.f + FVector(0, 0, 380.f), true, true);
+			// clear of the shaft lip: drift them out onto the chamber floor (keep their upward speed)
+			Ch->LaunchCharacter(Out * 700.f, true, false);
 			Last = -T;   // negative = nudged, wait for the next lift
 		}
 	}
