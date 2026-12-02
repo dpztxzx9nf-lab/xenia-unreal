@@ -137,6 +137,7 @@ public:
 	AXeniaPiece* FindAt(uint8 Type, int32 X, int32 Y, uint8 Rot) const;
 	int32 Count(uint8 Type) const;
 	bool CanClaim(const FVector& At, FString& Why, FVector* OutCenter = nullptr) const;
+	bool CanClaimAt(const FVector& At, FString& Why, FVector* OutCenter, int32 Relax) const;
 	bool CheckBuild(const AXeniaCharacter* By, uint8 Type, int32 X, int32 Y, uint8 Rot, FString& Why) const;   // no cost check
 	bool PairPresent(FString& Why) const;
 	float Income(float PerTier[4]) const;   // value per minute (and units per tier)

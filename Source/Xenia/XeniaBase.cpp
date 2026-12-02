@@ -536,6 +536,15 @@ int32 AXeniaBase::Count(uint8 Type) const
 
 bool AXeniaBase::CanClaim(const FVector& At, FString& Why, FVector* OutCenter) const
 {
+	// the listed sites may have been found with the relaxed rule: claiming at (or near) one uses the same rule
+	int32 Relax = 0;
+	for (const FVector_NetQuantize& S : Sites) if (FVector::Dist2D(S, At) < 1600.f) { Relax = 1; break; }
+	return CanClaimAt(At, Why, OutCenter, Relax);
+}
+
+// Relax 0 = the normal rule. The site search may relax (1) the camp/cave distance and slope a little to find enough spread-out plots.
+bool AXeniaBase::CanClaimAt(const FVector& At, FString& Why, FVector* OutCenter, int32 Relax) const
+{
 	const UWorld* W = GetWorld();
 	if (bClaimed) { Why = TEXT("This world already has a base"); return false; }
 	FVector C(FMath::GridSnap(At.X, XeniaBase::Cell), FMath::GridSnap(At.Y, XeniaBase::Cell), At.Z);
@@ -546,19 +555,19 @@ bool AXeniaBase::CanClaim(const FVector& At, FString& Why, FVector* OutCenter) c
 	if (FMath::Abs(C.X) > Xenia::MapHalf - Half - 1500.f || FMath::Abs(C.Y) > Xenia::MapHalf - Half - 1500.f) { Why = TEXT("Too close to the edge of the map"); return false; }
 	if (XeniaCaves::Underground(W, C + FVector(0, 0, 50))) { Why = TEXT("Claims go on the surface"); return false; }
 	for (int32 i = 0; i < Xenia::NumSurfaceCamps; ++i)
-		if (FVector2D::Distance(FVector2D(C), Xenia::CampSpot(i)) < 4500.f) { Why = FString::Printf(TEXT("Too close to %s"), Xenia::CampName(i)); return false; }
+		if (FVector2D::Distance(FVector2D(C), Xenia::CampSpot(i)) < (Relax ? 3600.f : 4500.f)) { Why = FString::Printf(TEXT("Too close to %s"), Xenia::CampName(i)); return false; }
 	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
-		if (FVector::Dist2D(C, XeniaCaveData::Caves[c].Mouth) < 2400.f) { Why = FString::Printf(TEXT("Too close to %s"), XeniaCaveData::Caves[c].Name); return false; }
+		if (FVector::Dist2D(C, XeniaCaveData::Caves[c].Mouth) < (Relax ? 1900.f : 2400.f)) { Why = FString::Printf(TEXT("Too close to %s"), XeniaCaveData::Caves[c].Name); return false; }
 	// fairly flat: sample the plot
 	float Lo = 1e9f, Hi = -1e9f;
 	for (int32 i = -3; i <= 3; ++i)
 		for (int32 j = -3; j <= 3; ++j)
 		{
 			float Zs; const FVector P = C + FVector(i * Half / 3.f, j * Half / 3.f, 0);
-			if (!GroundZ(W, P, Zs)) { Why = TEXT("Uneven ground"); return false; }
+			if (!GroundZ(W, FVector(P.X, P.Y, C.Z + 6000.f), Zs, nullptr, 12000.f)) { Why = TEXT("Uneven ground"); return false; }
 			Lo = FMath::Min(Lo, Zs); Hi = FMath::Max(Hi, Zs);
 		}
-	if (Hi - Lo > 520.f) { Why = FString::Printf(TEXT("Too steep (%.0f m drop)"), (Hi - Lo) / 100.f); return false; }
+	if (Hi - Lo > (Relax ? 700.f : 520.f)) { Why = FString::Printf(TEXT("Too steep (%.0f m drop)"), (Hi - Lo) / 100.f); return false; }
 	// no big rocks or mesas on the plot
 	TArray<FOverlapResult> Ov;
 	FCollisionQueryParams Q(TEXT("XeniaClaimClutter"), false);
@@ -578,27 +587,40 @@ bool AXeniaBase::CanClaim(const FVector& At, FString& Why, FVector* OutCenter) c
 void AXeniaBase::FindSites()
 {
 	Sites.Reset();
-	TArray<TPair<float, FVector>> Ok;
 	const float Lim = Xenia::MapHalf - 3500.f;
+	TArray<FVector> Ok[2];
 	FString Why; TMap<FString, int32> Reasons;
-	for (float X = -Lim; X <= Lim; X += 1200.f)
-		for (float Y = -Lim; Y <= Lim; Y += 1200.f)
+	for (float X = -Lim; X <= Lim; X += 800.f)
+		for (float Y = -Lim; Y <= Lim; Y += 800.f)
 		{
 			FVector C;
-			if (CanClaim(FVector(X, Y, 40000.f), Why, &C)) Ok.Add(TPair<float, FVector>(FVector2D(C).Size(), C));
-			else { FString K = Why; int32 Cut; if (K.FindChar(TEXT('('), Cut)) K.LeftInline(Cut); Reasons.FindOrAdd(K.TrimEnd())++; }
+			if (CanClaimAt(FVector(X, Y, 40000.f), Why, &C, 0)) { Ok[0].Add(C); continue; }
+			FString K = Why; int32 Cut; if (K.FindChar(TEXT('('), Cut)) K.LeftInline(Cut); Reasons.FindOrAdd(K.TrimEnd())++;
+			if (CanClaimAt(FVector(X, Y, 40000.f), Why, &C, 1)) Ok[1].Add(C);
 		}
-	Ok.Sort([](const TPair<float, FVector>& A, const TPair<float, FVector>& B) { return A.Key < B.Key; });
-	for (const auto& P : Ok)
+	// spread them out: start with the strict site nearest the middle, then keep adding the one farthest from all picked
+	auto Pick = [this](const TArray<FVector>& From, float MinGap)
 	{
-		bool bFar = true;
-		for (const FVector& S : Sites) if (FVector::Dist2D(S, P.Value) < 5000.f) { bFar = false; break; }
-		if (bFar) Sites.Add(P.Value);
-		if (Sites.Num() >= 6) break;
-	}
+		while (Sites.Num() < 8)
+		{
+			int32 Best = -1; float BestD = MinGap;
+			for (int32 i = 0; i < From.Num(); ++i)
+			{
+				float D = Sites.Num() ? 1e9f : 1e6f - FVector2D(From[i]).Size();   // first: nearest the middle
+				for (const FVector& S : Sites) D = FMath::Min(D, FVector::Dist2D(S, From[i]));
+				if (D > BestD) { BestD = D; Best = i; }
+			}
+			if (Best < 0) break;
+			Sites.Add(From[Best]);
+		}
+	};
+	Pick(Ok[0], 4500.f);
+	const int32 Strict = Sites.Num();
+	if (Sites.Num() < 6) Pick(Ok[1], 4000.f);
 	FString R; for (const auto& KV : Reasons) R += FString::Printf(TEXT("[%s]=%d "), *KV.Key, KV.Value);
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase rejects %s"), *R);
-	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase sites candidates=%d picked=%d first=%s"), Ok.Num(), Sites.Num(), Sites.Num() ? *FVector(Sites[0]).ToCompactString() : TEXT("-"));
+	FString L; for (const FVector_NetQuantize& S : Sites) L += FString::Printf(TEXT("(%.0f,%.0f) "), S.X, S.Y);
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase sites strict=%d relaxed=%d picked=%d (strict %d) at %s"), Ok[0].Num(), Ok[1].Num(), Sites.Num(), Strict, *L);
 }
 
 bool AXeniaBase::PairPresent(FString& Why) const
