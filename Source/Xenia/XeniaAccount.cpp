@@ -40,7 +40,8 @@ namespace
 	{
 		FString A;
 		if (FParse::Value(FCommandLine::Get(), TEXT("XeniaAccountsApi="), A) && !A.IsEmpty()) return A;
-		if (GConfig && GConfig->GetString(TEXT("/Script/Xenia.Account"), TEXT("ApiBase"), A, GGameIni) && !A.IsEmpty()) return A;
+		// the ini is host-only: Unreal's ini reader treats "//" as a comment, which cut "https://..." down to "https:"
+		if (GConfig && GConfig->GetString(TEXT("/Script/Xenia.Account"), TEXT("ApiHost"), A, GGameIni) && !A.IsEmpty()) return A.Contains(TEXT("://")) ? A : TEXT("https://") + A;
 		return TEXT("https://xenia-accounts.knechtel.workers.dev");
 	}
 	FString TokenFile() { return FPaths::ProjectSavedDir() / TEXT("Account") / TEXT("device.bin"); }
@@ -125,6 +126,7 @@ namespace
 
 void XeniaAccount::Load()
 {
+	UE_LOG(LogXeniaAccount, Log, TEXT("XeniaAccount service %s"), *ApiBase());   // the address only (no secrets)
 	if (Acct().bLoaded) return;
 	Acct().bLoaded = true;
 	TArray<uint8> Enc, Plain;

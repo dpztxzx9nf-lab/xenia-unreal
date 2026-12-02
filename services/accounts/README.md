@@ -31,7 +31,7 @@ npx wrangler deploy                              # https://xenia-accounts.knecht
 Then copy the same `ticket.key` to the game server: `/opt/xenia/secrets/ticket.key`, owner `xenia`, mode 600
 (see Tools/server/README.md), and delete the local copy.
 
-The game reads the service address from `Config/DefaultGame.ini` `[/Script/Xenia.Account] ApiBase` (override with
+The game reads the service address from `Config/DefaultGame.ini` `[/Script/Xenia.Account] ApiHost` (override with
 `-XeniaAccountsApi=`).
 
 ## Local test

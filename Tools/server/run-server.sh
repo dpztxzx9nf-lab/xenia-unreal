@@ -9,4 +9,4 @@ cd "$(dirname "$0")"
 PORT="${XENIA_PORT:-7777}"
 exec ./Xenia.sh "/Game/XeniaSlice?listen" -XeniaServer -port="$PORT" \
   -XeniaControlDir=/opt/xenia/control -XeniaTicketKeyFile=/opt/xenia/secrets/ticket.key \
-  -nullrhi -nosound -unattended -nosplash -log -NoVerifyGC "-LogCmds=LogNet Warning, LogLoad Warning"
+  -nullrhi -nosound -unattended -nosplash -log -stdout -NoVerifyGC "-LogCmds=LogNet Warning, LogLoad Warning, LogCharacterMovement Error"

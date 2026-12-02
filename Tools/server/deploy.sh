@@ -14,7 +14,11 @@ mkdir -p "$NEW" "$ROOT/control" "$ROOT/secrets"
 tar -xzf "$TGZ" -C "$NEW"
 cp "$(dirname "$0")/run-server.sh" "$NEW/run-server.sh"
 chmod +x "$NEW/run-server.sh" "$NEW/Xenia.sh" 2>/dev/null || true
-chown -R xenia:xenia "$NEW" "$ROOT/control"
+# the world, player records and logs live OUTSIDE the release folder so updates never touch them
+mkdir -p "$ROOT/saved"
+if [ -z "$(ls -A "$ROOT/saved" 2>/dev/null)" ] && [ -d "$ROOT/server/Xenia/Saved" ] && [ ! -L "$ROOT/server/Xenia/Saved" ]; then cp -a "$ROOT/server/Xenia/Saved/." "$ROOT/saved/"; fi
+rm -rf "$NEW/Xenia/Saved"; ln -s "$ROOT/saved" "$NEW/Xenia/Saved"
+chown -R xenia:xenia "$NEW" "$ROOT/control" "$ROOT/saved"
 chmod 700 "$ROOT/secrets"
 
 # point "server" at the new build (the running process keeps its old files until it restarts)
@@ -41,7 +45,7 @@ rm -f "$ROOT/control/restart-request"
 
 echo "Waiting for XeniaServerReady..."
 for _ in $(seq 1 120); do
-  if journalctl -u xenia-server --since "-3 min" -o cat | grep -q XeniaServerReady; then echo "Up: $VER"; break; fi
+  if grep -aq "XeniaServerReady" "$ROOT/saved/Logs/Xenia.log" 2>/dev/null && [ "$ROOT/saved/Logs/Xenia.log" -nt "$NEW/Xenia.sh" ]; then echo "Up: $VER"; break; fi
   sleep 2
 done
 # keep the newest 3 builds
