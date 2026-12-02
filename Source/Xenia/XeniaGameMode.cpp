@@ -10,6 +10,7 @@
 #include "XeniaLoot.h"
 #include "XeniaCave.h"
 #include "XeniaCaveData.h"
+#include "XeniaBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Camera/CameraComponent.h"
 #include "XeniaPlayerController.h"
@@ -47,7 +48,7 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest"));
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else if (M == TEXT("duel")) Mode = EXeniaMode::Duel;
@@ -276,7 +277,14 @@ void AXeniaGameMode::StartPlay()
 	bCampTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest"));
 	bCaveTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
 	if (bCampTest || bCaveTest) bDemo = true;
-	if (Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop) SpawnCamps();
+	if (Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop)
+	{
+		SpawnCamps();
+		// the claim / base (loads the host's saved plot and what it made while everyone was away)
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GetWorld()->SpawnActor<AXeniaBase>(AXeniaBase::StaticClass(), FTransform::Identity, SP);
+	}
+	bBaseTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest"));
 	UpdateDuelBot();
 	if (Mode == EXeniaMode::Menu)
 	{
@@ -313,6 +321,7 @@ void AXeniaGameMode::Tick(float Dt)
 				Path && Path->IsPartial() ? 1 : 0, Path ? Path->PathPoints.Num() : 0, Path && Path->IsValid() ? Path->GetPathLength() : 0.f);
 		}
 	}
+	if (bBaseTest) { if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount(); TickBaseTest(Dt); }
 	if (bCampTest) { TickCampTest(Dt); return; }
 	if (bCaveTest) { TickCaveTest(Dt); return; }
 	if (bDemo) { TickDemo(Dt); return; }
@@ -748,4 +757,144 @@ void AXeniaGameMode::TickCampTest(float Dt)
 			DemoT, Xenia::CampName(TestCamp), Camp->bAlert ? 1 : 0, Alive, AlphaPct, Fleeing, TestCleared, P->Health, P->Kills,
 			UXeniaSave::Get()->Armory.Num(), *P->WeaponLabel(), AXeniaLootDrop::LiveCount(GetWorld()), 1.f / FMath::Max(Dt, 0.0001f));
 	}
+}
+
+// -XeniaBaseTest: claims a plot at the first good site, builds a small base, crafts, upgrades,
+// lets the drills work, collects, checks a turret kill and (with two players) the pair builds.
+// A second run on the same test profile (optionally -XeniaOfflineSim=1800) checks offline production.
+void AXeniaGameMode::TickBaseTest(float Dt)
+{
+	using namespace XeniaBase;
+	BaseT += Dt; BaseStepT -= Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!P || !B || P->bDead || BaseT < 4.f || BaseStepT > 0.f || BaseStep >= 1000) return;
+	BaseStepT = 0.6f;
+	FString Msg;
+	auto Log = [&](const TCHAR* What, bool bOk) { UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest step=%d t=%.0f %s ok=%d msg=\"%s\" bank=%d,%d,%d,%d"), BaseStep, BaseT, What, bOk ? 1 : 0, *Msg, P->Bank[0], P->Bank[1], P->Bank[2], P->Bank[3]); };
+	auto Stand = [&](int32 X, int32 Y, float Yaw)
+	{
+		FVector G = B->CellWorld(X, Y); FVector Gr; if (GroundAt(FVector2D(G), Gr)) G.Z = FMath::Max(Gr.Z, B->Center.Z + 10.f);
+		P->TeleportTo(G + FVector(0, 0, 110), FRotator(0, Yaw, 0)); PC->SetControlRotation(FRotator(-12, Yaw, 0));
+	};
+	auto Build = [&](uint8 T, int32 X, int32 Y, uint8 R) { const bool bOk = B->TryBuild(P, T, X, Y, R, Msg); Log(*FString::Printf(TEXT("build %s %d,%d r%d"), Def(T).Name, X, Y, R), bOk); return bOk; };
+	if (BaseStep >= 500 && BaseStep < 1000)
+	{
+		// second run: the base came back from the save; walk the producers to collect what piled up offline
+		TArray<AXeniaPiece*> Prod;
+		for (AXeniaPiece* Pc : B->Pieces) if (Pc && IsProducer(Pc->Type)) Prod.Add(Pc);
+		const int32 I = (BaseStep - 500) / 6;
+		if (BaseStep == 500) { for (AXeniaPiece* Pc : Prod) { Msg = FString::Printf(TEXT("%s lv%d stored=%.1f"), Def(Pc->Type).Name, Pc->Level, Pc->StoredTotal()); Log(TEXT("reloaded"), true); } Msg = B->OfflineReport; Log(TEXT("offline report"), !B->OfflineReport.IsEmpty()); }
+		if (I < Prod.Num()) { if ((BaseStep - 500) % 6 == 0) Stand(Prod[I]->CellX + 1, Prod[I]->CellY, 180.f); ++BaseStep; return; }
+		Msg = FString::Printf(TEXT("tier=%d pieces=%d"), B->CoreTier, B->Pieces.Num()); Log(TEXT("reload done"), true);
+		const FVector V = B->CellWorld(-7, -7); FVector G; GroundAt(FVector2D(V), G);
+		P->TeleportTo(G + FVector(0, 0, 400), FRotator(0, 45, 0));
+		PC->SetControlRotation(((FVector)B->Center - (G + FVector(0, 0, 400))).Rotation() + FRotator(-6, 0, 0));
+		UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest done"));
+		BaseStep = 1000; return;
+	}
+	switch (BaseStep)
+	{
+	case 0:
+		if (UXeniaSave::IsTestProfile())
+		{
+			const int32 Want[4] = { 4000, 2000, 900, 300 };
+			for (int32 t = 0; t < 4; ++t) if (P->Bank[t] < Want[t]) P->GrantOre(t, Want[t] - P->Bank[t]);
+		}
+		Msg = FString::Printf(TEXT("sites=%d claimed=%d"), B->Sites.Num(), B->bClaimed ? 1 : 0);
+		Log(TEXT("start"), true);
+		BaseStep = B->bClaimed ? 500 : 1;
+		return;
+	case 1:
+	{
+		if (B->Sites.Num() == 0) { Msg = TEXT("no claim sites"); Log(TEXT("claim"), false); BaseStep = 1000; return; }
+		const FVector S = B->Sites[0];
+		P->TeleportTo(S + FVector(-900, 0, 150), FRotator::ZeroRotator);
+		const bool bOk = B->TryClaim(P, S, Msg); Log(TEXT("claim"), bOk);
+		BaseStep = bOk ? 2 : 1000;
+		return;
+	}
+	}
+	// the build list: a 3x3 room with a door and a workbench, turrets, a drill; then the core grows
+	struct FStep { uint8 T; int8 X, Y, R; };
+	static const FStep Room[] = {
+		{P_Floor,1,-1,0},{P_Floor,2,-1,0},{P_Floor,3,-1,0},{P_Floor,1,0,0},{P_Floor,2,0,0},{P_Floor,3,0,0},{P_Floor,1,1,0},{P_Floor,2,1,0},{P_Floor,3,1,0},
+		{P_Wall,1,-1,3},{P_Wall,2,-1,3},{P_Wall,3,-1,3},{P_Wall,1,1,1},{P_Wall,2,1,1},{P_Wall,3,1,1},
+		{P_Wall,3,-1,0},{P_Wall,3,0,0},{P_Wall,3,1,0},{P_Wall,1,-1,2},{P_Door,1,0,2},{P_Wall,1,1,2},
+		{P_Workbench,2,0,0},{P_Turret,-2,3,0},{P_Turret,-2,-3,0},{P_Drill,-1,3,0},
+	};
+	const int32 NRoom = UE_ARRAY_COUNT(Room);
+	if (BaseStep >= 2 && BaseStep < 2 + NRoom)
+	{
+		const FStep& S = Room[BaseStep - 2];
+		if (S.T == P_Workbench || S.T == P_Drill) Stand(0, -2, 0.f);
+		Build(S.T, S.X, S.Y, (uint8)S.R);
+		++BaseStep;
+		return;
+	}
+	const int32 K = BaseStep - (2 + NRoom);
+	switch (K)
+	{
+	case 0: { const bool bOk = B->TryCoreUp(P, Msg); Log(TEXT("core up"), bOk); break; }
+	case 1: Build(P_Refinery, -1, -3, 0); break;
+	case 2: Build(P_Drill, 0, 4, 0); break;
+	case 3: { const bool bOk = B->TryCoreUp(P, Msg); Log(TEXT("core up"), bOk); break; }
+	case 4: Build(P_Tandem, -3, 0, 0); break;   // solo: refused (pair only)
+	case 5: Stand(2, 0, 180.f); P->DoCraft(0, 0, 1); Msg = TEXT("forge uncommon rifle"); Log(TEXT("craft"), true); break;
+	case 6: P->DoCraft(0, 1, 2); Msg = TEXT("forge rare scattergun"); Log(TEXT("craft"), true); break;
+	case 7: P->DoCraft(0, 2, 3); Msg = TEXT("forge epic dmr"); Log(TEXT("craft"), true); break;
+	case 8: P->DoCraft(1, 0, 0); P->DoCraft(1, 0, 0); Msg = TEXT("rounds x2"); Log(TEXT("craft"), true); break;
+	case 9: P->DoUseAmmo(); Msg = FString::Printf(TEXT("ember=%.0f"), P->EmberT); Log(TEXT("use rounds"), P->EmberT > 0.f); break;
+	case 10: P->DoCraft(2, 0, 0); P->DoCraft(2, 1, 0); P->DoCraft(2, 2, 0); Msg = FString::Printf(TEXT("plating=%d beam=%d tuning=%d maxhp=%.0f"), P->Loadout.UpPlating, P->Loadout.UpBeam, P->Loadout.UpTuning, P->MaxHealth); Log(TEXT("gear"), true); break;
+	case 11: case 12: case 13:
+		for (AXeniaPiece* Pc : B->Pieces) if (Pc && Pc->Type == P_Drill) { const bool bOk = B->TryUpgrade(P, Pc, Msg); Log(TEXT("upgrade drill"), bOk); break; }
+		break;
+	case 14:
+		for (AXeniaPiece* Pc : B->Pieces) if (Pc && Pc->Type == P_Refinery) { const bool bOk = B->TryUpgrade(P, Pc, Msg); Log(TEXT("upgrade refinery"), bOk); break; }
+		break;
+	case 15:
+	{
+		// pair build (needs a second player on the plot)
+		int32 Moved = 0;
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+			if (*It != P && !It->bIsBot && It->IsPlayerControlled()) { It->TeleportTo(B->CellWorld(-1, 0) + FVector(0, 0, 150), FRotator::ZeroRotator); ++Moved; }
+		Msg = FString::Printf(TEXT("partners=%d humans=%d"), Moved, HumanCount()); Log(TEXT("pair gather"), Moved > 0);
+		break;
+	}
+	case 16: { const bool bOk = B->TryCoreUp(P, Msg); Log(TEXT("pair core up T4"), bOk); break; }
+	case 17: Build(P_Tandem, -3, 0, 0); break;
+	case 18:
+	{
+		// a Rattler wanders up to the turrets
+		const FVector At = B->CellWorld(-6, 3);
+		FVector G; GroundAt(FVector2D(At), G);
+		const FTransform T(FRotator::ZeroRotator, G + FVector(0, 0, 90));
+		if (AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding))
+		{ R->Setup(ERattlerKind::Biter, 1.f, nullptr, -1); R->FinishSpawning(T); }
+		Msg = TEXT("rattler spawned near the turrets"); Log(TEXT("turret bait"), true);
+		Stand(1, 0, 0.f);   // inside the room, out of the way
+		break;
+	}
+	default:
+		if (K < 19 + 75) { ++BaseStep; return; }   // ~45 s: production builds up, turrets work
+		// walk to each producer to collect
+		if (K == 19 + 75) { for (AXeniaPiece* Pc : B->Pieces) if (Pc && Pc->Type == P_Drill) { Msg = FString::Printf(TEXT("stored=%.1f"), Pc->StoredTotal()); Log(TEXT("drill before collect"), true); Stand(Pc->CellX + 1, Pc->CellY, 180.f); break; } }
+		if (K == 19 + 80) { for (AXeniaPiece* Pc : B->Pieces) if (Pc && Pc->Type == P_Refinery) { Stand(Pc->CellX + 1, Pc->CellY, 180.f); break; } }
+		if (K == 19 + 85)
+		{
+			for (AXeniaPiece* Pc : B->Pieces) if (Pc && IsProducer(Pc->Type)) { Msg = FString::Printf(TEXT("%s lv%d stored=%.1f"), Def(Pc->Type).Name, Pc->Level, Pc->StoredTotal()); Log(TEXT("after collect"), true); }
+			float Inc[4]; Msg = FString::Printf(TEXT("income=%.1f next=\"%s\" pieces=%d tier=%d"), B->Income(Inc), *B->NextGoal(P->Bank), B->Pieces.Num(), B->CoreTier); Log(TEXT("summary"), true);
+			B->SaveNow(); UXeniaSave::Store();
+			// vantage for screenshots
+			const FVector V = B->CellWorld(-7, -7);
+			FVector G; GroundAt(FVector2D(V), G);
+			P->TeleportTo(G + FVector(0, 0, 400), FRotator(0, 45, 0));
+			PC->SetControlRotation(((FVector)B->Center - (G + FVector(0, 0, 400))).Rotation() + FRotator(-6, 0, 0));
+			UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest done"));
+			BaseStep = 1000; return;
+		}
+		break;
+	}
+	if (BaseStep < 1000) ++BaseStep;
 }

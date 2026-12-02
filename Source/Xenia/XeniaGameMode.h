@@ -23,7 +23,7 @@ public:
 	void RespawnSpot(class AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw);
 	int32 HumanCount() const;
 	void ReportNoise(const FVector& Loc, float Radius, AActor* Source);
-	float TestArmor() const { return (bCampTest || bCaveTest) ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps
+	float TestArmor() const { return (bCampTest || bCaveTest || bBaseTest) ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps
 private:
 	class AXeniaGameState* XGS() const;
 	void UpdateDuelBot();
@@ -42,6 +42,10 @@ private:
 	void SpawnCamps();
 	void SpawnCaves();
 	void TickCaveTest(float Dt);
+	void TickBaseTest(float Dt);
+	bool bBaseTest = false;
+	int32 BaseStep = 0; float BaseStepT = 0.f, BaseT = 0.f;
+	FVector BaseVantage = FVector::ZeroVector;
 	bool bCaveTest = false;
 	int32 CaveTestCave = 0, CaveTestStage = 0, CaveTestWp = 0;
 	float CaveTestT = 0.f, CaveLiftZ = -1e9f;

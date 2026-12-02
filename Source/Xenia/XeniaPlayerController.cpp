@@ -302,6 +302,22 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 	if (ShowCam) TickShowcase(Dt);
 	if (bAuto) TickAutopilot(Dt);
 	if (bTour) TickMenuTour(Dt);
+	// the base menu follows the economy (spends, crafts, production)
+	if (Menu.IsValid() && Menu->Current() == SXeniaMenu::EScreen::Base)
+	{
+		AXeniaCharacter* C = Cast<AXeniaCharacter>(GetPawn());
+		BaseMenuT -= Dt;
+		if (C && (C->bBaseDirty || BaseMenuT <= 0.f)) { C->bBaseDirty = false; BaseMenuT = 2.f; Menu->Refresh(); }
+	}
+}
+
+void AXeniaPlayerController::OpenBaseMenu()
+{
+	if (Menu.IsValid()) return;
+	if (AXeniaCharacter* C = Cast<AXeniaCharacter>(GetPawn())) { C->SetFiring(false); C->SetBeam(false); C->bBuild = false; C->bBaseDirty = false; }
+	OpenMenu(true);
+	if (Menu.IsValid()) Menu->Show(SXeniaMenu::EScreen::Base);
+	BaseMenuT = 2.f;
 }
 
 void AXeniaPlayerController::TickMenuTour(float Dt)

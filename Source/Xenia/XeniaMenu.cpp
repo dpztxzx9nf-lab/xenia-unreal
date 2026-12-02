@@ -6,6 +6,8 @@
 #include "XeniaOreNode.h"
 #include "XeniaCaveData.h"
 #include "XeniaCamp.h"
+#include "XeniaBase.h"
+#include "XeniaCharacter.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -137,13 +139,14 @@ void SXeniaMenu::Show(EScreen S)
 	case EScreen::Character: Root->SetContent(BuildCharacter()); break;
 	case EScreen::Map: Root->SetContent(BuildMap()); break;
 	case EScreen::Pause: Root->SetContent(BuildPause()); break;
+	case EScreen::Base: Root->SetContent(BuildBase()); break;
 	default: Root->SetContent(BuildMain()); break;
 	}
 }
 
 void SXeniaMenu::Back()
 {
-	if (bPause) { if (Screen == EScreen::Pause) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
+	if (bPause) { if (Screen == EScreen::Pause || Screen == EScreen::Base) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
 	if (Screen != EScreen::Main) Show(EScreen::Main);
 }
 
@@ -167,7 +170,7 @@ TSharedRef<SWidget> SXeniaMenu::Panel(const FString& Title, TSharedRef<SWidget> 
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 22)[ Rule() ]
 					+ SVerticalBox::Slot().AutoHeight()[ Body ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 26, 0, 0).HAlign(HAlign_Left)
-					[ Button(bPause && Screen == EScreen::Pause ? TEXT("CLOSE  (Esc)") : TEXT("BACK  (Esc)"), [this]() { Back(); }, 190, 50) ]
+					[ Button(bPause && (Screen == EScreen::Pause || Screen == EScreen::Base) ? TEXT("CLOSE  (Esc)") : TEXT("BACK  (Esc)"), [this]() { Back(); }, 190, 50) ]
 				]
 			]
 		];
@@ -566,4 +569,129 @@ TSharedRef<SWidget> SXeniaMenu::BuildPause()
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
 		[ Label(TEXT("WASD move  -  Mouse aim  -  Left click shoot  -  Right click / E mine  -  Shift sprint  -  Space jump  -  M map  -  Tab scores  -  Esc menu"), 13, Dim, false, true) ],
 		500.f);
+}
+
+// In-match base menu (F on your plot): upgrade the core and producers, forge guns, craft rounds and gear.
+TSharedRef<SWidget> SXeniaMenu::BuildBase()
+{
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	AXeniaCharacter* P = O.IsValid() ? Cast<AXeniaCharacter>(O->GetPawn()) : nullptr;
+	AXeniaBase* B = O.IsValid() ? AXeniaBase::Get(O->GetWorld()) : nullptr;
+	if (!P || !B) return Panel(TEXT("BASE"), Label(TEXT("No base in this match."), 18, Dim));
+	TWeakObjectPtr<AXeniaCharacter> WP = P;
+	const int32* Bank = P->Bank;
+	auto CostColor = [Bank](const int32 C[4]) { for (int32 t = 0; t < 4; ++t) if (Bank[t] < C[t]) return Red; return Cyan; };
+	float Inc[4]; const float IncV = B->Income(Inc);
+	FString Stock = TEXT("STOCKPILE  ");
+	for (int32 t = 0; t < 4; ++t) Stock += FString::Printf(TEXT("  %s %d"), Xenia::OreShort(t), Bank[t]);
+	const FString Top = FString::Printf(TEXT("%s      INCOME %.0f value/min"), *Stock, IncV);
+
+	// ---- base column
+	TSharedRef<SVerticalBox> Col1 = SNew(SVerticalBox);
+	Col1->AddSlot().AutoHeight()[ Label(TEXT("BASE"), 20, Orange) ];
+	if (B->CoreTier < XeniaBase::MaxTier)
+	{
+		int32 C[4]; XeniaBase::CoreCost(B->CoreTier + 1, C);
+		const bool bPairT = XeniaBase::CorePair(B->CoreTier + 1);
+		Col1->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[ Label(FString::Printf(TEXT("Core tier %d  ->  %d%s"), B->CoreTier, B->CoreTier + 1, bPairT ? TEXT("   (PAIR: both of you on the plot)") : TEXT("")), 15) ];
+		Col1->AddSlot().AutoHeight()[ Label(XeniaBase::CostText(C), 14, CostColor(C)) ];
+		Col1->AddSlot().AutoHeight().Padding(0, 6, 0, 8)[ Button(TEXT("UPGRADE CORE"), [WP]() { if (WP.IsValid()) WP->DoCoreUp(); }, 260, 44, 1, 15) ];
+	}
+	else Col1->AddSlot().AutoHeight().Padding(0, 8)[ Label(TEXT("Core tier 5 (max)"), 15) ];
+	int32 NProd = 0;
+	for (TActorIterator<AXeniaPiece> It(O->GetWorld()); It; ++It)
+	{
+		AXeniaPiece* Pc = *It;
+		if (!XeniaBase::IsProducer(Pc->Type)) continue;
+		++NProd;
+		float R[4]; XeniaBase::Rate(Pc->Type, Pc->Level, R);
+		FString Out;
+		for (int32 t = 0; t < 4; ++t) if (R[t] > 0.f) Out += FString::Printf(TEXT("  +%.1f %s"), R[t], Xenia::OreShort(t));
+		Col1->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[ Label(FString::Printf(TEXT("%s  Lv%d  %s/min   (stored %d)"), XeniaBase::Def(Pc->Type).Name, Pc->Level, *Out, FMath::FloorToInt(Pc->StoredTotal())), 14) ];
+		if (Pc->Level < XeniaBase::MaxLevel(Pc->Type))
+		{
+			int32 C[4]; XeniaBase::UpgradeCost(Pc->Type, Pc->Level, C);
+			TWeakObjectPtr<AXeniaPiece> WPc = Pc;
+			Col1->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("UPGRADE"), [WP, WPc]() { if (WP.IsValid() && WPc.IsValid()) WP->DoUpgradePiece(WPc.Get()); }, 130, 36, 0, 13) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0)[ Label(XeniaBase::CostText(C), 13, CostColor(C)) ]
+			];
+		}
+	}
+	if (NProd == 0) Col1->AddSlot().AutoHeight().Padding(0, 10)[ Label(TEXT("No Drill yet. Press B, pick Drill (Q / mouse wheel) and place it on your plot. It mines for you, even while you're away."), 13, Dim, false, true) ];
+
+	// ---- forge column
+	FString Why; const bool bBench = P->CraftReady(Why);
+	TSharedRef<SVerticalBox> Col2 = SNew(SVerticalBox);
+	Col2->AddSlot().AutoHeight()[ Label(TEXT("FORGE A GUN"), 20, Orange) ];
+	if (!bBench) Col2->AddSlot().AutoHeight().Padding(0, 6)[ Label(Why + TEXT(" (build one with B)."), 13, Red, false, true) ];
+	for (int32 r = 1; r <= 4; ++r)
+	{
+		int32 C[4]; XeniaBase::GunCost(r, C);
+		const bool bTier = B->CoreTier >= XeniaBase::GunTier(r);
+		Col2->AddSlot().AutoHeight().Padding(0, 10, 0, 2)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ Label(FString(Xenia::RarityName(r)).ToUpper(), 15, Xenia::RarityColor(r)) ]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(12, 2, 0, 0)[ Label(bTier ? XeniaBase::CostText(C) : FString::Printf(TEXT("needs core tier %d"), XeniaBase::GunTier(r)), 13, bTier ? CostColor(C) : Dim) ]
+		];
+		if (!bTier || !bBench) continue;
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 w = 0; w < Xenia::NumWeapons; ++w)
+		{
+			FString N = Xenia::Weapon(w).Name; int32 Sp; if (N.FindChar(TEXT(' '), Sp)) N = N.Mid(Sp + 1);
+			Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)[ Button(N.ToUpper(), [WP, w, r]() { if (WP.IsValid()) WP->DoCraft(0, (uint8)w, (uint8)r); }, 140, 36, 0, 13) ];
+		}
+		Col2->AddSlot().AutoHeight()[ Row ];
+	}
+
+	// ---- gear column
+	UXeniaSave* S = UXeniaSave::Get();
+	TSharedRef<SVerticalBox> Col3 = SNew(SVerticalBox);
+	Col3->AddSlot().AutoHeight()[ Label(TEXT("ROUNDS & GEAR"), 20, Orange) ];
+	{
+		int32 C[4]; XeniaBase::AmmoCost(C);
+		Col3->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[ Label(FString::Printf(TEXT("Charged Rounds  (%d packs)%s"), S->AmmoPacks, P->EmberT > 0.f ? *FString::Printf(TEXT("   ACTIVE %d:%02d"), int32(P->EmberT) / 60, int32(P->EmberT) % 60) : TEXT("")), 15) ];
+		Col3->AddSlot().AutoHeight()[ Label(TEXT("+20% gun damage for 4 minutes"), 12, Dim) ];
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		if (bBench) Row->AddSlot().AutoWidth()[ Button(TEXT("CRAFT"), [WP]() { if (WP.IsValid()) WP->DoCraft(1, 0, 0); }, 110, 36, 0, 13) ];
+		Row->AddSlot().AutoWidth().Padding(8, 0)[ Button(TEXT("LOAD"), [WP]() { if (WP.IsValid()) WP->DoUseAmmo(); }, 100, 36, S->AmmoPacks > 0 ? 1 : 0, 13) ];
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)[ Label(XeniaBase::CostText(C), 13, CostColor(C)) ];
+		Col3->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Row ];
+	}
+	for (int32 k = 0; k < 3; ++k)
+	{
+		const int32 Lv = k == 0 ? P->Loadout.UpPlating : (k == 1 ? P->Loadout.UpBeam : P->Loadout.UpTuning);
+		Col3->AddSlot().AutoHeight().Padding(0, 14, 0, 2)[ Label(FString::Printf(TEXT("%s  %d/%d"), XeniaBase::GearName(k), Lv, XeniaBase::MaxGear), 15) ];
+		Col3->AddSlot().AutoHeight()[ Label(XeniaBase::GearBlurb(k), 12, Dim) ];
+		if (Lv < XeniaBase::MaxGear && bBench)
+		{
+			int32 C[4]; XeniaBase::GearCost(k, Lv, C);
+			Col3->AddSlot().AutoHeight().Padding(0, 4, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("UPGRADE"), [WP, k]() { if (WP.IsValid()) WP->DoCraft(2, (uint8)k, 0); }, 130, 36, 0, 13) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0)[ Label(XeniaBase::CostText(C), 13, CostColor(C)) ]
+			];
+		}
+	}
+
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Label(Top, 15, Cyan) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 14)[ Label(B->NextGoal(Bank), 15, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.f)[ Col1 ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Gap(30) ]
+			+ SHorizontalBox::Slot().FillWidth(1.f)[ Col2 ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Gap(30) ]
+			+ SHorizontalBox::Slot().FillWidth(1.f)[ Col3 ]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)
+		[ SNew(STextBlock).Font(Font(15)).Text_Lambda([WP]() { return FText::FromString(WP.IsValid() && WP->BaseMsgT > 0.f ? WP->BaseMsg : FString()); })
+			.ColorAndOpacity_Lambda([WP]() { return FSlateColor(WP.IsValid() && WP->bBaseMsgOk ? Cyan : Red); }) ];
+	return Panel(FString::Printf(TEXT("BASE  -  CORE TIER %d"), B->CoreTier), Body, 1500.f);
 }

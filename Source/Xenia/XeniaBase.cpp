@@ -1,0 +1,833 @@
+#include "XeniaBase.h"
+#include "XeniaCharacter.h"
+#include "XeniaGameState.h"
+#include "XeniaGameMode.h"
+#include "XeniaRattler.h"
+#include "XeniaOreNode.h"
+#include "XeniaSave.h"
+#include "XeniaAssetHub.h"
+#include "XeniaFX.h"
+#include "XeniaCave.h"
+#include "XeniaCaveData.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Engine/OverlapResult.h"
+#include "Kismet/GameplayStatics.h"
+#include "Net/UnrealNetwork.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogXeniaBase, Log, All);
+
+// ------------------------------------------------------------------ rules
+namespace XeniaBase
+{
+	static const FDef Defs[NumPieces] = {
+		{ TEXT("Base Core"), TEXT("Claims the plot. Upgrade it to unlock more."), {20, 0, 0, 0}, 0, false, {0, 1, 1, 1, 1, 1} },
+		{ TEXT("Floor"), TEXT("Flat deck, 4 x 4 m."), {4, 0, 0, 0}, 1, false, {0, 60, 90, 130, 160, 200} },
+		{ TEXT("Wall"), TEXT("Keeps Rattlers out."), {6, 0, 0, 0}, 1, false, {0, 60, 90, 130, 160, 200} },
+		{ TEXT("Door"), TEXT("Opens for players."), {12, 0, 0, 0}, 1, false, {0, 4, 6, 8, 10, 12} },
+		{ TEXT("Turret"), TEXT("Shoots Rattlers near the base."), {30, 6, 0, 0}, 1, false, {0, 2, 4, 6, 8, 10} },
+		{ TEXT("Workbench"), TEXT("Forge guns, rounds and gear."), {25, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 2} },
+		{ TEXT("Drill"), TEXT("Pulls Ferrite (later Cobaltine) out of the ground, even while you're away."), {30, 0, 0, 0}, 1, false, {0, 1, 2, 3, 3, 4} },
+		{ TEXT("Refinery"), TEXT("Makes Cobaltine (later Emberite)."), {60, 20, 0, 0}, 2, false, {0, 0, 1, 1, 2, 2} },
+		{ TEXT("Tandem Rig"), TEXT("Pair build: a twin drill that reaches Emberite and Voidstone."), {0, 80, 30, 0}, 3, true, {0, 0, 0, 1, 1, 2} },
+	};
+	const FDef& Def(int32 T) { return Defs[FMath::Clamp(T, 0, NumPieces - 1)]; }
+	ELayer Layer(int32 T) { return T == P_Floor ? L_Floor : ((T == P_Wall || T == P_Door) ? L_Edge : L_Object); }
+	int32 PlotHalf(int32 CoreTier) { return 4 + (FMath::Clamp(CoreTier, 1, MaxTier) - 1) / 2; }   // 9x9 cells (36 m) .. 13x13
+	bool IsProducer(int32 T) { return T == P_Drill || T == P_Refinery || T == P_Tandem; }
+	int32 MaxLevel(int32 T) { return IsProducer(T) ? 10 : 1; }
+	void Rate(int32 T, int32 L, float Out[4])
+	{
+		Out[0] = Out[1] = Out[2] = Out[3] = 0.f;
+		const float G = FMath::Pow(1.4f, float(L - 1));
+		switch (T)
+		{
+		case P_Drill: Out[0] = 8.f * G; if (L >= 4) Out[1] = 1.2f * FMath::Pow(1.4f, float(L - 4)); break;
+		case P_Refinery: Out[1] = 2.5f * G; if (L >= 3) Out[2] = 0.6f * FMath::Pow(1.4f, float(L - 3)); break;
+		case P_Tandem: Out[2] = 1.5f * G; Out[3] = 0.4f * G; break;
+		default: break;
+		}
+	}
+	float RateValue(int32 T, int32 L) { float R[4]; Rate(T, L, R); float V = 0.f; for (int32 t = 0; t < 4; ++t) V += R[t] * Xenia::OreValue(t); return V; }
+	void UpgradeCost(int32 T, int32 L, int32 Out[4])
+	{
+		float R[4]; Rate(T, L, R);
+		const float Minutes = 3.f + 0.5f * (L - 1);   // always a few minutes of the building's own output
+		for (int32 t = 0; t < 4; ++t) Out[t] = R[t] > 0.f ? FMath::CeilToInt(R[t] * Minutes) : 0;
+	}
+	void CoreCost(int32 To, int32 Out[4])
+	{
+		static const int32 C[MaxTier + 1][4] = { {0,0,0,0}, {20,0,0,0}, {150,30,0,0}, {300,150,40,0}, {0,300,150,30}, {0,500,300,100} };
+		const int32 i = FMath::Clamp(To, 0, MaxTier);
+		for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
+	}
+	bool CorePair(int32 To) { return To >= 4; }
+	int32 CostValue(const int32 C[4]) { int32 V = 0; for (int32 t = 0; t < 4; ++t) V += C[t] * Xenia::OreValue(t); return V; }
+	FString CostText(const int32 C[4])
+	{
+		FString S;
+		for (int32 t = 0; t < 4; ++t) if (C[t] > 0) S += FString::Printf(TEXT("%s%d %s"), S.IsEmpty() ? TEXT("") : TEXT("  "), C[t], Xenia::OreShort(t));
+		return S.IsEmpty() ? FString(TEXT("free")) : S;
+	}
+	float Cap(int32 T, int32 L, int32 Tier)
+	{
+		float R[4]; Rate(T, L, R);
+		return R[Tier] > 0.f ? FMath::Max(30.f, R[Tier] * CapMinutes) : 0.f;
+	}
+	void GunCost(int32 Rarity, int32 Out[4])
+	{
+		static const int32 C[5][4] = { {0,0,0,0}, {40,10,0,0}, {60,40,10,0}, {0,80,40,8}, {0,120,90,40} };
+		const int32 i = FMath::Clamp(Rarity, 1, 4);
+		for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
+	}
+	int32 GunTier(int32 Rarity) { return FMath::Clamp(Rarity, 1, 4); }
+	void AmmoCost(int32 Out[4]) { Out[0] = 10; Out[1] = 4; Out[2] = 0; Out[3] = 0; }
+	void GearCost(int32 Kind, int32 N, int32 Out[4])
+	{
+		const float G = FMath::Pow(1.6f, float(N));
+		Out[0] = N < 3 ? FMath::RoundToInt(30.f * G) : 0;
+		Out[1] = FMath::RoundToInt(8.f * G);
+		Out[2] = N >= 2 ? FMath::RoundToInt(4.f * FMath::Pow(1.6f, float(N - 2))) : 0;
+		Out[3] = N >= 4 ? FMath::RoundToInt(3.f * FMath::Pow(1.6f, float(N - 4))) : 0;
+	}
+	const TCHAR* GearName(int32 K) { static const TCHAR* N[] = { TEXT("Suit Plating"), TEXT("Beam Focus"), TEXT("Gun Tuning") }; return N[FMath::Clamp(K, 0, 2)]; }
+	const TCHAR* GearBlurb(int32 K) { static const TCHAR* N[] = { TEXT("+8 max health per level"), TEXT("+12% mining beam per level"), TEXT("+4% gun damage per level") }; return N[FMath::Clamp(K, 0, 2)]; }
+}
+using XeniaBase::FDef;
+
+// ------------------------------------------------------------------ piece
+static UMaterialInstanceDynamic* ColorMID(UObject* Outer, const FLinearColor& C)
+{
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(Outer);
+	if (!Hub || !Hub->ColorMat) return nullptr;
+	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Hub->ColorMat, Outer);
+	M->SetVectorParameterValue(TEXT("Color"), C);
+	return M;
+}
+
+AXeniaPiece::AXeniaPiece()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	SetNetUpdateFrequency(4.f);
+	SetNetCullDistanceSquared(FMath::Square(30000.f));
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(RootComponent);
+	Light->SetIntensity(0.f); Light->SetAttenuationRadius(900.f); Light->SetCastShadows(false);
+	Tags.Add(TEXT("XeniaPiece"));
+}
+
+void AXeniaPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaPiece, Type);
+	DOREPLIFETIME(AXeniaPiece, CellX);
+	DOREPLIFETIME(AXeniaPiece, CellY);
+	DOREPLIFETIME(AXeniaPiece, Rot);
+	DOREPLIFETIME(AXeniaPiece, Level);
+	DOREPLIFETIME(AXeniaPiece, Stored);
+	DOREPLIFETIME(AXeniaPiece, AimYaw);
+}
+
+float AXeniaPiece::StoredTotal() const { float S = 0.f; for (float V : Stored) S += V; return S; }
+
+void AXeniaPiece::BeginPlay()
+{
+	Super::BeginPlay();
+	Stored.SetNumZeroed(4);
+	BuildVisual();
+}
+
+UStaticMeshComponent* AXeniaPiece::Add(UStaticMesh* M, const FVector& Loc, const FVector& Scale, const FRotator& R, UMaterialInterface* Mat, bool bCollide)
+{
+	if (!M) return nullptr;
+	UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+	C->SetupAttachment(RootComponent);
+	C->SetStaticMesh(M);
+	C->SetRelativeLocationAndRotation(Loc, R);
+	C->SetRelativeScale3D(Scale);
+	if (Mat) C->SetMaterial(0, Mat);
+	C->SetCollisionProfileName(bCollide ? TEXT("BlockAll") : TEXT("NoCollision"));
+	C->SetCanEverAffectNavigation(bCollide);
+	C->RegisterComponent();
+	Parts.Add(C);
+	return C;
+}
+
+void AXeniaPiece::BuildVisual()
+{
+	for (UStaticMeshComponent* C : Parts) if (C) C->DestroyComponent();
+	Parts.Reset(); Spin = nullptr; Panel = nullptr; Pile = nullptr;
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub) return;
+	UStaticMesh* Cube = Hub->Cube; UStaticMesh* Cyl = Hub->Cylinder; UStaticMesh* Cone = Hub->Cone; UStaticMesh* Sph = Hub->Sphere;
+	const FLinearColor Steel(0.2f, 0.22f, 0.27f), Dark(0.07f, 0.075f, 0.09f), Hull(0.34f, 0.36f, 0.4f);
+	UMaterialInterface* MSteel = ColorMID(this, Steel); UMaterialInterface* MDark = ColorMID(this, Dark); UMaterialInterface* MHull = ColorMID(this, Hull);
+	FLinearColor Acc(0.3f, 0.9f, 1.f);
+	if (Type == XeniaBase::P_Drill) Acc = Xenia::OreColor(Level >= 4 ? 1 : 0);
+	if (Type == XeniaBase::P_Refinery) Acc = Xenia::OreColor(Level >= 3 ? 2 : 1);
+	if (Type == XeniaBase::P_Tandem) Acc = Xenia::OreColor(3);
+	if (Type == XeniaBase::P_Workbench) Acc = FLinearColor(1.f, 0.55f, 0.15f);
+	if (Type == XeniaBase::P_Turret) Acc = FLinearColor(1.f, 0.3f, 0.2f);
+	GlowMID = AXeniaFX::Glow(this, Acc, 4.f);
+	UMaterialInterface* MGlow = GlowMID;
+	const FVector One(1, 1, 1);
+	Light->SetLightColor(Acc); Light->SetIntensity(0.f);
+	const float Lv = float(Level);
+	switch (Type)
+	{
+	case XeniaBase::P_Core:
+	{
+		Add(Cyl, FVector(0, 0, 20), FVector(2.8f, 2.8f, 0.4f), FRotator::ZeroRotator, MDark);
+		Add(Cyl, FVector(0, 0, 200), FVector(0.9f, 0.9f, 3.6f), FRotator::ZeroRotator, MHull);
+		for (int32 k = 0; k < 4; ++k) Add(Cube, FVector(0, 0, 160) + FRotator(0, k * 90.f + 45.f, 0).Vector() * 70.f, FVector(0.25f, 0.25f, 2.8f), FRotator(0, k * 90.f + 45.f, 0), MSteel);
+		Spin = Add(Cone, FVector(0, 0, 450), FVector(1.1f, 1.1f, 1.3f), FRotator::ZeroRotator, MGlow, false);
+		Add(Cone, FVector(0, 0, 350), FVector(1.1f, 1.1f, 0.8f), FRotator(180, 0, 0), MGlow, false);
+		for (int32 i = 0; i < FMath::Max<int32>(Level, 1); ++i) Add(Cyl, FVector(0, 0, 90 + 55 * i), FVector(1.5f, 1.5f, 0.06f), FRotator::ZeroRotator, MGlow, false);
+		Light->SetRelativeLocation(FVector(0, 0, 420)); Light->SetIntensity(9000.f); Light->SetAttenuationRadius(1600.f);
+		break;
+	}
+	case XeniaBase::P_Floor:
+		Add(Cube, FVector(0, 0, -110), FVector(3.98f, 3.98f, 2.4f), FRotator::ZeroRotator, ((CellX + CellY) & 1) ? MSteel : MHull);
+		break;
+	case XeniaBase::P_Wall:
+		Add(Cube, FVector(0, 0, 130), FVector(0.3f, 4.0f, 3.4f), FRotator::ZeroRotator, MSteel);
+		Add(Cube, FVector(0, 0, 292), FVector(0.36f, 4.02f, 0.1f), FRotator::ZeroRotator, MGlow, false);
+		break;
+	case XeniaBase::P_Door:
+		Add(Cube, FVector(0, 180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MSteel);
+		Add(Cube, FVector(0, -180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MSteel);
+		Add(Cube, FVector(0, 0, 275), FVector(0.4f, 4.0f, 0.5f), FRotator::ZeroRotator, MSteel);
+		Panel = Add(Cube, FVector(0, 0, 105), FVector(0.18f, 3.2f, 2.5f), FRotator::ZeroRotator, ColorMID(this, FLinearColor(0.9f, 0.45f, 0.1f)));
+		Add(Cube, FVector(0, 0, 250), FVector(0.45f, 3.2f, 0.06f), FRotator::ZeroRotator, MGlow, false);
+		break;
+	case XeniaBase::P_Turret:
+		Add(Cyl, FVector(0, 0, 30), FVector(1.2f, 1.2f, 0.6f), FRotator::ZeroRotator, MDark);
+		Add(Cyl, FVector(0, 0, 110), FVector(0.4f, 0.4f, 1.1f), FRotator::ZeroRotator, MSteel);
+		Spin = Add(Cube, FVector(0, 0, 180), FVector(1.7f, 0.5f, 0.45f), FRotator::ZeroRotator, MHull, false);
+		Add(Sph, FVector(0, 0, 180), FVector(0.55f, 0.55f, 0.55f), FRotator::ZeroRotator, MGlow, false);
+		Light->SetRelativeLocation(FVector(0, 0, 220)); Light->SetIntensity(1500.f); Light->SetAttenuationRadius(500.f);
+		break;
+	case XeniaBase::P_Workbench:
+		Add(Cube, FVector(0, 0, 95), FVector(2.6f, 1.3f, 0.16f), FRotator::ZeroRotator, MHull);
+		for (int32 k = 0; k < 4; ++k) Add(Cube, FVector((k & 1) ? 115 : -115, (k & 2) ? 52 : -52, 45), FVector(0.15f, 0.15f, 0.9f), FRotator::ZeroRotator, MDark);
+		Add(Cube, FVector(40, 0, 120), FVector(0.6f, 0.4f, 0.35f), FRotator::ZeroRotator, MDark, false);
+		Spin = Add(Cube, FVector(-70, 0, 175), FVector(0.06f, 1.1f, 0.7f), FRotator::ZeroRotator, MGlow, false);
+		Light->SetRelativeLocation(FVector(0, 0, 220)); Light->SetIntensity(3000.f); Light->SetAttenuationRadius(700.f);
+		break;
+	case XeniaBase::P_Drill:
+	case XeniaBase::P_Tandem:
+	{
+		const bool bTwin = Type == XeniaBase::P_Tandem;
+		Add(Cube, FVector(0, 0, 12), FVector(bTwin ? 3.8f : 3.4f, 3.4f, 0.25f), FRotator::ZeroRotator, MDark);
+		const int32 NT = bTwin ? 2 : 1;
+		for (int32 tw = 0; tw < NT; ++tw)
+		{
+			const float OX = bTwin ? (tw ? 110.f : -110.f) : 0.f;
+			const float Sc = bTwin ? 0.7f : 1.f;
+			for (int32 k = 0; k < 4; ++k) Add(Cyl, FVector(OX + ((k & 1) ? 110 : -110) * Sc, ((k & 2) ? 110 : -110) * Sc, 200), FVector(0.22f, 0.22f, 4.f), FRotator::ZeroRotator, MSteel);
+			Add(Cube, FVector(OX, 0, 420 + tw * 60), FVector(1.8f * Sc, 1.8f * Sc, 0.7f), FRotator::ZeroRotator, MHull);
+			Add(Cyl, FVector(OX, 0, 250), FVector(0.35f, 0.35f, 3.f), FRotator::ZeroRotator, MGlow, false);
+			UStaticMeshComponent* B = Add(Cone, FVector(OX, 0, 70), FVector(0.9f * Sc, 0.9f * Sc, 1.2f), FRotator(180, 0, 0), MSteel, false);
+			if (!Spin) Spin = B;
+		}
+		if (bTwin) Add(Cube, FVector(0, 0, 470), FVector(2.2f, 0.25f, 0.25f), FRotator::ZeroRotator, MGlow, false);
+		for (int32 i = 0; i < FMath::Min<int32>(Level, 10); ++i) Add(Cube, FVector(-160, -175 + i * 35, 30), FVector(0.2f, 0.2f, 0.4f), FRotator::ZeroRotator, MGlow, false);   // level pips
+		Pile = Add(Sph, FVector(230, 0, 20), FVector(0.4f, 0.4f, 0.2f), FRotator::ZeroRotator, AXeniaFX::Glow(this, Acc, 1.2f), false);
+		Light->SetRelativeLocation(FVector(0, 0, 120)); Light->SetIntensity(2500.f); Light->SetAttenuationRadius(800.f);
+		break;
+	}
+	case XeniaBase::P_Refinery:
+		Add(Cube, FVector(0, 0, 12), FVector(3.3f, 3.3f, 0.25f), FRotator::ZeroRotator, MDark);
+		Add(Cyl, FVector(0, 0, 180), FVector(2.2f, 2.2f, 3.f), FRotator::ZeroRotator, MHull);
+		Add(Cyl, FVector(0, 0, 255), FVector(2.3f, 2.3f, 0.12f), FRotator::ZeroRotator, MGlow, false);
+		Add(Cyl, FVector(70, 70, 400), FVector(0.5f, 0.5f, 2.2f), FRotator::ZeroRotator, MSteel);
+		Spin = Add(Cube, FVector(0, 0, 345), FVector(2.6f, 0.25f, 0.2f), FRotator::ZeroRotator, MGlow, false);
+		for (int32 i = 0; i < FMath::Min<int32>(Level, 10); ++i) Add(Cube, FVector(-160, -175 + i * 35, 30), FVector(0.2f, 0.2f, 0.4f), FRotator::ZeroRotator, MGlow, false);
+		Pile = Add(Sph, FVector(230, 0, 20), FVector(0.4f, 0.4f, 0.2f), FRotator::ZeroRotator, AXeniaFX::Glow(this, Acc, 1.2f), false);
+		Light->SetRelativeLocation(FVector(0, 0, 300)); Light->SetIntensity(3500.f); Light->SetAttenuationRadius(900.f);
+		break;
+	default: break;
+	}
+	(void)Lv; (void)One;
+}
+
+void AXeniaPiece::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	T += Dt;
+	const bool bProd = XeniaBase::IsProducer(Type);
+	if (Spin)
+	{
+		if (bProd) { const float Sp = 140.f + 30.f * Level; Spin->AddLocalRotation(FRotator(0, Sp * Dt, 0)); }
+		else if (Type == XeniaBase::P_Core) Spin->AddLocalRotation(FRotator(0, 25.f * Dt, 0));
+		else if (Type == XeniaBase::P_Turret) Spin->SetRelativeRotation(FMath::RInterpTo(Spin->GetRelativeRotation(), FRotator(0, AimYaw - GetActorRotation().Yaw, 0), Dt, 10.f));
+	}
+	if (bProd)
+	{
+		// the heap grows as the building fills up; the light breathes while it works
+		float Fill = 0.f; int32 Main = 0;
+		for (int32 t = 0; t < 4 && t < Stored.Num(); ++t)
+		{
+			const float C = XeniaBase::Cap(Type, Level, t);
+			if (C > 0.f) { Fill = FMath::Max(Fill, Stored[t] / C); if (Stored[t] >= 1.f) Main = t; }
+		}
+		if (Pile) Pile->SetRelativeScale3D(FVector(0.35f + 1.3f * Fill, 0.35f + 1.3f * Fill, 0.15f + 0.9f * Fill));
+		Light->SetIntensity(1800.f + 1200.f * FMath::Sin(T * 3.f) + (Fill >= 0.999f ? 2500.f : 0.f));
+		(void)Main;
+	}
+	if (Type == XeniaBase::P_Door) TickDoor(Dt);
+	if (!HasAuthority()) return;
+	if (bProd) TickProduction(Dt);
+	if (Type == XeniaBase::P_Turret) TickTurret(Dt);
+}
+
+void AXeniaPiece::TickDoor(float Dt)
+{
+	bool bNear = false;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (!It->bDead && FVector::Dist(It->GetActorLocation(), GetActorLocation() + FVector(0, 0, 100)) < 330.f) { bNear = true; break; }
+	DoorOpen = FMath::FInterpConstantTo(DoorOpen, bNear ? 1.f : 0.f, Dt, 3.f);
+	if (Panel)
+	{
+		Panel->SetRelativeLocation(FVector(0, 0, 105 + 210 * DoorOpen));
+		Panel->SetCollisionEnabled(DoorOpen > 0.25f ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+	}
+}
+
+void AXeniaPiece::TickProduction(float Dt)
+{
+	if (Stored.Num() < 4) Stored.SetNumZeroed(4);
+	float R[4]; XeniaBase::Rate(Type, Level, R);
+	for (int32 t = 0; t < 4; ++t) if (R[t] > 0.f) Stored[t] = FMath::Min(Stored[t] + R[t] / 60.f * Dt, XeniaBase::Cap(Type, Level, t));
+	CollectT -= Dt;
+	if (CollectT > 0.f) return;
+	CollectT = 0.5f;
+	AXeniaCharacter* By = nullptr; float BD = XeniaBase::CollectRange;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (!It->bDead && !It->bIsBot && It->IsPlayerControlled()) { const float D = FVector::Dist2D(It->GetActorLocation(), GetActorLocation()); if (D < BD) { BD = D; By = *It; } }
+	if (!By) return;
+	for (int32 t = 0; t < 4; ++t)
+	{
+		const int32 N = FMath::FloorToInt(Stored[t]);
+		if (N <= 0) continue;
+		Stored[t] -= N;
+		By->GrantOre(t, N);
+		MulticastCollect((uint8)t, N);
+		UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase collect piece=%s lv=%d tier=%s n=%d by=%s"), XeniaBase::Def(Type).Name, Level, Xenia::OreName(t), N, *By->DisplayName());
+	}
+}
+
+void AXeniaPiece::MulticastCollect_Implementation(uint8 Tier, int32 N)
+{
+	AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(230, 0, 60).RotateAngleAxis(GetActorRotation().Yaw, FVector::UpVector), Xenia::OreColor(Tier), 70.f, 0.35f, FMath::Clamp(N, 3, 10));
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->OreCrack, GetActorLocation(), 0.5f);
+}
+
+void AXeniaPiece::TickTurret(float Dt)
+{
+	ScanT -= Dt; ShotCd -= Dt;
+	const FVector Eye = GetActorLocation() + FVector(0, 0, 185);
+	if (ScanT <= 0.f)
+	{
+		ScanT = 0.25f;
+		TurretTarget = nullptr; float BD = 2600.f;
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+		{
+			if (It->Health <= 0.f || It->IsHidden()) continue;
+			const float D = FVector::Dist(It->GetActorLocation(), Eye);
+			if (D >= BD) continue;
+			FHitResult H; FCollisionQueryParams Q(TEXT("TurretLOS"), false, this); Q.AddIgnoredActor(*It);
+			if (GetWorld()->LineTraceSingleByChannel(H, Eye, It->GetActorLocation() + FVector(0, 0, 40), ECC_Visibility, Q)) continue;
+			BD = D; TurretTarget = *It;
+		}
+	}
+	AActor* Tg = TurretTarget.Get();
+	if (!Tg) return;
+	const FVector To = Tg->GetActorLocation() + FVector(0, 0, 40);
+	AimYaw = (To - Eye).Rotation().Yaw;
+	if (ShotCd > 0.f) return;
+	ShotCd = 0.35f;
+	FHitResult H; H.ImpactPoint = To; H.Location = To;
+	UGameplayStatics::ApplyPointDamage(Tg, 16.f, (To - Eye).GetSafeNormal(), H, nullptr, this, nullptr);
+	MulticastShot(To);
+	if (AXeniaRattler* R = Cast<AXeniaRattler>(Tg)) if (R->Health <= 0.f) UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase turret_kill at=%s"), *GetActorLocation().ToCompactString());
+}
+
+void AXeniaPiece::MulticastShot_Implementation(FVector_NetQuantize To)
+{
+	const FVector Eye = GetActorLocation() + FVector(0, 0, 185);
+	AXeniaFX::Tracer(GetWorld(), Eye + (To - Eye).GetSafeNormal() * 90.f, To, FLinearColor(1.f, 0.35f, 0.2f), 3.f, 0.08f);
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->ShotSounds), Eye, 0.45f);
+}
+
+// ------------------------------------------------------------------ ghost
+AXeniaGhost::AXeniaGhost()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	bReplicates = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void AXeniaGhost::Show(const FVector& C, const FVector& Hf, float Yaw, bool bOk)
+{
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub || !Hub->Cube) return;
+	if (Edges.Num() == 0)
+	{
+		Mat = AXeniaFX::Glow(this, FLinearColor(0.2f, 1.f, 0.4f), 3.f);
+		for (int32 i = 0; i < 12; ++i)
+		{
+			UStaticMeshComponent* E = NewObject<UStaticMeshComponent>(this);
+			E->SetupAttachment(RootComponent); E->SetStaticMesh(Hub->Cube); E->SetMaterial(0, Mat);
+			E->SetCollisionEnabled(ECollisionEnabled::NoCollision); E->SetCastShadow(false); E->SetCanEverAffectNavigation(false);
+			E->RegisterComponent(); Edges.Add(E);
+		}
+	}
+	if (bOk != bLastOk || !Mat) { if (Mat) Mat->SetVectorParameterValue(TEXT("Color"), (bOk ? FLinearColor(0.2f, 1.f, 0.4f) : FLinearColor(1.f, 0.15f, 0.1f)) * 3.f); bLastOk = bOk; }
+	SetActorLocationAndRotation(C, FRotator(0, Yaw, 0));
+	const float Th = 0.07f;
+	int32 i = 0;
+	for (int32 a = 0; a < 3; ++a)   // edges along axis a
+		for (int32 s = 0; s < 4; ++s)
+		{
+			FVector P(0, 0, 0), Sc(Th, Th, Th);
+			const int32 b = (a + 1) % 3, c = (a + 2) % 3;
+			Sc[a] = Hf[a] * 2.f / 100.f + Th;
+			P[b] = (s & 1) ? Hf[b] : -Hf[b];
+			P[c] = (s & 2) ? Hf[c] : -Hf[c];
+			Edges[i]->SetRelativeLocation(P); Edges[i]->SetRelativeScale3D(Sc);
+			++i;
+		}
+	SetActorHiddenInGame(false);
+}
+
+// ------------------------------------------------------------------ base
+AXeniaBase::AXeniaBase()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	bAlwaysRelevant = true;
+	SetNetUpdateFrequency(2.f);
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void AXeniaBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaBase, bClaimed);
+	DOREPLIFETIME(AXeniaBase, Center);
+	DOREPLIFETIME(AXeniaBase, CoreTier);
+	DOREPLIFETIME(AXeniaBase, Sites);
+	DOREPLIFETIME(AXeniaBase, OfflineReport);
+	DOREPLIFETIME(AXeniaBase, OfflineReportUntil);
+}
+
+AXeniaBase* AXeniaBase::Get(const UWorld* W)
+{
+	if (!W) return nullptr;
+	for (TActorIterator<AXeniaBase> It(const_cast<UWorld*>(W)); It; ++It) return *It;
+	return nullptr;
+}
+
+void AXeniaBase::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!HasAuthority()) return;
+	FindSites();
+	Load();
+}
+
+void AXeniaBase::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (HasAuthority() && bHostSave && bClaimed) { SaveNow(); UXeniaSave::Store(); }
+	Super::EndPlay(Reason);
+}
+
+bool AXeniaBase::OnPlot(const FVector& P, float Margin) const
+{
+	if (!bClaimed) return false;
+	const float H = (XeniaBase::PlotHalf(CoreTier) + 0.5f) * XeniaBase::Cell + Margin;
+	return FMath::Abs(P.X - Center.X) <= H && FMath::Abs(P.Y - Center.Y) <= H && FMath::Abs(P.Z - Center.Z) < 1500.f;
+}
+
+void AXeniaBase::Canon(uint8 Type, int32& X, int32& Y, uint8& Rot)
+{
+	Rot &= 3;
+	if (XeniaBase::Layer(Type) != XeniaBase::L_Edge) return;
+	if (Rot == 2) { X -= 1; Rot = 0; }
+	else if (Rot == 3) { Y -= 1; Rot = 1; }
+}
+
+static bool GroundZ(const UWorld* W, const FVector& At, float& OutZ, const AActor* Ignore = nullptr)
+{
+	FHitResult H; FCollisionQueryParams Q(TEXT("XeniaBaseGround"), true, Ignore);
+	if (W->LineTraceSingleByObjectType(H, FVector(At.X, At.Y, At.Z + 900.f), FVector(At.X, At.Y, At.Z - 2500.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
+	{ OutZ = H.ImpactPoint.Z; return true; }
+	return false;
+}
+
+void AXeniaBase::PieceTransform(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector& Loc, float& Yaw) const
+{
+	Loc = CellWorld(X, Y);
+	Yaw = Rot * 90.f;
+	switch (XeniaBase::Layer(Type))
+	{
+	case XeniaBase::L_Floor: Loc.Z = Center.Z + 10.f; break;
+	case XeniaBase::L_Edge:
+		Loc += Rot == 0 ? FVector(XeniaBase::Cell * 0.5f, 0, 0) : FVector(0, XeniaBase::Cell * 0.5f, 0);
+		Yaw = Rot == 0 ? 0.f : 90.f;
+		Loc.Z = Center.Z + 10.f;
+		break;
+	default:
+	{
+		// sits on a floor tile if there is one, else on the ground
+		if (FindAt(XeniaBase::P_Floor, X, Y, 0)) Loc.Z = Center.Z + 10.f;
+		else { float Z; if (GroundZ(GetWorld(), Loc, Z)) Loc.Z = Z; }
+		if (Type == XeniaBase::P_Core) Loc.Z = Center.Z;
+		break;
+	}
+	}
+}
+
+FVector AXeniaBase::GhostHalf(uint8 Type)
+{
+	switch (Type)
+	{
+	case XeniaBase::P_Core: return FVector(150, 150, 260);
+	case XeniaBase::P_Floor: return FVector(200, 200, 12);
+	case XeniaBase::P_Wall: case XeniaBase::P_Door: return FVector(18, 200, 165);
+	case XeniaBase::P_Turret: return FVector(90, 90, 110);
+	case XeniaBase::P_Workbench: return FVector(140, 75, 90);
+	case XeniaBase::P_Refinery: return FVector(165, 165, 260);
+	case XeniaBase::P_Tandem: return FVector(190, 170, 270);
+	default: return FVector(170, 170, 250);
+	}
+}
+
+AXeniaPiece* AXeniaBase::FindAt(uint8 Type, int32 X, int32 Y, uint8 Rot) const
+{
+	Canon(Type, X, Y, Rot);
+	const XeniaBase::ELayer L = XeniaBase::Layer(Type);
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+	{
+		if (It->IsActorBeingDestroyed() || XeniaBase::Layer(It->Type) != L) continue;
+		if (It->CellX == X && It->CellY == Y && (L != XeniaBase::L_Edge || It->Rot == Rot)) return *It;
+	}
+	return nullptr;
+}
+
+int32 AXeniaBase::Count(uint8 Type) const
+{
+	int32 N = 0;
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It) if (!It->IsActorBeingDestroyed() && It->Type == Type) ++N;
+	return N;
+}
+
+bool AXeniaBase::CanClaim(const FVector& At, FString& Why, FVector* OutCenter) const
+{
+	const UWorld* W = GetWorld();
+	if (bClaimed) { Why = TEXT("This world already has a base"); return false; }
+	FVector C(FMath::GridSnap(At.X, XeniaBase::Cell), FMath::GridSnap(At.Y, XeniaBase::Cell), At.Z);
+	float Z; if (!GroundZ(W, C, Z)) { Why = TEXT("No ground here"); return false; }
+	C.Z = Z;
+	if (OutCenter) *OutCenter = C;
+	const float Half = (XeniaBase::PlotHalf(1) + 0.5f) * XeniaBase::Cell;
+	if (FMath::Abs(C.X) > Xenia::MapHalf - Half - 1500.f || FMath::Abs(C.Y) > Xenia::MapHalf - Half - 1500.f) { Why = TEXT("Too close to the edge of the map"); return false; }
+	if (XeniaCaves::Underground(W, C + FVector(0, 0, 50))) { Why = TEXT("Claims go on the surface"); return false; }
+	for (int32 i = 0; i < Xenia::NumSurfaceCamps; ++i)
+		if (FVector2D::Distance(FVector2D(C), Xenia::CampSpot(i)) < 4500.f) { Why = FString::Printf(TEXT("Too close to %s"), Xenia::CampName(i)); return false; }
+	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
+		if (FVector::Dist2D(C, XeniaCaveData::Caves[c].Mouth) < 2400.f) { Why = FString::Printf(TEXT("Too close to %s"), XeniaCaveData::Caves[c].Name); return false; }
+	// fairly flat: sample the plot
+	float Lo = 1e9f, Hi = -1e9f;
+	for (int32 i = -3; i <= 3; ++i)
+		for (int32 j = -3; j <= 3; ++j)
+		{
+			float Zs; const FVector P = C + FVector(i * Half / 3.f, j * Half / 3.f, 0);
+			if (!GroundZ(W, P, Zs)) { Why = TEXT("Uneven ground"); return false; }
+			Lo = FMath::Min(Lo, Zs); Hi = FMath::Max(Hi, Zs);
+		}
+	if (Hi - Lo > 520.f) { Why = FString::Printf(TEXT("Too steep (%.0f m drop)"), (Hi - Lo) / 100.f); return false; }
+	// no big rocks or mesas on the plot
+	TArray<FOverlapResult> Ov;
+	FCollisionQueryParams Q(TEXT("XeniaClaimClutter"), false);
+	W->OverlapMultiByObjectType(Ov, FVector(C.X, C.Y, Hi + 260.f), FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeBox(FVector(Half, Half, 200.f)), Q);
+	for (const FOverlapResult& O : Ov)
+	{
+		const AActor* A = O.GetActor();
+		if (!A || A->IsA<AXeniaOreNode>() || A->IsA<AXeniaPiece>()) continue;
+		const UStaticMeshComponent* SM = Cast<UStaticMeshComponent>(O.GetComponent());
+		const FString N = SM && SM->GetStaticMesh() ? SM->GetStaticMesh()->GetName() : FString();
+		if (N.Contains(TEXT("Terrain")) || N.Contains(TEXT("Cave"))) continue;
+		Why = TEXT("Rocks in the way"); return false;
+	}
+	return true;
+}
+
+void AXeniaBase::FindSites()
+{
+	Sites.Reset();
+	TArray<TPair<float, FVector>> Ok;
+	const float Lim = Xenia::MapHalf - 3500.f;
+	FString Why;
+	for (float X = -Lim; X <= Lim; X += 1200.f)
+		for (float Y = -Lim; Y <= Lim; Y += 1200.f)
+		{
+			FVector C;
+			if (CanClaim(FVector(X, Y, 3000.f), Why, &C)) Ok.Add(TPair<float, FVector>(FVector2D(C).Size(), C));
+		}
+	Ok.Sort([](const TPair<float, FVector>& A, const TPair<float, FVector>& B) { return A.Key < B.Key; });
+	for (const auto& P : Ok)
+	{
+		bool bFar = true;
+		for (const FVector& S : Sites) if (FVector::Dist2D(S, P.Value) < 5000.f) { bFar = false; break; }
+		if (bFar) Sites.Add(P.Value);
+		if (Sites.Num() >= 6) break;
+	}
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase sites candidates=%d picked=%d first=%s"), Ok.Num(), Sites.Num(), Sites.Num() ? *FVector(Sites[0]).ToCompactString() : TEXT("-"));
+}
+
+bool AXeniaBase::PairPresent(FString& Why) const
+{
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	if (!GS || GS->Humans < 2) { Why = TEXT("Pair build: needs your cousin in the game"); return false; }
+	int32 Here = 0;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (!It->bIsBot && !It->bDead && It->IsPlayerControlled() && OnPlot(It->GetActorLocation(), 800.f)) ++Here;
+	if (Here < 2) { Why = TEXT("Pair build: both of you need to be on the plot"); return false; }
+	return true;
+}
+
+bool AXeniaBase::CheckBuild(const AXeniaCharacter* By, uint8 Type, int32 X, int32 Y, uint8 Rot, FString& Why) const
+{
+	if (Type >= XeniaBase::NumPieces || Type == XeniaBase::P_Core) { Why = TEXT("Can't build that"); return false; }
+	if (!bClaimed) { Why = TEXT("Claim a plot first (place a Base Core)"); return false; }
+	const FDef& D = XeniaBase::Def(Type);
+	if (CoreTier < D.Tier) { Why = FString::Printf(TEXT("Needs core tier %d"), D.Tier); return false; }
+	Canon(Type, X, Y, Rot);
+	if (XeniaBase::Layer(Type) == XeniaBase::L_Edge) { if (!InPlot(X, Y) && !(Rot == 0 ? InPlot(X + 1, Y) : InPlot(X, Y + 1))) { Why = TEXT("Outside your plot"); return false; } }
+	else if (!InPlot(X, Y)) { Why = TEXT("Outside your plot"); return false; }
+	if (XeniaBase::Layer(Type) == XeniaBase::L_Object && X == 0 && Y == 0) { Why = TEXT("The core is there"); return false; }
+	if (FindAt(Type, X, Y, Rot)) { Why = TEXT("Something is already there"); return false; }
+	const int32 Lim = D.PerTier[FMath::Clamp(CoreTier, 0, XeniaBase::MaxTier)];
+	if (Count(Type) >= Lim) { Why = FString::Printf(TEXT("%s limit (%d) - upgrade the core"), D.Name, Lim); return false; }
+	if (D.bPair && !PairPresent(Why)) return false;
+	return true;
+}
+
+AXeniaPiece* AXeniaBase::SpawnPiece(const FXeniaBasePiece& D)
+{
+	FVector Loc; float Yaw;
+	PieceTransform(D.Type, D.X, D.Y, D.Rot, Loc, Yaw);
+	const FTransform Tr(FRotator(0, Yaw, 0), Loc);
+	AXeniaPiece* P = GetWorld()->SpawnActorDeferred<AXeniaPiece>(AXeniaPiece::StaticClass(), Tr, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!P) return nullptr;
+	P->Type = D.Type; P->CellX = D.X; P->CellY = D.Y; P->Rot = D.Rot; P->Level = FMath::Clamp<uint8>(D.Level, 1, XeniaBase::MaxLevel(D.Type));
+	if (D.Type == XeniaBase::P_Core) P->Level = (uint8)FMath::Max(CoreTier, 1);
+	P->Stored = D.Stored; P->Stored.SetNumZeroed(4);
+	UGameplayStatics::FinishSpawningActor(P, Tr);
+	Pieces.Add(P);
+	return P;
+}
+
+bool AXeniaBase::TryClaim(AXeniaCharacter* By, const FVector& At, FString& Msg)
+{
+	FVector C;
+	if (!CanClaim(At, Msg, &C)) return false;
+	int32 Cost[4]; XeniaBase::CoreCost(1, Cost);
+	if (By && !By->CanAfford(Cost)) { Msg = FString::Printf(TEXT("Claiming needs %s"), *XeniaBase::CostText(Cost)); return false; }
+	if (By) By->Spend(Cost);
+	bClaimed = true; Center = C; CoreTier = 1;
+	FXeniaBasePiece Core; Core.Type = XeniaBase::P_Core;
+	SpawnPiece(Core);
+	SaveNow();
+	Msg = TEXT("Plot claimed! Build with B, open the base menu with F");
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("%s claimed a plot"), By ? *By->DisplayName() : TEXT("You")));
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase claimed at=%s by=%s"), *C.ToCompactString(), By ? *By->DisplayName() : TEXT("-"));
+	return true;
+}
+
+bool AXeniaBase::TryBuild(AXeniaCharacter* By, uint8 Type, int32 X, int32 Y, uint8 Rot, FString& Msg)
+{
+	if (!CheckBuild(By, Type, X, Y, Rot, Msg)) return false;
+	const FDef& D = XeniaBase::Def(Type);
+	if (By && !By->CanAfford(D.Cost)) { Msg = FString::Printf(TEXT("%s needs %s"), D.Name, *XeniaBase::CostText(D.Cost)); return false; }
+	if (By) By->Spend(D.Cost);
+	Canon(Type, X, Y, Rot);
+	FXeniaBasePiece P; P.Type = Type; P.X = X; P.Y = Y; P.Rot = Rot; P.Level = 1;
+	SpawnPiece(P);
+	// a new floor lifts whatever already stands on that cell
+	if (Type == XeniaBase::P_Floor)
+		for (AXeniaPiece* O : Pieces)
+			if (O && XeniaBase::Layer(O->Type) == XeniaBase::L_Object && O->CellX == X && O->CellY == Y && O->Type != XeniaBase::P_Core)
+			{ FVector L; float Yw; PieceTransform(O->Type, X, Y, O->Rot, L, Yw); O->SetActorLocation(L); }
+	SaveNow();
+	Msg = FString::Printf(TEXT("Built %s"), D.Name);
+	if (D.bPair) if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Pair build: %s is online"), D.Name));
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase build type=%s cell=%d,%d rot=%d by=%s"), D.Name, X, Y, Rot, By ? *By->DisplayName() : TEXT("-"));
+	return true;
+}
+
+bool AXeniaBase::TryRemove(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg)
+{
+	if (!P || P->Type == XeniaBase::P_Core) { Msg = TEXT("The core stays"); return false; }
+	const FDef& D = XeniaBase::Def(P->Type);
+	int32 Refund[4]; for (int32 t = 0; t < 4; ++t) Refund[t] = D.Cost[t] / 2;
+	if (By) for (int32 t = 0; t < 4; ++t) { if (Refund[t] > 0) By->GrantOre(t, Refund[t]); const int32 N = P->Stored.IsValidIndex(t) ? FMath::FloorToInt(P->Stored[t]) : 0; if (N > 0) By->GrantOre(t, N); }
+	Pieces.Remove(P);
+	P->Destroy();
+	SaveNow();
+	Msg = FString::Printf(TEXT("Removed %s (half refunded)"), D.Name);
+	return true;
+}
+
+bool AXeniaBase::TryUpgrade(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg)
+{
+	if (!P || !XeniaBase::IsProducer(P->Type)) { Msg = TEXT("Nothing to upgrade"); return false; }
+	if (P->Level >= XeniaBase::MaxLevel(P->Type)) { Msg = TEXT("Already at max level"); return false; }
+	int32 C[4]; XeniaBase::UpgradeCost(P->Type, P->Level, C);
+	if (By && !By->CanAfford(C)) { Msg = FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)); return false; }
+	if (By) By->Spend(C);
+	P->Level++;
+	P->BuildVisual();
+	SaveNow();
+	Msg = FString::Printf(TEXT("%s upgraded to level %d"), XeniaBase::Def(P->Type).Name, P->Level);
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase upgrade type=%s lv=%d rate=%.1f/min"), XeniaBase::Def(P->Type).Name, P->Level, XeniaBase::RateValue(P->Type, P->Level));
+	return true;
+}
+
+bool AXeniaBase::TryCoreUp(AXeniaCharacter* By, FString& Msg)
+{
+	if (!bClaimed) { Msg = TEXT("Claim a plot first"); return false; }
+	if (CoreTier >= XeniaBase::MaxTier) { Msg = TEXT("Core is maxed"); return false; }
+	const int32 To = CoreTier + 1;
+	if (XeniaBase::CorePair(To) && !PairPresent(Msg)) return false;
+	int32 C[4]; XeniaBase::CoreCost(To, C);
+	if (By && !By->CanAfford(C)) { Msg = FString::Printf(TEXT("Core tier %d needs %s"), To, *XeniaBase::CostText(C)); return false; }
+	if (By) By->Spend(C);
+	CoreTier = To;
+	for (AXeniaPiece* P : Pieces) if (P && P->Type == XeniaBase::P_Core) { P->Level = (uint8)To; P->BuildVisual(); }
+	SaveNow();
+	Msg = FString::Printf(TEXT("Core tier %d - the plot grew and new buildings unlocked"), To);
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Base core reached tier %d"), To));
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase core tier=%d"), To);
+	return true;
+}
+
+float AXeniaBase::Income(float PerTier[4]) const
+{
+	float V = 0.f;
+	for (int32 t = 0; t < 4; ++t) PerTier[t] = 0.f;
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+	{
+		if (!XeniaBase::IsProducer(It->Type)) continue;
+		float R[4]; XeniaBase::Rate(It->Type, It->Level, R);
+		for (int32 t = 0; t < 4; ++t) { PerTier[t] += R[t]; V += R[t] * Xenia::OreValue(t); }
+	}
+	return V;
+}
+
+FString AXeniaBase::NextGoal(const int32 Bank[4]) const
+{
+	if (!bClaimed) return FString();
+	float Inc[4]; Income(Inc);
+	// cheapest thing to reach: each producer's next level, or the next core tier
+	FString Best; float BestMin = 1e9f;
+	auto Consider = [&](const FString& Name, const int32 C[4])
+	{
+		float Mins = 0.f;
+		for (int32 t = 0; t < 4; ++t)
+		{
+			const int32 Need = C[t] - Bank[t];
+			if (Need <= 0) continue;
+			Mins = Inc[t] > 0.f ? FMath::Max(Mins, Need / Inc[t]) : FMath::Max(Mins, 999.f);
+		}
+		if (Mins < BestMin) { BestMin = Mins; Best = Name; }
+	};
+	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+	{
+		if (!XeniaBase::IsProducer(It->Type) || It->Level >= XeniaBase::MaxLevel(It->Type)) continue;
+		int32 C[4]; XeniaBase::UpgradeCost(It->Type, It->Level, C);
+		Consider(FString::Printf(TEXT("%s Lv%d"), XeniaBase::Def(It->Type).Name, It->Level + 1), C);
+	}
+	if (CoreTier < XeniaBase::MaxTier) { int32 C[4]; XeniaBase::CoreCost(CoreTier + 1, C); Consider(FString::Printf(TEXT("Core tier %d"), CoreTier + 1), C); }
+	if (Best.IsEmpty()) return FString();
+	if (BestMin <= 0.f) return FString::Printf(TEXT("NEXT: %s - ready now (F at the base)"), *Best);
+	if (BestMin >= 999.f) return FString::Printf(TEXT("NEXT: %s - mine the ore it needs"), *Best);
+	return FString::Printf(TEXT("NEXT: %s in ~%d min"), *Best, FMath::Max(1, FMath::CeilToInt(BestMin)));
+}
+
+void AXeniaBase::SaveNow()
+{
+	if (!HasAuthority() || !bHostSave) return;
+	FXeniaBaseSave& S = UXeniaSave::Get()->Base;
+	S.bClaimed = bClaimed; S.Center = Center; S.CoreTier = CoreTier;
+	S.Pieces.Reset();
+	for (AXeniaPiece* P : Pieces)
+	{
+		if (!P || P->IsActorBeingDestroyed()) continue;
+		FXeniaBasePiece D; D.Type = P->Type; D.X = P->CellX; D.Y = P->CellY; D.Rot = P->Rot; D.Level = P->Level; D.Stored = P->Stored;
+		S.Pieces.Add(D);
+	}
+	S.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
+	UXeniaSave::MarkDirty();
+}
+
+void AXeniaBase::Load()
+{
+	// the base lives in the host's profile; solo and co-op hosts load theirs
+	bHostSave = true;
+	const FXeniaBaseSave& S = UXeniaSave::Get()->Base;
+	if (!S.bClaimed) { UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase load claimed=0")); return; }
+	bClaimed = true; Center = S.Center; CoreTier = FMath::Clamp(S.CoreTier, 1, XeniaBase::MaxTier);
+	// floors first so machines land on them
+	TArray<FXeniaBasePiece> Sorted = S.Pieces;
+	Sorted.StableSort([](const FXeniaBasePiece& A, const FXeniaBasePiece& B) { return (A.Type == XeniaBase::P_Floor) > (B.Type == XeniaBase::P_Floor); });
+	for (const FXeniaBasePiece& D : Sorted) SpawnPiece(D);
+	// production while away
+	int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
+	int32 Sim = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaOfflineSim="), Sim)) Now += Sim;   // test hook: pretend time passed
+	const double Away = S.LastSeenUnix > 0 ? FMath::Clamp<double>(double(Now - S.LastSeenUnix), 0.0, XeniaBase::OfflineMaxSeconds) : 0.0;
+	int32 Got[4] = { 0, 0, 0, 0 };
+	if (Away > 60.0)
+	{
+		for (AXeniaPiece* P : Pieces)
+		{
+			if (!P || !XeniaBase::IsProducer(P->Type)) continue;
+			float R[4]; XeniaBase::Rate(P->Type, P->Level, R);
+			for (int32 t = 0; t < 4; ++t)
+			{
+				if (R[t] <= 0.f) continue;
+				const float Before = P->Stored[t];
+				P->Stored[t] = FMath::Min(P->Stored[t] + R[t] / 60.f * float(Away) * XeniaBase::OfflineRate, XeniaBase::Cap(P->Type, P->Level, t));
+				Got[t] += FMath::FloorToInt(P->Stored[t] - Before);
+			}
+		}
+		FString Parts;
+		for (int32 t = 0; t < 4; ++t) if (Got[t] > 0) Parts += FString::Printf(TEXT("%s+%d %s"), Parts.IsEmpty() ? TEXT("") : TEXT(", "), Got[t], Xenia::OreName(t));
+		if (!Parts.IsEmpty())
+		{
+			const int32 Mins = FMath::RoundToInt(Away / 60.0);
+			OfflineReport = FString::Printf(TEXT("WHILE YOU WERE AWAY (%s): %s waiting at your base"), Mins >= 60 ? *FString::Printf(TEXT("%d h %d min"), Mins / 60, Mins % 60) : *FString::Printf(TEXT("%d min"), Mins), *Parts);
+			OfflineReportUntil = GetWorld()->GetTimeSeconds() + 14.f;
+		}
+	}
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase load claimed=1 tier=%d pieces=%d away_s=%.0f offline=%d,%d,%d,%d"), CoreTier, Pieces.Num(), Away, Got[0], Got[1], Got[2], Got[3]);
+}
+
+void AXeniaBase::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	if (!HasAuthority() || !bClaimed) return;
+	SaveT -= Dt;
+	if (SaveT <= 0.f) { SaveT = 10.f; SaveNow(); }
+}
