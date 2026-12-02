@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "XeniaTypes.h"
 #include "XeniaGameMode.generated.h"
 
 UCLASS()
@@ -8,10 +9,28 @@ class XENIA_API AXeniaGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 public:
+	bool IsRoundOver() const { return DuelResetT > 0.f; }
 	AXeniaGameMode();
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void StartPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
+	virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
+
+	EXeniaMode Mode = EXeniaMode::Menu;
+	void OnCharacterKilled(class AXeniaCharacter* Victim, AActor* Causer);
+	void RespawnSpot(class AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw);
+	int32 HumanCount() const;
 private:
+	class AXeniaGameState* XGS() const;
+	void UpdateDuelBot();
+	void ResetDuel();
+	FVector DuelSpot(int32 I) const;
+	float RattlerScale() const;
+	UPROPERTY() TObjectPtr<class AXeniaCharacter> Bot;
+	float DuelResetT = 0.f;
+	int32 SpawnIndex = 0;
 	bool GroundAt(const FVector2D& XY, FVector& Out) const;
 	void SpawnRattler(bool bFar);
 	void WriteLagResults();

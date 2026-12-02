@@ -2,6 +2,10 @@
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaOreNode.h"
+#include "XeniaGameMode.h"
+#include "EngineUtils.h"
+#include "XeniaGameState.h"
+#include "XeniaSave.h"
 #include "NavigationInvokerComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Engine/SkeletalMesh.h"
@@ -16,20 +20,25 @@
 #include "Components/InputComponent.h"
 #include "Components/AudioComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Kismet/KismetSystemLibrary.h"
 #include "Engine/World.h"
 #include "Engine/DamageEvents.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Net/UnrealNetwork.h"
 
 static const FLinearColor TracerCol(0.25f, 0.95f, 1.0f);
 static const FLinearColor BeamCol(1.0f, 0.55f, 0.1f);
+static const FLinearColor FleshCol(1.f, 0.45f, 0.08f);
+static const FLinearColor BloodCol(1.f, 0.15f, 0.1f);
 
 AXeniaCharacter::AXeniaCharacter()
 {
+	bReplicates = true;
+	SetReplicateMovement(true);
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(4000.f, 6000.f);
 	PrimaryActorTick.bCanEverTick = true;
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
@@ -60,6 +69,7 @@ AXeniaCharacter::AXeniaCharacter()
 
 	GetMesh()->SetRelativeLocation(FVector(0, 0, -96));
 	GetMesh()->SetRelativeRotation(FRotator(0, -90, 0));
+	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	Gun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Gun"));
 	Gun->SetCanEverAffectNavigation(false);
@@ -88,36 +98,86 @@ AXeniaCharacter::AXeniaCharacter()
 	BeamAudio->bAutoActivate = false;
 }
 
+void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaCharacter, Health);
+	DOREPLIFETIME(AXeniaCharacter, MaxHealth);
+	DOREPLIFETIME(AXeniaCharacter, bDead);
+	DOREPLIFETIME(AXeniaCharacter, Ore);
+	DOREPLIFETIME(AXeniaCharacter, Kills);
+	DOREPLIFETIME(AXeniaCharacter, Deaths);
+	DOREPLIFETIME(AXeniaCharacter, Loadout);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, bBeamOn, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, BeamEnd, COND_SkipOwner);
+	DOREPLIFETIME(AXeniaCharacter, bIsBot);
+}
+
 void AXeniaCharacter::BeginPlay()
 {
 	Super::BeginPlay();
-	SpawnLoc = GetActorLocation();
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
 	{
-		if (Hub->CharMesh) GetMesh()->SetSkeletalMesh(Hub->CharMesh);
-		if (Hub->CharAnim) GetMesh()->SetAnimInstanceClass(Hub->CharAnim);
-		UE_LOG(LogTemp, Log, TEXT("XeniaAnim hubanim=%s instance=%s mesh=%s"), Hub->CharAnim ? *Hub->CharAnim->GetName() : TEXT("null"),
-			GetMesh()->GetAnimInstance() ? *GetMesh()->GetAnimInstance()->GetClass()->GetName() : TEXT("null"), GetMesh()->GetSkeletalMeshAsset() ? *GetMesh()->GetSkeletalMeshAsset()->GetName() : TEXT("null"));
-		// flat stylized suit colors (ink outlines come from the post-process pass)
-		const FLinearColor Suit[] = { FLinearColor(0.42f, 0.44f, 0.5f), FLinearColor(0.02f, 0.3f, 0.36f) };
-		for (int32 i = 0; i < GetMesh()->GetNumMaterials() && Hub->ColorMat; ++i)
-		{
-			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
-			MID->SetVectorParameterValue(TEXT("Color"), Suit[i % 2]);
-			GetMesh()->SetMaterial(i, MID);
-		}
-		if (Hub->GunMesh) Gun->SetStaticMesh(Hub->GunMesh);
-		Gun->SetRelativeLocation(FVector::ZeroVector);
-		Gun->SetRelativeRotation(FRotator::ZeroRotator);
 		if (Hub->Cylinder) Beam->SetStaticMesh(Hub->Cylinder);
 		if (Hub->BeamLoop) { BeamAudio->SetSound(Hub->BeamLoop); BeamAudio->SetVolumeMultiplier(0.35f); }
 		Beam->SetMaterial(0, AXeniaFX::Glow(this, BeamCol, 4.f));
 	}
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	ApplyLook();
+}
+
+void AXeniaCharacter::ApplyLook()
+{
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub) return;
+	const int32 Body = Loadout.Body;
+	if (AppliedBody != Body)
 	{
-		PC->SetInputMode(FInputModeGameOnly());
-		PC->bShowMouseCursor = false;
+		USkeletalMesh* SM = (Body == 1 && Hub->CharMeshAlt) ? Hub->CharMeshAlt.Get() : Hub->CharMesh.Get();
+		if (SM) GetMesh()->SetSkeletalMesh(SM);
+		if (Hub->CharAnim) GetMesh()->SetAnimInstanceClass(Hub->CharAnim);
+		AppliedBody = Body;
 	}
+	// flat stylized suit colors (ink outlines come from the post-process pass)
+	for (int32 i = 0; i < GetMesh()->GetNumMaterials() && Hub->ColorMat; ++i)
+	{
+		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(GetMesh()->GetMaterial(i));
+		if (!MID || MID->Parent != Hub->ColorMat) { MID = UMaterialInstanceDynamic::Create(Hub->ColorMat, this); GetMesh()->SetMaterial(i, MID); }
+		MID->SetVectorParameterValue(TEXT("Color"), (i % 2) ? Xenia::SuitColor(Loadout.Suit) : Xenia::AccentColor(Loadout.Accent));
+	}
+	if (Hub->GunMesh) Gun->SetStaticMesh(Hub->GunMesh);
+	Gun->SetRelativeLocation(FVector::ZeroVector);
+	Gun->SetRelativeRotation(FRotator::ZeroRotator);
+	// same receiver, different silhouettes: stubby scattergun, long DMR
+	const FVector GunScale[] = { FVector(1.f), FVector(1.35f, 0.78f, 1.3f), FVector(0.9f, 1.3f, 0.95f) };
+	Gun->SetRelativeScale3D(GunScale[FMath::Clamp<int32>(Loadout.Weapon, 0, 2)]);
+}
+
+void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
+{
+	Loadout = L;
+	Loadout.Weapon = FMath::Min<uint8>(L.Weapon, Xenia::NumWeapons - 1);
+	Loadout.Perk = FMath::Min<uint8>(L.Perk, Xenia::NumPerks - 1);
+	Loadout.Name = L.Name.TrimStartAndEnd().Left(16);
+	if (Loadout.Name.IsEmpty()) Loadout.Name = TEXT("Prospector");
+	// two players with the same name read badly in the kill feed
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (*It != this && It->Loadout.Name == Loadout.Name) { Loadout.Name = Loadout.Name.Left(14) + TEXT(" 2"); break; }
+	ApplyStats();
+	ApplyLook();
+}
+
+void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { SetLoadoutServer(L); }
+
+void AXeniaCharacter::SendSavedLoadout()
+{
+	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
+	if (HasAuthority()) SetLoadoutServer(L); else { Loadout = L; ApplyLook(); ServerSetLoadout(L); }
+}
+
+void AXeniaCharacter::ApplyStats()
+{
+	MaxHealth = 100.f + (Loadout.Perk == 0 ? 25.f : 0.f);
+	Health = MaxHealth;
 }
 
 void AXeniaCharacter::SetupPlayerInputComponent(UInputComponent* IC)
@@ -137,7 +197,6 @@ void AXeniaCharacter::SetupPlayerInputComponent(UInputComponent* IC)
 	IC->BindKey(EKeys::LeftShift, IE_Released, this, &AXeniaCharacter::SprintUp);
 	IC->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AXeniaCharacter::JumpDown);
 	IC->BindKey(EKeys::SpaceBar, IE_Released, this, &AXeniaCharacter::JumpUp);
-	IC->BindKey(EKeys::Escape, IE_Pressed, this, &AXeniaCharacter::QuitGame);
 }
 
 void AXeniaCharacter::Move(float F, float R)
@@ -151,13 +210,8 @@ void AXeniaCharacter::Move(float F, float R)
 
 void AXeniaCharacter::LookX(float V) { if (V != 0.f) AddControllerYawInput(V * 0.9f); }
 void AXeniaCharacter::LookY(float V) { if (V != 0.f) AddControllerPitchInput(-V * 0.9f); }
-void AXeniaCharacter::SprintDown() { bSprint = true; }
-void AXeniaCharacter::SprintUp() { bSprint = false; }
-void AXeniaCharacter::QuitGame()
-{
-	if (APlayerController* PC = Cast<APlayerController>(GetController()))
-		UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
-}
+
+bool AXeniaCharacter::IsLocalShooter() const { return IsLocallyControlled(); }
 
 FVector AXeniaCharacter::Muzzle() const
 {
@@ -167,27 +221,27 @@ FVector AXeniaCharacter::Muzzle() const
 	return GetActorLocation() + GetActorForwardVector() * 60.f + FVector(0, 0, 40);
 }
 
-bool AXeniaCharacter::AimTrace(float Range, FHitResult& Hit, FVector& End) const
-{
-	return AimTraceDir(Range, Hit, End, Cam->GetForwardVector());
-}
+FVector AXeniaCharacter::AimOrigin() const { return Cam->GetComponentLocation(); }
+FRotator AXeniaCharacter::AimRotation() const { return IsPlayerControlled() ? Cam->GetComponentRotation() : GetControlRotation(); }
 
 bool AXeniaCharacter::AimTraceDir(float Range, FHitResult& Hit, FVector& End, const FVector& Dir) const
 {
-	const FVector CamLoc = Cam->GetComponentLocation();
-	// start in front of the character so we never hit ourselves
-	const FVector Start = CamLoc + Dir * (Boom->TargetArmLength + 40.f);
-	End = CamLoc + Dir * Range;
-	FCollisionQueryParams Q(TEXT("XeniaAim"), false, this);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Q))
-	{
-		End = Hit.ImpactPoint;
-		return true;
-	}
-	return false;
+	bool bHit = false;
+	FireTrace(AimOrigin(), Dir, Range, Hit, End, bHit);
+	return bHit;
 }
 
-void AXeniaCharacter::OnHitConfirmed(bool bCrit, bool bKill)
+void AXeniaCharacter::FireTrace(const FVector& CamLoc, const FVector& Dir, float Range, FHitResult& Hit, FVector& End, bool& bHit) const
+{
+	// trace from the camera itself (ignoring ourselves) so a Rattler hugging the player can still be hit
+	const FVector Start = CamLoc + Dir * 10.f;
+	End = CamLoc + Dir * Range;
+	FCollisionQueryParams Q(TEXT("XeniaAim"), false, this);
+	bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Q);
+	if (bHit) End = Hit.ImpactPoint;
+}
+
+void AXeniaCharacter::ClientHitConfirmed_Implementation(bool bCrit, bool bKill)
 {
 	HitMarker = 0.15f;
 	if (bCrit) CritMarker = 0.2f;
@@ -197,6 +251,21 @@ void AXeniaCharacter::OnHitConfirmed(bool bCrit, bool bKill)
 		USoundBase* S = bKill ? Hub->KillConfirm.Get() : (bCrit ? Hub->CritConfirm.Get() : Hub->HitConfirm.Get());
 		if (S) UGameplayStatics::PlaySound2D(this, S, bKill ? 0.7f : (bCrit ? 0.5f : 0.35f), FMath::FRandRange(0.97f, 1.03f));
 	}
+}
+
+void AXeniaCharacter::ClientHurt_Implementation(float Amount, FVector_NetQuantize From)
+{
+	HurtFlash = 0.35f;
+	HurtShake = FMath::Clamp(Amount / 40.f, 0.15f, 0.4f);
+	LastHurtFrom = From;
+	HurtDirT = 1.2f;
+}
+
+void AXeniaCharacter::MulticastHurt_Implementation()
+{
+	if (HurtSndT > 0.f) return;
+	HurtSndT = 0.2f;
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->PlayerHurt, GetActorLocation(), 0.8f);
 }
 
 // Valorant-style pattern: first bullet is perfect, then a steady climb, then a side-to-side wander.
@@ -209,47 +278,123 @@ static FVector2D RecoilPattern(int32 I)
 
 void AXeniaCharacter::FireShot()
 {
+	const FXeniaWeapon& W = Weapon();
 	if (SinceShot > 0.32f) ShotIndex = 0;
-	const FVector2D Pat = RecoilPattern(ShotIndex);
-	const FVector2D Prev = ShotIndex > 0 ? RecoilPattern(ShotIndex - 1) : FVector2D::ZeroVector;
+	FVector2D Step, Off(0, 0);
+	if (W.Rate >= 5.f)
+	{
+		const FVector2D Pat = RecoilPattern(ShotIndex);
+		const FVector2D Prev = ShotIndex > 0 ? RecoilPattern(ShotIndex - 1) : FVector2D::ZeroVector;
+		Step = (Pat - Prev) * 0.65f * W.Kick;   // camera follows 65% of the pattern
+		Off = Pat * 0.35f * W.Kick;             // the rest shows up as bullets leaving the crosshair
+		Spread = FMath::Min(1.6f, ShotIndex < 1 ? 0.f : Spread + 0.18f);
+	}
+	else
+	{
+		Step = FVector2D(1.1f * W.Kick, FMath::FRandRange(-0.3f, 0.3f) * W.Kick); // one big kick per shot
+		Spread = 0.f;
+	}
 	++ShotIndex; SinceShot = 0.f;
-	// camera follows 65% of the pattern (kick), the rest shows up as bullets leaving the crosshair
-	const FVector2D Step = (Pat - Prev) * 0.65f;
-	if (Controller)
+	if (IsPlayerControlled() && Controller)
 	{
 		FRotator CR = Controller->GetControlRotation();
 		CR.Pitch += Step.X; CR.Yaw += Step.Y;
 		Controller->SetControlRotation(CR);
+		KickPitch += Step.X; KickYaw += Step.Y;
+		CamPunch = FMath::Min(1.f, 0.55f + 0.2f * W.Kick);
 	}
-	KickPitch += Step.X; KickYaw += Step.Y;
-	CamPunch = 1.f;
-	Spread = FMath::Min(1.6f, ShotIndex <= 1 ? 0.f : Spread + 0.18f);
-	FHitResult Hit; FVector End;
-	const FRotator Off(Pat.X * 0.35f + FMath::FRandRange(-Spread, Spread) * 0.5f, Pat.Y * 0.35f + FMath::FRandRange(-Spread, Spread) * 0.5f, 0);
-	const bool bHit = AimTraceDir(20000.f, Hit, End, (Cam->GetComponentRotation() + Off).Vector());
-	const FVector M = Muzzle();
-	AXeniaFX::Tracer(GetWorld(), M, End, TracerCol, 3.f, 0.06f);
-	MuzzleLight->SetWorldLocation(M);
-	MuzzleLight->SetIntensity(6000.f);
-	MuzzleTimer = 0.04f;
-	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->ShotSounds), M, 0.45f, 0.05f);
-	if (bHit)
+	const FRotator AimRot = AimRotation();
+	TArray<FVector> Dirs;
+	for (int32 p = 0; p < W.Pellets; ++p)
 	{
-		const bool bFlesh = Hit.GetActor() && Hit.GetActor()->IsA<APawn>();
-		AXeniaFX::Burst(GetWorld(), Hit.ImpactPoint, bFlesh ? FLinearColor(1.f, 0.45f, 0.08f) : TracerCol, bFlesh ? 34.f : 22.f, bFlesh ? 0.16f : 0.12f, bFlesh ? 5 : 3);
-		if (AActor* A = Hit.GetActor())
+		FVector D = (AimRot + FRotator(Off.X + FMath::FRandRange(-Spread, Spread) * 0.5f, Off.Y + FMath::FRandRange(-Spread, Spread) * 0.5f, 0)).Vector();
+		if (W.Spread > 0.f) D = FMath::VRandCone(D, FMath::DegreesToRadians(W.Spread));
+		Dirs.Add(D);
+	}
+	const FVector CamLoc = AimOrigin();
+	if (IsPlayerControlled())
+	{
+		// predicted effects for the shooter, no waiting on the server
+		TArray<FVector> Ends; TArray<uint8> Kinds;
+		for (const FVector& D : Dirs)
 		{
-						if (GetWorld()->GetTimeSeconds() - LastHitLog > 0.5f) { LastHitLog = GetWorld()->GetTimeSeconds(); UE_LOG(LogTemp, Log, TEXT("XeniaShotHit %s"), *A->GetName()); }
-			const float Before = A->CanBeDamaged() ? 1.f : 0.f;
-			UGameplayStatics::ApplyPointDamage(A, 22.f, Cam->GetForwardVector(), Hit, GetController(), this, nullptr);
+			FHitResult H; FVector E; bool bHit;
+			FireTrace(CamLoc, D, W.Range, H, E, bHit);
+			Ends.Add(E); Kinds.Add(!bHit ? 0 : (H.GetActor() && H.GetActor()->IsA<APawn>() ? 2 : 1));
 		}
+		PlayShotFX(Muzzle(), Ends, Kinds, true);
+		MuzzleLight->SetWorldLocation(Muzzle());
+		MuzzleLight->SetIntensity(6000.f);
+		MuzzleTimer = 0.04f;
+	}
+	if (HasAuthority()) ServerApplyShots(CamLoc, Dirs);
+	else
+	{
+		TArray<FVector_NetQuantizeNormal> Q; for (const FVector& D : Dirs) Q.Add(D);
+		ServerFire(CamLoc, Q);
 	}
 }
 
-void AXeniaCharacter::TickBeam(float Dt)
+void AXeniaCharacter::ServerFire_Implementation(FVector_NetQuantize Start, const TArray<FVector_NetQuantizeNormal>& Dirs)
 {
-	FHitResult Hit; FVector End;
-	const bool bHit = AimTrace(2200.f, Hit, End);
+	const FXeniaWeapon& W = Weapon();
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (bDead || Now - LastServerShot < 0.75f / W.Rate || Dirs.Num() > W.Pellets) return;   // rate/pellet sanity
+	if (FVector::Dist(Start, GetActorLocation()) > 900.f) return;                         // camera must be near the pawn
+	TArray<FVector> D; for (const FVector_NetQuantizeNormal& V : Dirs) D.Add(V);
+	ServerApplyShots(Start, D);
+}
+
+void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVector>& Dirs)
+{
+	LastServerShot = GetWorld()->GetTimeSeconds();
+	const FXeniaWeapon& W = Weapon();
+	TArray<FVector_NetQuantize> Ends; TArray<uint8> Kinds;
+	for (const FVector& D : Dirs)
+	{
+		FHitResult H; FVector E; bool bHit;
+		FireTrace(Start, D, W.Range, H, E, bHit);
+		Ends.Add(E);
+		Kinds.Add(!bHit ? 0 : (H.GetActor() && H.GetActor()->IsA<APawn>() ? 2 : 1));
+		if (bHit && H.GetActor())
+			UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage, D, H, GetController(), this, nullptr);
+	}
+	MulticastShot(Muzzle(), Ends, Kinds);
+}
+
+void AXeniaCharacter::MulticastShot_Implementation(FVector_NetQuantize From, const TArray<FVector_NetQuantize>& Ends, const TArray<uint8>& Kinds)
+{
+	if (IsLocallyControlled() && IsPlayerControlled()) return; // the shooter already played these
+	TArray<FVector> E; for (const FVector_NetQuantize& V : Ends) E.Add(V);
+	PlayShotFX(Muzzle(), E, Kinds, true);
+	MuzzleLight->SetWorldLocation(Muzzle());
+	MuzzleLight->SetIntensity(6000.f);
+	MuzzleTimer = 0.04f;
+}
+
+void AXeniaCharacter::PlayShotFX(const FVector& M, const TArray<FVector>& Ends, const TArray<uint8>& Kinds, bool bSound)
+{
+	const bool bMulti = Ends.Num() > 1;
+	for (int32 i = 0; i < Ends.Num(); ++i)
+	{
+		AXeniaFX::Tracer(GetWorld(), M, Ends[i], TracerCol, bMulti ? 2.f : 3.f, 0.06f);
+		const uint8 K = Kinds.IsValidIndex(i) ? Kinds[i] : 0;
+		if (K == 0) continue;
+		const bool bFlesh = K == 2;
+		AXeniaFX::Burst(GetWorld(), Ends[i], bFlesh ? FleshCol : TracerCol, bFlesh ? 34.f : 22.f, bFlesh ? 0.16f : 0.12f, bMulti ? 2 : (bFlesh ? 5 : 3));
+	}
+	if (bSound)
+		if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
+		{
+			const float Vol = Loadout.Weapon == 1 ? 0.7f : (Loadout.Weapon == 2 ? 0.65f : 0.45f);
+			const float Pitch = Loadout.Weapon == 1 ? 0.8f : (Loadout.Weapon == 2 ? 0.7f : 1.f);
+			USoundBase* S = AXeniaAssetHub::Pick(Hub->ShotSounds);
+			if (S) UGameplayStatics::PlaySoundAtLocation(this, S, M, Vol, Pitch * FMath::FRandRange(0.95f, 1.05f), 0.f, Hub->Atten);
+		}
+}
+
+void AXeniaCharacter::DrawBeam(const FVector& End)
+{
 	const FVector M = Muzzle();
 	const FVector D = End - M;
 	const float Len = FMath::Max(D.Size(), 1.f);
@@ -260,39 +405,128 @@ void AXeniaCharacter::TickBeam(float Dt)
 	MuzzleLight->SetWorldLocation(M);
 	MuzzleLight->SetLightColor(FLinearColor(1.f, 0.6f, 0.2f));
 	MuzzleLight->SetIntensity(2500.f * Wob);
-	if (bHit)
+}
+
+void AXeniaCharacter::TickBeamLocal(float Dt)
+{
+	FHitResult Hit; FVector End;
+	const FVector Dir = AimRotation().Vector();
+	const bool bHit = AimTraceDir(2200.f, Hit, End, Dir);
+	DrawBeam(End);
+	SparkT -= Dt;
+	if (bHit && SparkT <= 0.f) { AXeniaFX::Burst(GetWorld(), Hit.ImpactPoint, BeamCol, 30.f, 0.15f, 2); SparkT = 0.05f; }
+	if (HasAuthority()) ServerBeamDamage(AimOrigin(), Dir, Dt);
+	else
 	{
-		static float SparkT = 0.f;
-		SparkT -= Dt;
-		if (SparkT <= 0.f) { AXeniaFX::Burst(GetWorld(), Hit.ImpactPoint, BeamCol, 30.f, 0.15f, 2); SparkT = 0.05f; }
-		if (AActor* A = Hit.GetActor())
-		{
-			if (GetWorld()->GetTimeSeconds() - LastHitLog > 0.5f) { LastHitLog = GetWorld()->GetTimeSeconds(); UE_LOG(LogTemp, Log, TEXT("XeniaBeamHit %s"), *A->GetName()); }
-		}
-		if (AActor* A = Hit.GetActor())
-			UGameplayStatics::ApplyPointDamage(A, (A->IsA<AXeniaOreNode>() ? 160.f : 20.f) * Dt, D.GetSafeNormal(), Hit, GetController(), this, nullptr);
+		BeamAccum += Dt; BeamSendT -= Dt;
+		if (BeamSendT <= 0.f) { ServerBeam(AimOrigin(), Dir, BeamAccum); BeamAccum = 0.f; BeamSendT = 0.05f; }
 	}
+}
+
+void AXeniaCharacter::ServerBeam_Implementation(FVector_NetQuantize Start, FVector_NetQuantizeNormal Dir, float Dt)
+{
+	if (bDead || FVector::Dist(Start, GetActorLocation()) > 900.f) return;
+	ServerBeamDamage(Start, Dir, FMath::Clamp(Dt, 0.f, 0.15f));
+}
+
+void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir, float Dt)
+{
+	FHitResult Hit; FVector End; bool bHit;
+	FireTrace(Start, Dir, 2200.f, Hit, End, bHit);
+	BeamEnd = End; bBeamOn = true;
+	if (bHit && Hit.GetActor())
+	{
+		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>();
+		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) : 20.f;
+		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
+	}
+}
+
+void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
+void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; }
+
+void AXeniaCharacter::AddOre(int32 N)
+{
+	if (Loadout.Perk == 2 && N >= 3) N += 1;
+	Ore += N; LastOreGain = N; OrePop = 1.2f;
+}
+
+void AXeniaCharacter::OnRep_Ore(int32 OldOre)
+{
+	if (Ore > OldOre) { LastOreGain = Ore - OldOre; OrePop = 1.2f; }
 }
 
 float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
-	if (bDead) return 0.f;
-	Health = FMath::Max(0.f, Health - Amount);
-	HurtFlash = 0.35f;
-	Regen = 4.f;
-	HurtShake = 0.25f;
-	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->PlayerHurt, GetActorLocation(), 0.8f);
-	if (Health <= 0.f)
+	if (!HasAuthority() || bDead || Amount <= 0.f) return 0.f;
+	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	if (Shooter == this) return 0.f;
+	if (const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) if (GM->IsRoundOver()) return 0.f;   // duel decided, wait for reset
+	if (Shooter && (!GS || GS->Mode != EXeniaMode::Duel)) return 0.f;   // no friendly fire in co-op
+	bool bCrit = false;
+	if (Shooter && Ev.IsOfType(FPointDamageEvent::ClassID))
 	{
-		bDead = true;
-		DeadTimer = 3.f;
-		bFiring = bBeam = false;
-		GetMesh()->SetVisibility(false, true);
-		BeamAudio->Stop();
-		AXeniaFX::Burst(GetWorld(), GetActorLocation(), FLinearColor(1, 0.2f, 0.1f), 160.f, 0.5f, 10);
-		GetCharacterMovement()->DisableMovement();
+		const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
+		bCrit = PD.HitInfo.ImpactPoint.Z > GetActorLocation().Z + 52.f;   // head and neck
+		if (bCrit) Amount *= Shooter->Weapon().CritMult;
 	}
+	Health = FMath::Max(0.f, Health - Amount);
+	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
+	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
+	MulticastHurt();
+	if (Shooter && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f);
+	if (Health <= 0.f) Die(Inst, Causer);
 	return Amount;
+}
+
+void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
+{
+	bDead = true;
+	++Deaths;
+	DeadTimer = 3.f;
+	bFiring = bBeam = false; bBeamOn = false;
+	OnRep_Dead();
+	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->OnCharacterKilled(this, Causer);
+}
+
+void AXeniaCharacter::OnRep_Dead()
+{
+	if (bDead)
+	{
+		GetMesh()->SetVisibility(false, true);
+		Beam->SetVisibility(false);
+		BeamAudio->Stop();
+		if (!IsLocallyControlled()) AXeniaFX::Burst(GetWorld(), GetActorLocation(), BloodCol, 160.f, 0.5f, 10);   // the victim's own camera sits right on top of it
+		GetCharacterMovement()->DisableMovement();
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	else
+	{
+		GetMesh()->SetVisibility(true, true);
+		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+}
+
+void AXeniaCharacter::TeleportForRespawn(const FVector& Loc, float Yaw)
+{
+	SetActorLocationAndRotation(Loc, FRotator(0, Yaw, 0), false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* C = GetController())
+	{
+		C->SetControlRotation(FRotator(0, Yaw, 0));
+		if (APlayerController* PC = Cast<APlayerController>(C)) PC->ClientSetRotation(FRotator(0, Yaw, 0), true);
+	}
+}
+
+void AXeniaCharacter::Respawn()
+{
+	FVector Loc = GetActorLocation(); float Yaw = GetActorRotation().Yaw;
+	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->RespawnSpot(this, Loc, Yaw);
+	Health = MaxHealth;
+	bDead = false;
+	OnRep_Dead();
+	TeleportForRespawn(Loc, Yaw);
 }
 
 void AXeniaCharacter::Landed(const FHitResult& Hit)
@@ -302,88 +536,110 @@ void AXeniaCharacter::Landed(const FHitResult& Hit)
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->Land, GetActorLocation() - FVector(0, 0, 90), 0.5f);
 }
 
-void AXeniaCharacter::Respawn()
-{
-	bDead = false;
-	Health = MaxHealth;
-	SetActorLocation(SpawnLoc, false, nullptr, ETeleportType::TeleportPhysics);
-	GetMesh()->SetVisibility(true, true);
-	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
-}
-
 void AXeniaCharacter::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	HurtFlash = FMath::Max(0.f, HurtFlash - Dt);
 	OrePop = FMath::Max(0.f, OrePop - Dt);
 	HitMarker = FMath::Max(0.f, HitMarker - Dt);
-	if (bDead)
-	{
-		Beam->SetVisibility(false);
-		DeadTimer -= Dt;
-		if (DeadTimer <= 0.f) Respawn();
-		return;
-	}
-	Regen -= Dt;
-	if (Regen <= 0.f) Health = FMath::Min(MaxHealth, Health + 12.f * Dt);
+	CritMarker = FMath::Max(0.f, CritMarker - Dt);
+	KillMarker = FMath::Max(0.f, KillMarker - Dt);
+	HurtDirT = FMath::Max(0.f, HurtDirT - Dt);
+	HurtSndT -= Dt;
 
+	if (HasAuthority())
+	{
+		if (bDead) { DeadTimer -= Dt; if (DeadTimer <= 0.f) Respawn(); }
+		else
+		{
+			Regen -= Dt;
+			if (Regen <= 0.f) Health = FMath::Min(MaxHealth, Health + (Loadout.Perk == 3 ? 24.f : 12.f) * Dt);
+		}
+	}
+	if (bDead) { Beam->SetVisibility(false); return; }
+
+	const bool bLocal = IsLocallyControlled();
 	UCharacterMovementComponent* M = GetCharacterMovement();
-	const bool bAim = bFiring || bBeam;
-	AimHold = bAim ? 0.6f : FMath::Max(0.f, AimHold - Dt);
-	// while shooting/mining, face the camera direction (shooter style); otherwise face movement
-	M->bOrientRotationToMovement = !bAiming();
-	M->bUseControllerDesiredRotation = bAiming();
-	M->MaxWalkSpeed = bAiming() ? 480.f : (bSprint ? 950.f : 600.f);
-	Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, bAiming() ? 300.f : 380.f, Dt, 10.f);
-	Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, bSprint && !bAiming() && GetVelocity().Size2D() > 700.f ? 98.f : 90.f, Dt, 6.f));
-
-	FireCooldown -= Dt;
-	if (bFiring && FireCooldown <= 0.f)
+	if (bLocal)
 	{
-		FireShot();
-		FireCooldown = 1.f / 9.f;
+		const bool bAim = bFiring || bBeam;
+		AimHold = bAim ? 0.6f : FMath::Max(0.f, AimHold - Dt);
+		if (!HasAuthority() && (bSprint != bSentSprint || bAiming() != bSentAim))
+		{
+			bSentSprint = bSprint; bSentAim = bAiming();
+			ServerMoveState(bSentSprint, bSentAim);
+		}
 	}
-	if (bBeam) TickBeam(Dt); else Beam->SetVisibility(false);
-	if (bBeam && !BeamAudio->IsPlaying()) BeamAudio->Play();
-	if (!bBeam && BeamAudio->IsPlaying()) BeamAudio->Stop();
+	const bool bAimNow = bLocal ? bAiming() : bRemoteAim;
+	const bool bSprintNow = bLocal ? bSprint : bRemoteSprint;
+	// while shooting/mining, face the camera direction (shooter style); otherwise face movement
+	M->bOrientRotationToMovement = !bAimNow;
+	M->bUseControllerDesiredRotation = bAimNow;
+	const float SpeedMul = Loadout.Perk == 1 ? 1.12f : 1.f;
+	M->MaxWalkSpeed = (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f)) * SpeedMul;
+
+	if (bLocal)
+	{
+		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, bAiming() ? 300.f : 380.f, Dt, 10.f);
+		Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, bSprint && !bAiming() && GetVelocity().Size2D() > 700.f ? 98.f : 90.f, Dt, 6.f));
+		FireCooldown -= Dt;
+		if (bFiring && !bBeam && FireCooldown <= 0.f)
+		{
+			FireShot();
+			FireCooldown = 1.f / Weapon().Rate;
+		}
+		if (bBeam) TickBeamLocal(Dt); else Beam->SetVisibility(false);
+		if (bBeam != bSentBeam)
+		{
+			bSentBeam = bBeam;
+			if (HasAuthority()) bBeamOn = bBeam; else ServerSetBeam(bBeam);
+		}
+		if (bBeam && !BeamAudio->IsPlaying()) BeamAudio->Play();
+		if (!bBeam && BeamAudio->IsPlaying()) BeamAudio->Stop();
+
+		SinceShot += Dt;
+		if (!bFiring) Spread = FMath::Max(0.f, Spread - Dt * 4.f);
+		// recover the camera kick once the trigger is released
+		if (IsPlayerControlled() && SinceShot > 0.12f && (KickPitch != 0.f || KickYaw != 0.f) && Controller)
+		{
+			const float K = FMath::Min(1.f, Dt * 9.f);
+			FRotator CR = Controller->GetControlRotation();
+			CR.Pitch -= KickPitch * K; CR.Yaw -= KickYaw * K;
+			Controller->SetControlRotation(CR);
+			KickPitch *= (1.f - K); KickYaw *= (1.f - K);
+			if (FMath::Abs(KickPitch) < 0.01f) { KickPitch = 0.f; KickYaw = 0.f; }
+		}
+		CamPunch = FMath::Max(0.f, CamPunch - Dt * 14.f);
+		HurtShake = FMath::Max(0.f, HurtShake - Dt);
+		const float Sh = HurtShake * 24.f;
+		Cam->SetRelativeLocation(FVector(-6.f * CamPunch, FMath::FRandRange(-Sh, Sh), FMath::FRandRange(-Sh, Sh)));
+	}
+	else
+	{
+		// other players' mining beams
+		if (bBeamOn) DrawBeam(BeamEnd); else Beam->SetVisibility(false);
+		if (bBeamOn && !BeamAudio->IsPlaying()) BeamAudio->Play();
+		if (!bBeamOn && BeamAudio->IsPlaying()) BeamAudio->Stop();
+	}
 
 	// footsteps
 	if (M->IsMovingOnGround())
 	{
 		StepDist += GetVelocity().Size2D() * Dt;
-		if (StepDist > (bSprint ? 210.f : 165.f))
+		if (StepDist > (bSprintNow ? 210.f : 165.f))
 		{
 			StepDist = 0.f;
 			if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
-				AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->Steps), GetActorLocation() - FVector(0, 0, 90), 0.3f, 0.1f);
+				AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->Steps), GetActorLocation() - FVector(0, 0, 90), bLocal ? 0.3f : 0.45f, 0.1f);
 		}
 	}
 
+	const bool bBeamVisual = bLocal ? bBeam : bBeamOn;
 	if (MuzzleTimer > 0.f)
 	{
 		MuzzleTimer -= Dt;
-		if (MuzzleTimer <= 0.f && !bBeam) MuzzleLight->SetIntensity(0.f);
+		if (MuzzleTimer <= 0.f && !bBeamVisual) MuzzleLight->SetIntensity(0.f);
 	}
-	else if (!bBeam) MuzzleLight->SetIntensity(0.f);
-	if (!bBeam) MuzzleLight->SetLightColor(FLinearColor(0.4f, 0.9f, 1.f));
-
-	SinceShot += Dt;
-	if (!bFiring) Spread = FMath::Max(0.f, Spread - Dt * 4.f);
-	// recover the camera kick once the trigger is released
-	if (SinceShot > 0.12f && (KickPitch != 0.f || KickYaw != 0.f) && Controller)
-	{
-		const float K = FMath::Min(1.f, Dt * 9.f);
-		FRotator CR = Controller->GetControlRotation();
-		CR.Pitch -= KickPitch * K; CR.Yaw -= KickYaw * K;
-		Controller->SetControlRotation(CR);
-		KickPitch *= (1.f - K); KickYaw *= (1.f - K);
-		if (FMath::Abs(KickPitch) < 0.01f) { KickPitch = 0.f; KickYaw = 0.f; }
-	}
-	CamPunch = FMath::Max(0.f, CamPunch - Dt * 14.f);
-	HurtShake = FMath::Max(0.f, HurtShake - Dt);
-	const float Sh = HurtShake * 24.f;
-	Cam->SetRelativeLocation(FVector(-6.f * CamPunch, FMath::FRandRange(-Sh, Sh), FMath::FRandRange(-Sh, Sh)));
-	CritMarker = FMath::Max(0.f, CritMarker - Dt);
-	KillMarker = FMath::Max(0.f, KillMarker - Dt);
-
+	else if (!bBeamVisual) MuzzleLight->SetIntensity(0.f);
+	if (!bBeamVisual) MuzzleLight->SetLightColor(FLinearColor(0.4f, 0.9f, 1.f));
 }

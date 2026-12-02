@@ -16,9 +16,15 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float Dt) override;
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	float Health = 90.f;
+	UPROPERTY(Replicated) bool bChasing = false;
 private:
+	UFUNCTION(NetMulticast, Unreliable) void MulticastHurt();
+	UFUNCTION(NetMulticast, Reliable) void MulticastDie();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastBite();
+	class AXeniaCharacter* PickTarget(float& OutDist) const;
 	UStaticMeshComponent* Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Scale, const FRotator& Rot, UMaterialInterface* Mat);
 	void Chase(class AXeniaCharacter* P, float Dist, float Dt);
 

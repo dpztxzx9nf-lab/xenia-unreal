@@ -1,0 +1,490 @@
+#include "XeniaMenu.h"
+#include "XeniaPlayerController.h"
+#include "XeniaSave.h"
+#include "XeniaTypes.h"
+#include "XeniaGameState.h"
+#include "XeniaOreNode.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SCanvas.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/CoreStyle.h"
+#include "HAL/PlatformApplicationMisc.h"
+
+namespace XUI
+{
+	static const FLinearColor Ink(0.015f, 0.018f, 0.03f, 0.86f);
+	static const FLinearColor Card(0.05f, 0.06f, 0.09f, 0.9f);
+	static const FLinearColor CardHover(0.09f, 0.14f, 0.19f, 0.96f);
+	static const FLinearColor Cyan(0.25f, 0.95f, 1.f);
+	static const FLinearColor Orange(1.f, 0.58f, 0.12f);
+	static const FLinearColor Txt(0.93f, 0.95f, 0.98f);
+	static const FLinearColor Dim(0.62f, 0.67f, 0.74f);
+	static const FLinearColor Red(1.f, 0.35f, 0.25f);
+
+	static FSlateFontInfo Font(int32 Size, bool bBold = true) { return FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size); }
+
+	// 0 normal, 1 primary, 2 selected, 3 danger
+	static const FButtonStyle& Style(int32 Kind)
+	{
+		static FButtonStyle S[4];
+		static bool bInit = false;
+		if (!bInit)
+		{
+			bInit = true;
+			auto Make = [](const FLinearColor& N, const FLinearColor& H, const FLinearColor& O, float W)
+			{
+				return FButtonStyle()
+					.SetNormal(FSlateRoundedBoxBrush(N, 8.f, O, W))
+					.SetHovered(FSlateRoundedBoxBrush(H, 8.f, FLinearColor(O.R, O.G, O.B, FMath::Min(1.f, O.A + 0.45f)), W + 1.f))
+					.SetPressed(FSlateRoundedBoxBrush(H * 0.8f, 8.f, O, W))
+					.SetNormalPadding(FMargin(0)).SetPressedPadding(FMargin(0));
+			};
+			S[0] = Make(Card, CardHover, FLinearColor(1, 1, 1, 0.12f), 1.f);
+			S[1] = Make(FLinearColor(0.04f, 0.10f, 0.13f, 0.92f), FLinearColor(0.07f, 0.2f, 0.25f, 0.97f), FLinearColor(0.25f, 0.95f, 1.f, 0.55f), 1.5f);
+			S[2] = Make(FLinearColor(0.07f, 0.2f, 0.24f, 0.95f), FLinearColor(0.09f, 0.26f, 0.3f, 0.98f), FLinearColor(0.25f, 0.95f, 1.f, 0.95f), 2.5f);
+			S[3] = Make(Card, FLinearColor(0.25f, 0.07f, 0.05f, 0.95f), FLinearColor(1.f, 0.35f, 0.25f, 0.35f), 1.f);
+		}
+		return S[Kind];
+	}
+
+	static const FSlateBrush* PanelBrush() { static FSlateRoundedBoxBrush B(Ink, 14.f, FLinearColor(1, 1, 1, 0.08f), 1.f); return &B; }
+	static const FSlateBrush* TagBrush() { static FSlateRoundedBoxBrush B(FLinearColor(0, 0, 0, 0.7f), 6.f); return &B; }
+	static const FSlateBrush* White() { return FCoreStyle::Get().GetBrush("WhiteBrush"); }
+
+	static TSharedRef<STextBlock> Label(const FString& S, int32 Size, const FLinearColor& C = Txt, bool bBold = true, bool bWrap = false)
+	{
+		return SNew(STextBlock).Text(FText::FromString(S)).Font(Font(Size, bBold)).ColorAndOpacity(FSlateColor(C)).AutoWrapText(bWrap)
+			.ShadowOffset(FVector2D(1, 1)).ShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.6f));
+	}
+
+	static TSharedRef<SWidget> Button(const FString& Text, TFunction<void()> Click, float W, float H, int32 Kind = 0, int32 Size = 18)
+	{
+		return SNew(SBox).WidthOverride(W).HeightOverride(H)
+		[
+			SNew(SButton).ButtonStyle(&Style(Kind)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.OnClicked_Lambda([Click]() { Click(); return FReply::Handled(); })
+			[ Label(Text, Size, Kind == 3 ? Red : Txt) ]
+		];
+	}
+
+	static TSharedRef<SWidget> BigCard(const FString& Badge, const FString& Title, const FString& Sub, TFunction<void()> Click, float W = 430.f, float H = 196.f, int32 Kind = 1)
+	{
+		return SNew(SBox).WidthOverride(W).HeightOverride(H)
+		[
+			SNew(SButton).ButtonStyle(&Style(Kind)).ContentPadding(FMargin(26, 20)).HAlign(HAlign_Fill).VAlign(VAlign_Fill)
+			.OnClicked_Lambda([Click]() { Click(); return FReply::Handled(); })
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ Label(Badge, 13, Orange) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 8)[ Label(Title, 36, Txt) ]
+				+ SVerticalBox::Slot().FillHeight(1.f)[ Label(Sub, 15, Dim, false, true) ]
+			]
+		];
+	}
+
+	static TSharedRef<SWidget> Bar(const FString& Name, float V)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(92)[ Label(Name, 11, Dim) ] ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(150).HeightOverride(7)
+				[
+					SNew(SOverlay)
+					+ SOverlay::Slot()[ SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(1, 1, 1, 0.12f)) ]
+					+ SOverlay::Slot().HAlign(HAlign_Left)[ SNew(SBox).WidthOverride(150 * FMath::Clamp(V, 0.f, 1.f))[ SNew(SImage).Image(White()).ColorAndOpacity(Cyan) ] ]
+				]
+			];
+	}
+
+	static TSharedRef<SWidget> Rule() { return SNew(SBox).HeightOverride(2)[ SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.25f, 0.95f, 1.f, 0.45f)) ]; }
+	static TSharedRef<SWidget> Gap(float W, float H = 0.f) { return SNew(SSpacer).Size(FVector2D(W, H)); }
+}
+using namespace XUI;
+
+void SXeniaMenu::Construct(const FArguments& Args)
+{
+	Owner = Args._Owner;
+	bPause = Args._bPause;
+	JoinText = UXeniaSave::Get()->LastJoin;
+	ChildSlot[ SAssignNew(Root, SBox) ];
+	Show(bPause ? EScreen::Pause : EScreen::Main);
+}
+
+void SXeniaMenu::Show(EScreen S)
+{
+	Screen = S;
+	if (Owner.IsValid()) Owner->SetPreviewFocus(S == EScreen::Character);
+	switch (S)
+	{
+	case EScreen::Invite: Root->SetContent(BuildInvite()); break;
+	case EScreen::Duel: Root->SetContent(BuildDuel()); break;
+	case EScreen::Loadout: Root->SetContent(BuildLoadout()); break;
+	case EScreen::Character: Root->SetContent(BuildCharacter()); break;
+	case EScreen::Map: Root->SetContent(BuildMap()); break;
+	case EScreen::Pause: Root->SetContent(BuildPause()); break;
+	default: Root->SetContent(BuildMain()); break;
+	}
+}
+
+void SXeniaMenu::Back()
+{
+	if (bPause) { if (Screen == EScreen::Pause) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
+	if (Screen != EScreen::Main) Show(EScreen::Main);
+}
+
+FReply SXeniaMenu::OnKeyDown(const FGeometry& G, const FKeyEvent& E)
+{
+	if (E.GetKey() == EKeys::Escape) { Back(); return FReply::Handled(); }
+	return FReply::Unhandled();
+}
+
+TSharedRef<SWidget> SXeniaMenu::Panel(const FString& Title, TSharedRef<SWidget> Body, float Width)
+{
+	return SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center).Padding(FMargin(64, 40))
+		[
+			SNew(SBox).WidthOverride(Width)
+			[
+				SNew(SBorder).BorderImage(PanelBrush()).Padding(FMargin(36, 30))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[ Label(Title, 36) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 22)[ Rule() ]
+					+ SVerticalBox::Slot().AutoHeight()[ Body ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 26, 0, 0).HAlign(HAlign_Left)
+					[ Button(bPause && Screen == EScreen::Pause ? TEXT("CLOSE  (Esc)") : TEXT("BACK  (Esc)"), [this]() { Back(); }, 190, 50) ]
+				]
+			]
+		];
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildMain()
+{
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	const FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
+	const FString Profile = FString::Printf(TEXT("%s   |   %s   |   %s"), *L.Name, Xenia::Weapon(L.Weapon).Name, Xenia::PerkName(L.Perk));
+	FString& Notice = UXeniaSave::PendingNotice();
+	const FString NoticeNow = Notice; Notice.Reset();
+	return SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Left)[ SNew(SBox).WidthOverride(1000)[ SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0, 0, 0, 0.38f)) ] ]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(FMargin(70, 56))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("XENIA"), 104, FLinearColor(0.85f, 0.98f, 1.f)) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 0)[ Label(TEXT("FRONTIER PLANET   -   MINE ORE, HUNT RATTLERS, BRING YOUR COUSIN"), 15, Dim) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 18, 0, 0)[ Label(Profile, 15, Orange) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 12, 0, 0)[ Label(NoticeNow, 15, Red, true, true) ]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(FMargin(70, 0, 0, 64))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("PLAY SOLO"), TEXT("Land, mine and fight. Rattler packs are tuned for one."), [O]() { if (O.IsValid()) O->PlaySolo(); }) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("INVITE COUSIN"), TEXT("Host co-op or join theirs. More Rattlers, tougher packs, shared world."), [this]() { Show(EScreen::Invite); }) ]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("1v1 DUEL"), [this]() { Show(EScreen::Duel); }, 160, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("LOADOUT"), [this]() { Show(EScreen::Loadout); }, 160, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("CHARACTER"), [this]() { Show(EScreen::Character); }, 160, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("MAP"), [this]() { Show(EScreen::Map); }, 120, 56) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("QUIT"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 98, 56, 3) ]
+			]
+		];
+}
+
+bool SXeniaMenu::bShowPublicIP = false;
+
+TSharedRef<SWidget> SXeniaMenu::BuildInvite()
+{
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	if (O.IsValid()) O->PublicAddress();
+	auto Copy = [this, O]()
+	{
+		if (!O.IsValid()) return;
+		const FString Msg = FString::Printf(TEXT("Join me in Xenia! Open Xenia > Invite Cousin > Join and enter %s  (same Wi-Fi: %s)"), *O->PublicAddress(), *O->LocalAddress());
+		FPlatformApplicationMisc::ClipboardCopy(*Msg);
+		Copied = TEXT("Invite copied. Paste it to your cousin.");
+	};
+	TSharedRef<SWidget> Host = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("HOST"), 20, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 14)[ Label(TEXT("Start the game on this PC, then send your cousin your address."), 15, Dim, false, true) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("HOST CO-OP"), [O]() { if (O.IsValid()) O->HostCoop(); }, 220, 62, 1, 19) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Gap(12) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("HOST 1v1"), [O]() { if (O.IsValid()) O->HostDuel(); }, 200, 62, 1, 19) ]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 20, 0, 2)[ Label(TEXT("SAME WI-FI / LAN"), 12, Dim) ]
+		+ SVerticalBox::Slot().AutoHeight()[ Label(O.IsValid() ? O->LocalAddress() : TEXT("-"), 26) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 2)[ Label(TEXT("INTERNET"), 12, Dim) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[ SNew(STextBlock).Font(Font(26)).ColorAndOpacity(FSlateColor(Txt)).Text_Lambda([O]() { return FText::FromString(!O.IsValid() ? FString() : (bShowPublicIP ? O->PublicAddress() : FString(TEXT("hidden")))); }) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0, 0, 0)
+			[ Button(TEXT("SHOW / HIDE"), [this]() { bShowPublicIP = !bShowPublicIP; }, 150, 38, 1, 13) ]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)
+		[ Label(TEXT("Internet play needs UDP port 7777 forwarded to this PC on your router, or both of you on a free VPN like Tailscale, ZeroTier or Radmin VPN. If Windows asks, allow Xenia through the firewall."), 13, Dim, false, true) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("COPY INVITE"), Copy, 200, 48) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(14, 0)[ SNew(STextBlock).Font(Font(14, false)).ColorAndOpacity(FSlateColor(Cyan)).Text_Lambda([this]() { return FText::FromString(Copied); }) ]
+		];
+	TSharedRef<SWidget> JoinBox = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("JOIN"), 20, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 14)[ Label(TEXT("Got an address from your cousin? Type it here."), 15, Dim, false, true) ]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBox).HeightOverride(56)
+			[
+				SNew(SEditableTextBox).Font(Font(22, false)).Text(FText::FromString(JoinText)).HintText(FText::FromString(TEXT("192.168.1.23  or  73.12.34.56:7777")))
+				.OnTextChanged_Lambda([this](const FText& T) { JoinText = T.ToString(); })
+				.OnTextCommitted_Lambda([this, O](const FText& T, ETextCommit::Type C) { JoinText = T.ToString(); if (C == ETextCommit::OnEnter && O.IsValid()) O->Join(JoinText); })
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)[ Button(TEXT("JOIN GAME"), [this, O]() { if (O.IsValid()) O->Join(JoinText); }, 220, 62, 1, 19) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0)
+		[ Label(TEXT("Co-op scales to 2: more Rattlers, tougher packs. In a 1v1 it's first to 5."), 13, Dim, false, true) ];
+	return Panel(TEXT("PLAY WITH YOUR COUSIN"),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.15f)[ Host ]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(40) ]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ JoinBox ], 1120.f);
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildDuel()
+{
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	return Panel(TEXT("1v1 DUEL  -  FIRST TO 5"),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("DUEL A BOT"), TEXT("KESTREL strafes, fires in bursts and punishes misses."), [O]() { if (O.IsValid()) O->PlayDuelBot(); }, 400, 190) ]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
+		+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("DUEL COUSIN"), TEXT("Host a 1v1. KESTREL keeps you warm until your cousin joins."), [O]() { if (O.IsValid()) O->HostDuel(); }, 400, 190) ],
+		890.f);
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildLoadout()
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	TSharedRef<SHorizontalBox> Weapons = SNew(SHorizontalBox);
+	for (int32 i = 0; i < Xenia::NumWeapons; ++i)
+	{
+		const FXeniaWeapon& W = Xenia::Weapon(i);
+		Weapons->AddSlot().AutoWidth().Padding(0, 0, 14, 0)
+		[
+			SNew(SBox).WidthOverride(300).HeightOverride(236)
+			[
+				SNew(SButton).ButtonStyle(&Style(S->Loadout.Weapon == i ? 2 : 0)).ContentPadding(FMargin(18, 16))
+				.OnClicked_Lambda([this, i, O]() { UXeniaSave::Get()->Loadout.Weapon = i; UXeniaSave::Store(); if (O.IsValid()) O->RefreshPreview(); Show(EScreen::Loadout); return FReply::Handled(); })
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[ Label(W.Name, 21) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 10)[ SNew(SBox).HeightOverride(58)[ Label(W.Blurb, 13, Dim, false, true) ] ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("DAMAGE"), W.BarDamage) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("FIRE RATE"), W.BarRate) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("RANGE"), W.BarRange) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 3)[ Bar(TEXT("CONTROL"), W.BarControl) ]
+				]
+			]
+		];
+	}
+	TSharedRef<SHorizontalBox> Perks = SNew(SHorizontalBox);
+	for (int32 i = 0; i < Xenia::NumPerks; ++i)
+	{
+		Perks->AddSlot().AutoWidth().Padding(0, 0, 12, 0)
+		[
+			SNew(SBox).WidthOverride(219).HeightOverride(112)
+			[
+				SNew(SButton).ButtonStyle(&Style(S->Loadout.Perk == i ? 2 : 0)).ContentPadding(FMargin(16, 12))
+				.OnClicked_Lambda([this, i]() { UXeniaSave::Get()->Loadout.Perk = i; UXeniaSave::Store(); Show(EScreen::Loadout); return FReply::Handled(); })
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[ Label(Xenia::PerkName(i), 19) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 5, 0, 0)[ Label(Xenia::PerkBlurb(i), 13, Dim, false, true) ]
+				]
+			]
+		];
+	}
+	return Panel(TEXT("LOADOUT"),
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[ Label(TEXT("WEAPON"), 14, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight()[ Weapons ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 10)[ Label(TEXT("PERK"), 14, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight()[ Perks ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)[ Label(TEXT("Saved automatically. Applies to Solo, Co-op and Duels."), 13, Dim, false) ],
+		1010.f);
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildCharacter()
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	auto Swatches = [this, O](bool bSuit)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		const int32 Cur = bSuit ? UXeniaSave::Get()->Loadout.Suit : UXeniaSave::Get()->Loadout.Accent;
+		for (int32 i = 0; i < Xenia::NumColors; ++i)
+		{
+			const FLinearColor C = bSuit ? Xenia::SuitColor(i) : Xenia::AccentColor(i);
+			Row->AddSlot().AutoWidth().Padding(0, 0, 8, 0)
+			[
+				SNew(SBox).WidthOverride(48).HeightOverride(48)
+				[
+					SNew(SButton).ButtonStyle(&Style(Cur == i ? 2 : 0)).ContentPadding(FMargin(Cur == i ? 5 : 7))
+					.OnClicked_Lambda([this, O, bSuit, i]()
+					{
+						FXeniaLoadout& L = UXeniaSave::Get()->Loadout;
+						(bSuit ? L.Suit : L.Accent) = i;
+						UXeniaSave::Store();
+						if (O.IsValid()) O->RefreshPreview();
+						Show(EScreen::Character);
+						return FReply::Handled();
+					})
+					[ SNew(SImage).Image(White()).ColorAndOpacity(C * 1.6f) ]
+				]
+			];
+		}
+		return Row;
+	};
+	auto BodyBtn = [this, O](int32 B, const TCHAR* Name)
+	{
+		return SNew(SBox).WidthOverride(150).HeightOverride(50)
+		[
+			SNew(SButton).ButtonStyle(&Style(UXeniaSave::Get()->Loadout.Body == B ? 2 : 0)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			.OnClicked_Lambda([this, O, B]() { UXeniaSave::Get()->Loadout.Body = B; UXeniaSave::Store(); if (O.IsValid()) O->RefreshPreview(); Show(EScreen::Character); return FReply::Handled(); })
+			[ Label(Name, 17) ]
+		];
+	};
+	return Panel(TEXT("CHARACTER & LOOK"),
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("NAME"), 13, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 18)
+		[
+			SNew(SBox).WidthOverride(420).HeightOverride(52).HAlign(HAlign_Left)
+			[
+				SNew(SBox).WidthOverride(420)
+				[
+					SNew(SEditableTextBox).Font(Font(20, false)).Text(FText::FromString(S->Loadout.Name))
+					.OnTextChanged_Lambda([](const FText& T) { UXeniaSave::Get()->Loadout.Name = T.ToString().Left(16); })
+					.OnTextCommitted_Lambda([](const FText& T, ETextCommit::Type) { UXeniaSave::Get()->Loadout.Name = T.ToString().Left(16); UXeniaSave::Store(); })
+				]
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("BODY"), 13, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 18)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ BodyBtn(0, TEXT("QUINN")) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ BodyBtn(1, TEXT("MANNY")) ]
+		]
+		+ SVerticalBox::Slot().AutoHeight()[ Label(FString::Printf(TEXT("SUIT  -  %s"), Xenia::SuitName(S->Loadout.Suit)), 13, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 18)[ Swatches(true) ]
+		+ SVerticalBox::Slot().AutoHeight()[ Label(FString::Printf(TEXT("ACCENT  -  %s"), Xenia::AccentName(S->Loadout.Accent)), 13, Orange) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[ Swatches(false) ],
+		540.f);
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildMap()
+{
+	const float Sz = 700.f;
+	UTexture2D* Tex = Owner.IsValid() ? Owner->GetMapTexture() : nullptr;
+	MapBrush = FSlateBrush();
+	if (Tex) { MapBrush.SetResourceObject(Tex); MapBrush.ImageSize = FVector2D(Sz, Sz); }
+	TSharedRef<SCanvas> Marks = SNew(SCanvas);
+	// ore nodes
+	if (Owner.IsValid())
+		for (TActorIterator<AXeniaOreNode> It(Owner->GetWorld()); It; ++It)
+		{
+			const FVector2D P = Xenia::MapUV(It->GetActorLocation()) * Sz;
+			Marks->AddSlot().Position(P).Size(FVector2D(9, 9)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[ SNew(SImage).Image(White()).ColorAndOpacity(It->Tint * 1.4f).RenderTransform(FSlateRenderTransform(FQuat2D(PI / 4))).RenderTransformPivot(FVector2D(0.5f, 0.5f)) ];
+		}
+	// regions
+	for (int32 i = 0; i < Xenia::NumRegions; ++i)
+	{
+		const FXeniaRegion& R = Xenia::Region(i);
+		const FVector2D P = Xenia::MapUV(FVector(R.Center.X, R.Center.Y, 0)) * Sz;
+		Marks->AddSlot().Position(P).Size(FVector2D(220, 30)).HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(8, 3)).HAlign(HAlign_Center)
+			[ Label(R.bLocked ? FString::Printf(TEXT("%s  (locked)"), R.Name) : FString(R.Name).ToUpper(), R.bLocked ? 12 : 13, R.bLocked ? Dim : Txt) ]
+		];
+	}
+	const FVector2D Home = Xenia::MapUV(FVector::ZeroVector) * Sz;
+	Marks->AddSlot().Position(Home + FVector2D(0, 30)).Size(FVector2D(160, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ Label(TEXT("YOU LAND HERE"), 12, Orange) ];
+	Marks->AddSlot().Position(Home).Size(FVector2D(14, 14)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ SNew(SImage).Image(White()).ColorAndOpacity(Orange) ];
+
+	TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+	for (int32 i = 0; i < Xenia::NumRegions; ++i)
+	{
+		const FXeniaRegion& R = Xenia::Region(i);
+		List->AddSlot().AutoHeight().Padding(0, 0, 0, 14)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ Label(FString(R.Name).ToUpper(), 17, R.bLocked ? Dim : Txt) ]
+			+ SVerticalBox::Slot().AutoHeight()[ Label(R.Desc, 13, R.bLocked ? FLinearColor(0.5f, 0.5f, 0.55f) : Dim, false, true) ]
+		];
+	}
+	List->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Label(TEXT("Diamonds are ore nodes. In a match press M for the live map."), 13, Cyan, false, true) ];
+	return Panel(TEXT("MAP OF XENIA"),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SBox).WidthOverride(Sz).HeightOverride(Sz)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()[ SNew(SImage).Image(&MapBrush) ]
+				+ SOverlay::Slot()[ Marks ]
+			]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(30) ]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ List ],
+		1180.f);
+}
+
+TSharedRef<SWidget> SXeniaMenu::BuildPause()
+{
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	FString Info;
+	if (O.IsValid())
+	{
+		Info = FString::Printf(TEXT("Mode: %s"), *Xenia::ModeName(O->CurrentMode()));
+		if (O->GetNetMode() == NM_ListenServer) Info += FString::Printf(TEXT("\nHosting:  %s  (LAN)   %s  (internet)"), *O->LocalAddress(), bShowPublicIP ? *O->PublicAddress() : TEXT("hidden - see Invite Cousin"));
+	}
+	return Panel(TEXT("MENU"),
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("RESUME"), [O]() { if (O.IsValid()) O->ClosePause(); }, 420, 60, 1, 20) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10)[ Button(TEXT("MAIN MENU"), [O]() { if (O.IsValid()) O->ToMainMenu(); }, 420, 56) ]
+		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("QUIT XENIA"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 420, 56, 3) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0)[ Label(Info, 14, Orange, false, true) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
+		[ Label(TEXT("WASD move  -  Mouse aim  -  Left click shoot  -  Right click / E mine  -  Shift sprint  -  Space jump  -  M map  -  Tab scores  -  Esc menu"), 13, Dim, false, true) ],
+		500.f);
+}

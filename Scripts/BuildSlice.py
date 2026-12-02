@@ -359,6 +359,7 @@ spawn(unreal.PlayerStart, V(0, 0, gz + 120))
 hub = spawn(unreal.XeniaAssetHub, V(0,0,0)); hub.set_actor_label('XeniaAssetHub')
 hp = hub.set_editor_property
 hp('char_mesh', EAL.load_asset('/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple'))
+hp('char_mesh_alt', EAL.load_asset('/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple'))
 hp('char_anim', EAL.load_asset('/Game/Variant_Shooter/Anims/ABP_TP_Rifle').generated_class())
 hp('gun_mesh', EAL.load_asset('/Game/Weapons/Rifle/Meshes/SM_Rifle'))
 hp('sphere', SPH); hp('cylinder', CYL); hp('cone', CONE); hp('cube', CUBE)

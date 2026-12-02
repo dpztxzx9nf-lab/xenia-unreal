@@ -7,10 +7,13 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
+#include "Net/UnrealNetwork.h"
 
 AXeniaOreNode::AXeniaOreNode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	SetNetUpdateFrequency(10.f);
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
 	Rock = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rock"));
@@ -23,7 +26,7 @@ void AXeniaOreNode::BeginPlay()
 	Super::BeginPlay();
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
 	if (!Hub) return;
-	FRandomStream R(GetUniqueID());
+	FRandomStream R(Seed);
 	UMaterialInterface* Base = Hub->RockMat ? Hub->RockMat.Get() : Hub->ColorMat.Get();
 	UMaterialInstanceDynamic* RockMID = UMaterialInstanceDynamic::Create(Base, this);
 	RockMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.12f, 0.09f, 0.16f));
@@ -65,31 +68,56 @@ void AXeniaOreNode::BeginPlay()
 	Glow->SetAttenuationRadius(700.f);
 	Glow->SetCastShadows(false);
 	Glow->RegisterComponent();
+	OnRep_Depleted(); // late joiners
+}
+
+void AXeniaOreNode::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaOreNode, Tint);
+	DOREPLIFETIME(AXeniaOreNode, Seed);
+	DOREPLIFETIME(AXeniaOreNode, Health);
+	DOREPLIFETIME(AXeniaOreNode, bDepleted);
 }
 
 float AXeniaOreNode::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
-	if (bDepleted) return 0.f;
+	if (!HasAuthority() || bDepleted) return 0.f;
 	Health -= Amount;
 	Bank += Amount;
-	Flash = 0.06f;
 	AXeniaCharacter* P = Cast<AXeniaCharacter>(Causer);
 	int32 Gain = 0;
 	while (Bank >= 25.f) { Bank -= 25.f; ++Gain; }
-	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
-	if (Hub && HitSndT <= 0.f) { AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->OreHitSounds), GetActorLocation() + FVector(0, 0, 100), 0.55f, 0.12f); HitSndT = 0.11f; }
+	if (HitSndT <= 0.f) { MulticastHit(); HitSndT = 0.11f; }
 	if (Health <= 0.f)
 	{
 		Gain += 3; // bonus for cracking the node
-		if (Hub) AXeniaAssetHub::Play(this, Hub->OreCrack, GetActorLocation() + FVector(0, 0, 100), 1.f);
-		if (Glow) Glow->SetVisibility(false);
 		bDepleted = true;
 		RegrowT = 25.f;
-		for (UStaticMeshComponent* C : Crystals) C->SetVisibility(false);
-		AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 90), Tint, 170.f, 0.4f, 12);
+		MulticastCrack();
+		OnRep_Depleted();
 	}
 	if (Gain > 0 && P) P->AddOre(Gain);
 	return Amount;
+}
+
+void AXeniaOreNode::MulticastHit_Implementation()
+{
+	Flash = 0.06f;
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
+		AXeniaAssetHub::Play(this, AXeniaAssetHub::Pick(Hub->OreHitSounds), GetActorLocation() + FVector(0, 0, 100), 0.55f, 0.12f);
+}
+
+void AXeniaOreNode::MulticastCrack_Implementation()
+{
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->OreCrack, GetActorLocation() + FVector(0, 0, 100), 1.f);
+	AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 90), Tint, 170.f, 0.4f, 12);
+}
+
+void AXeniaOreNode::OnRep_Depleted()
+{
+	for (UStaticMeshComponent* C : Crystals) C->SetVisibility(!bDepleted);
+	if (Glow) Glow->SetVisibility(!bDepleted);
 }
 
 void AXeniaOreNode::Tick(float Dt)
@@ -98,13 +126,10 @@ void AXeniaOreNode::Tick(float Dt)
 	Flash -= Dt; HitSndT -= Dt;
 	if (bDepleted)
 	{
-		RegrowT -= Dt;
-		if (RegrowT <= 0.f)
+		if (HasAuthority())
 		{
-			bDepleted = false;
-			Health = MaxHealth; Bank = 0.f;
-			for (UStaticMeshComponent* C : Crystals) C->SetVisibility(true);
-			if (Glow) Glow->SetVisibility(true);
+			RegrowT -= Dt;
+			if (RegrowT <= 0.f) { bDepleted = false; Health = MaxHealth; Bank = 0.f; OnRep_Depleted(); }
 		}
 		return;
 	}

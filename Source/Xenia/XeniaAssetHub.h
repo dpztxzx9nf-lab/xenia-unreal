@@ -12,6 +12,7 @@ class XENIA_API AXeniaAssetHub : public AInfo
 	GENERATED_BODY()
 public:
 	UPROPERTY(EditAnywhere) TObjectPtr<USkeletalMesh> CharMesh;
+	UPROPERTY(EditAnywhere) TObjectPtr<USkeletalMesh> CharMeshAlt;
 	UPROPERTY(EditAnywhere) TSubclassOf<UAnimInstance> CharAnim;
 	UPROPERTY(EditAnywhere) TObjectPtr<UStaticMesh> GunMesh;
 	UPROPERTY(EditAnywhere) TObjectPtr<UStaticMesh> Sphere;

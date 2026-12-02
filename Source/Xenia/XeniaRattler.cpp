@@ -13,6 +13,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Net/UnrealNetwork.h"
 
 static const FLinearColor RattlerBody(0.42f, 0.09f, 0.04f);
 static const FLinearColor RattlerGlow(0.55f, 1.0f, 0.12f);
@@ -23,6 +25,8 @@ AXeniaRattler::AXeniaRattler()
 	NavInvoker = CreateDefaultSubobject<UNavigationInvokerComponent>(TEXT("NavInvoker"));
 	NavInvoker->SetGenerationRadii(3000.f, 4500.f);
 	PrimaryActorTick.bCanEverTick = true;
+	bReplicates = true;
+	SetReplicateMovement(true);
 	GetCapsuleComponent()->InitCapsuleSize(48.f, 40.f);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
@@ -135,36 +139,71 @@ void AXeniaRattler::BeginPlay()
 	bBuilt = true;
 }
 
+void AXeniaRattler::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaRattler, bChasing);
+}
+
 float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
-	if (Health <= 0.f) return 0.f;
+	if (!HasAuthority() || Health <= 0.f) return 0.f;
+	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
 	bool bCrit = false;
 	if (Ev.IsOfType(FPointDamageEvent::ClassID))
 	{
-		// weak spot: the head end of the body takes double damage
+		// weak spot: the head end of the body
 		const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
 		const FVector Local = GetActorTransform().InverseTransformPosition(PD.HitInfo.ImpactPoint);
 		bCrit = Local.X > 28.f && Amount > 5.f;
-		if (bCrit) Amount *= 2.f;
+		if (bCrit) Amount *= Shooter ? Shooter->Weapon().CritMult : 2.f;
 	}
 	Health -= Amount;
-	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
-	if (Shooter && Amount > 5.f) Shooter->OnHitConfirmed(bCrit, Health <= 0.f);
-	Flash = 0.08f;
-	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (Shooter && Amount > 5.f && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f);
 	if (Health <= 0.f)
 	{
-		AXeniaFX::Burst(GetWorld(), GetActorLocation(), RattlerGlow, 70.f, 0.3f, 12);
-		if (Hub) AXeniaAssetHub::Play(this, Hub->RattlerDeath, GetActorLocation(), 0.8f);
-		if (AXeniaCharacter* P = Cast<AXeniaCharacter>(Causer)) P->AddKill();
-		Destroy();
+		if (Shooter) Shooter->AddKill();
+		MulticastDie();
+		SetLifeSpan(0.05f);
+		SetActorEnableCollision(false);
 	}
 	else
 	{
 		bAggro = true; // getting shot from range always aggroes
-		if (Hub && HurtSndT <= 0.f) { AXeniaAssetHub::Play(this, Hub->RattlerHurt, GetActorLocation(), 0.6f, 0.15f); HurtSndT = 0.25f; }
+		MulticastHurt();
 	}
 	return Amount;
+}
+
+void AXeniaRattler::MulticastHurt_Implementation()
+{
+	Flash = 0.08f;
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (Hub && HurtSndT <= 0.f) { AXeniaAssetHub::Play(this, Hub->RattlerHurt, GetActorLocation(), 0.6f, 0.15f); HurtSndT = 0.25f; }
+}
+
+void AXeniaRattler::MulticastDie_Implementation()
+{
+	AXeniaFX::Burst(GetWorld(), GetActorLocation(), RattlerGlow, 70.f, 0.3f, 12);
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->RattlerDeath, GetActorLocation(), 0.8f);
+	if (Visual) Visual->SetVisibility(false, true);
+}
+
+void AXeniaRattler::MulticastBite_Implementation()
+{
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->Bite, GetActorLocation(), 0.9f);
+}
+
+AXeniaCharacter* AXeniaRattler::PickTarget(float& OutDist) const
+{
+	AXeniaCharacter* Best = nullptr; OutDist = 1e9f;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+	{
+		if (It->bDead) continue;
+		const float D = (It->GetActorLocation() - GetActorLocation()).Size2D();
+		if (D < OutDist) { OutDist = D; Best = *It; }
+	}
+	return Best;
 }
 
 void AXeniaRattler::Chase(AXeniaCharacter* P, float Dist, float Dt)
@@ -197,7 +236,7 @@ void AXeniaRattler::Chase(AXeniaCharacter* P, float Dist, float Dt)
 	if (Lunge > 0.f && Dist < 140.f)
 	{
 		UGameplayStatics::ApplyDamage(P, 10.f, GetController(), this, nullptr);
-		if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->Bite, GetActorLocation(), 0.9f);
+		MulticastBite();
 		Lunge = 0.f;
 	}
 }
@@ -208,18 +247,14 @@ void AXeniaRattler::Tick(float Dt)
 	if (!bBuilt) return;
 	AttackCd -= Dt; Flash -= Dt; WanderT -= Dt; Lunge -= Dt; HurtSndT -= Dt;
 
-	AXeniaCharacter* P = Cast<AXeniaCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
-	bool bChasing = false;
-	if (P && !P->bDead)
+	if (HasAuthority())
 	{
-		const float Dist = (P->GetActorLocation() - GetActorLocation()).Size2D();
-		if (Dist < 3200.f || bAggro)
-		{
-			bChasing = true;
-			Chase(P, Dist, Dt);
-		}
+		float Dist = 0.f;
+		AXeniaCharacter* P = PickTarget(Dist);
+		bChasing = P && (Dist < 3200.f || bAggro);
+		if (bChasing) Chase(P, Dist, Dt);
 	}
-	if (!bChasing)
+	if (HasAuthority() && !bChasing)
 	{
 		if (WanderT <= 0.f) { WanderDir = FRotator(0, FMath::FRand() * 360.f, 0).Vector(); WanderT = FMath::FRandRange(2.f, 4.f); }
 		if (WanderT > 1.f) AddMovementInput(WanderDir, 0.35f);

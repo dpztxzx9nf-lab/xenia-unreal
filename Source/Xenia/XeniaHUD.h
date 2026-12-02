@@ -10,6 +10,10 @@ class XENIA_API AXeniaHUD : public AHUD
 public:
 	virtual void DrawHUD() override;
 private:
+	void DrawCentered(const FString& S, float Y, UFont* F, float Scale, const FLinearColor& C);
+	void DrawMapOverlay(class AXeniaCharacter* P, float S);
+	void DrawNameTags(class AXeniaCharacter* P, float S, bool bDuel);
+	void DrawHurtArrow(class AXeniaCharacter* P, float S);
 	double SmoothMs = 0.0;
 	float HelpT = 0.f;
 };

@@ -15,14 +15,20 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float Dt) override;
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
-	FLinearColor Tint = FLinearColor(0.1f, 0.9f, 1.0f);
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+	UPROPERTY(Replicated) FLinearColor Tint = FLinearColor(0.1f, 0.9f, 1.0f);
+	UPROPERTY(Replicated) int32 Seed = 0;
 private:
+	UPROPERTY(Replicated) float Health = 300.f;
+	UPROPERTY(ReplicatedUsing = OnRep_Depleted) bool bDepleted = false;
+	UFUNCTION() void OnRep_Depleted();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastHit();
+	UFUNCTION(NetMulticast, Reliable) void MulticastCrack();
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Rock;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Crystals;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> CrystalMat;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
 	TArray<FVector> BaseScale;
-	float Health = 300.f, MaxHealth = 300.f, Bank = 0.f, Flash = 0.f, RegrowT = 0.f, HitSndT = 0.f;
-	bool bDepleted = false;
+	float MaxHealth = 300.f, Bank = 0.f, Flash = 0.f, RegrowT = 0.f, HitSndT = 0.f;
 };

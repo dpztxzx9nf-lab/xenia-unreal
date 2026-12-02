@@ -1,10 +1,23 @@
 #include "XeniaHUD.h"
 #include "XeniaCharacter.h"
+#include "XeniaGameState.h"
+#include "XeniaPlayerController.h"
+#include "XeniaOreNode.h"
+#include "XeniaRattler.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
+
+void AXeniaHUD::DrawCentered(const FString& Str, float Y, UFont* F, float Scale, const FLinearColor& C)
+{
+	float TW, TH; GetTextSize(Str, TW, TH, F, Scale);
+	DrawText(Str, FLinearColor(0, 0, 0, C.A * 0.6f), Canvas->ClipX * 0.5f - TW * 0.5f + 2, Y + 2, F, Scale);
+	DrawText(Str, C, Canvas->ClipX * 0.5f - TW * 0.5f, Y, F, Scale);
+}
 
 void AXeniaHUD::DrawHUD()
 {
@@ -19,6 +32,10 @@ void AXeniaHUD::DrawHUD()
 	UFont* Big = GEngine->GetLargeFont();
 	UFont* Med = GEngine->GetMediumFont();
 	AXeniaCharacter* P = Cast<AXeniaCharacter>(GetOwningPawn());
+	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	if (GS && GS->Mode == EXeniaMode::Menu) return;
+	if (PC && PC->IsMenuOpen() && !P) return;
 
 	// perf readout (top-right)
 	const FString Perf = FString::Printf(TEXT("%.0f fps  %.2f ms"), 1000.0 / FMath::Max(SmoothMs, 0.01), SmoothMs);
@@ -26,11 +43,16 @@ void AXeniaHUD::DrawHUD()
 	DrawText(Perf, FLinearColor(0.7f, 1, 0.8f), W - TW - 20 * S, 16 * S, Med, S * 1.2f);
 
 	if (!P) return;
-	// damage vignette
+	const bool bDuel = GS && GS->Mode == EXeniaMode::Duel;
+	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+
+	DrawNameTags(P, S, bDuel);
+	// damage vignette + direction
 	if (P->HurtFlash > 0.f) DrawRect(FLinearColor(0.8f, 0.05f, 0.02f, P->HurtFlash * 0.9f), 0, 0, W, H);
+	DrawHurtArrow(P, S);
 
 	// crosshair
-	const float CX = W * 0.5f, CY = H * 0.5f, G = (7 + P->SpreadDeg() * 9.f) * S, L = 9 * S;
+	const float CX = W * 0.5f, CY = H * 0.5f, G = (7 + P->SpreadDeg() * 9.f + P->Weapon().Spread * 4.f) * S, L = 9 * S;
 	const FLinearColor CC(1, 1, 1, 0.9f);
 	if (P->HitMarker > 0.f || P->KillMarker > 0.f)
 	{
@@ -43,42 +65,144 @@ void AXeniaHUD::DrawHUD()
 	DrawLine(CX, CY - G - L, CX, CY - G, CC, 2 * S); DrawLine(CX, CY + G, CX, CY + G + L, CC, 2 * S);
 	DrawRect(CC, CX - 1.5f * S, CY - 1.5f * S, 3 * S, 3 * S);
 
-	// health bar (bottom-left)
+	// health bar (bottom-left) + loadout
 	const float BX = 40 * S, BY = H - 70 * S, BW = 360 * S, BH = 22 * S;
 	DrawRect(FLinearColor(0, 0, 0, 0.6f), BX - 3 * S, BY - 3 * S, BW + 6 * S, BH + 6 * S);
-	const float F = P->Health / P->MaxHealth;
+	const float F = FMath::Clamp(P->Health / FMath::Max(P->MaxHealth, 1.f), 0.f, 1.f);
 	DrawRect(FLinearColor::LerpUsingHSV(FLinearColor(1, 0.1f, 0.05f), FLinearColor(0.2f, 1, 0.6f), F), BX, BY, BW * F, BH);
 	DrawText(FString::Printf(TEXT("HP %d"), FMath::CeilToInt(P->Health)), FLinearColor::White, BX + 8 * S, BY - 30 * S, Med, S * 1.3f);
+	DrawText(FString::Printf(TEXT("%s  |  %s"), P->Weapon().Name, Xenia::PerkName(P->Loadout.Perk)), FLinearColor(1, 0.7f, 0.35f), BX + 8 * S, BY + 30 * S, Med, S * 1.05f);
 
 	// ore + kills (bottom-right)
-	const FString Ore = FString::Printf(TEXT("ORE  %d"), P->Ore);
-	GetTextSize(Ore, TW, TH, Big, S * 1.6f);
-	DrawText(Ore, FLinearColor(0.3f, 0.95f, 1.f), W - TW - 40 * S, H - 110 * S, Big, S * 1.6f);
-	const FString K = FString::Printf(TEXT("KILLS  %d"), P->Kills);
-	GetTextSize(K, TW, TH, Big, S * 1.3f);
-	DrawText(K, FLinearColor(0.75f, 1.f, 0.2f), W - TW - 40 * S, H - 60 * S, Big, S * 1.3f);
+	if (!bDuel)
+	{
+		const FString Ore = FString::Printf(TEXT("ORE  %d"), P->Ore);
+		GetTextSize(Ore, TW, TH, Big, S * 1.6f);
+		DrawText(Ore, FLinearColor(0.3f, 0.95f, 1.f), W - TW - 40 * S, H - 110 * S, Big, S * 1.6f);
+		const FString K = FString::Printf(TEXT("KILLS  %d"), P->Kills);
+		GetTextSize(K, TW, TH, Big, S * 1.3f);
+		DrawText(K, FLinearColor(0.75f, 1.f, 0.2f), W - TW - 40 * S, H - 60 * S, Big, S * 1.3f);
+	}
 	if (P->OrePop > 0.f)
 		DrawText(FString::Printf(TEXT("+%d ore"), P->LastOreGain), FLinearColor(0.3f, 0.95f, 1.f, FMath::Min(1.f, P->OrePop)), CX + 24 * S, CY - 40 * S - (1.2f - P->OrePop) * 30 * S, Big, S * 1.2f);
 
-	if (P->bDead)
+	// mode / score (top-center)
+	if (GS)
 	{
-		const FString D = TEXT("DOWNED - respawning...");
-		GetTextSize(D, TW, TH, Big, S * 2.f);
-		DrawText(D, FLinearColor(1, 0.4f, 0.3f), CX - TW * 0.5f, CY - 120 * S, Big, S * 2.f);
+		FString Top = Xenia::ModeName(GS->Mode);
+		if (GS->Mode == EXeniaMode::Coop) Top += FString::Printf(TEXT("   %d/2 PLAYERS"), GS->Humans);
+		if (bDuel)
+		{
+			AXeniaCharacter* Foe = nullptr;
+			for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (*It != P) { Foe = *It; break; }
+			Top = FString::Printf(TEXT("YOU  %d   -   %d  %s        FIRST TO %d"), P->Kills, Foe ? Foe->Kills : 0, Foe ? *Foe->DisplayName().ToUpper() : TEXT("..."), GS->DuelTarget);
+		}
+		DrawCentered(Top, 18 * S, Big, S * 1.25f, FLinearColor(0.9f, 0.97f, 1.f, 0.95f));
+		if (GS->bListen && GS->Humans < 2 && PC)
+			DrawCentered(FString::Printf(TEXT("Hosting on %s  -  waiting for your cousin (Esc for your internet address)"), *PC->LocalAddress()), 56 * S, Med, S * 1.1f, FLinearColor(1, 0.7f, 0.35f, 0.9f));
+		if (!GS->Banner.IsEmpty() && Now < GS->BannerUntil)
+			DrawCentered(GS->Banner, H * 0.28f, Big, S * 2.4f, FLinearColor(1.f, 0.85f, 0.3f));
+		// kill feed (top-right, under fps)
+		for (int32 i = 0; i < GS->Feed.Num(); ++i)
+		{
+			const float Age = Now - (GS->FeedTime.IsValidIndex(i) ? GS->FeedTime[i] : 0.f);
+			if (Age > 6.f) continue;
+			const float A = FMath::Clamp(6.f - Age, 0.f, 1.f);
+			GetTextSize(GS->Feed[i], TW, TH, Med, S * 1.15f);
+			DrawText(GS->Feed[i], FLinearColor(1, 1, 1, A), W - TW - 24 * S, (60 + i * 28) * S, Med, S * 1.15f);
+		}
 	}
+
+	if (P->bDead)
+		DrawCentered(bDuel ? TEXT("ELIMINATED - respawning...") : TEXT("DOWNED - respawning..."), CY - 120 * S, Big, S * 2.f, FLinearColor(1, 0.4f, 0.3f));
+
+	if (PC && PC->bMapOpen) DrawMapOverlay(P, S);
 
 	// controls (top-left), fades after 20 s
 	if (HelpT < 22.f)
 	{
 		const float A = FMath::Clamp(22.f - HelpT, 0.f, 1.f);
 		const TCHAR* Lines[] = {
-			TEXT("XENIA - Unreal slice"),
+			TEXT("XENIA"),
 			TEXT("WASD move   Mouse aim   Space jump   Shift sprint"),
 			TEXT("Left click  shoot (also mines ore)"),
 			TEXT("Right click / E  mining beam"),
-			TEXT("Esc  quit"),
+			TEXT("M  map     Esc  menu"),
 		};
 		for (int32 i = 0; i < 5; ++i)
 			DrawText(Lines[i], FLinearColor(1, 1, 1, A), 24 * S, (18 + i * 30) * S, Med, S * (i == 0 ? 1.5f : 1.2f));
 	}
+}
+
+void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S, bool bDuel)
+{
+	UFont* Med = GEngine->GetMediumFont();
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+	{
+		if (*It == P || It->bDead) continue;
+		const FVector Wp = It->GetActorLocation() + FVector(0, 0, 125);
+		const FVector Sp = Project(Wp);
+		if (Sp.Z <= 0.f) continue;
+		const FString N = It->DisplayName();
+		float TW, TH; GetTextSize(N, TW, TH, Med, S * 1.1f);
+		const FLinearColor C = bDuel ? FLinearColor(1, 0.35f, 0.3f) : FLinearColor(0.35f, 1, 0.9f);
+		DrawText(N, C, Sp.X - TW * 0.5f, Sp.Y - TH, Med, S * 1.1f);
+		const float Bw = 60 * S, F = FMath::Clamp(It->Health / FMath::Max(It->MaxHealth, 1.f), 0.f, 1.f);
+		DrawRect(FLinearColor(0, 0, 0, 0.6f), Sp.X - Bw * 0.5f, Sp.Y + 2 * S, Bw, 5 * S);
+		DrawRect(C, Sp.X - Bw * 0.5f, Sp.Y + 2 * S, Bw * F, 5 * S);
+	}
+}
+
+void AXeniaHUD::DrawHurtArrow(AXeniaCharacter* P, float S)
+{
+	if (P->HurtDirT <= 0.f || !PlayerOwner) return;
+	const FVector To = (P->LastHurtFrom - P->GetActorLocation()).GetSafeNormal2D();
+	if (To.IsNearlyZero()) return;
+	const float Yaw = PlayerOwner->GetControlRotation().Yaw;
+	const float Ang = FMath::DegreesToRadians(To.Rotation().Yaw - Yaw);   // 0 = straight ahead
+	const float CX = Canvas->ClipX * 0.5f, CY = Canvas->ClipY * 0.5f, R = 130 * S;
+	const FVector2D Dir(FMath::Sin(Ang), -FMath::Cos(Ang));
+	const FVector2D Perp(-Dir.Y, Dir.X);
+	const FVector2D Tip = FVector2D(CX, CY) + Dir * (R + 26 * S);
+	const FVector2D B1 = FVector2D(CX, CY) + Dir * R + Perp * 22 * S, B2 = FVector2D(CX, CY) + Dir * R - Perp * 22 * S;
+	const FLinearColor C(1, 0.2f, 0.1f, FMath::Min(1.f, P->HurtDirT));
+	DrawLine(Tip.X, Tip.Y, B1.X, B1.Y, C, 4 * S); DrawLine(Tip.X, Tip.Y, B2.X, B2.Y, C, 4 * S); DrawLine(B1.X, B1.Y, B2.X, B2.Y, C, 2 * S);
+}
+
+void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
+{
+	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
+	UTexture2D* Tex = PC ? PC->GetMapTexture() : nullptr;
+	if (!Tex) return;
+	const float Sz = 760 * S, X0 = Canvas->ClipX * 0.5f - Sz * 0.5f, Y0 = Canvas->ClipY * 0.5f - Sz * 0.5f;
+	UFont* Med = GEngine->GetMediumFont();
+	DrawRect(FLinearColor(0, 0, 0, 0.55f), 0, 0, Canvas->ClipX, Canvas->ClipY);
+	DrawTexture(Tex, X0, Y0, Sz, Sz, 0, 0, 1, 1, FLinearColor::White);
+	auto ToScreen = [&](const FVector& Wp) { const FVector2D U = Xenia::MapUV(Wp); return FVector2D(X0 + U.X * Sz, Y0 + U.Y * Sz); };
+	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
+	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S); }
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(FLinearColor(0.6f, 1, 0.15f), M.X - 3 * S, M.Y - 3 * S, 6 * S, 6 * S); }
+	for (int32 i = 0; i < Xenia::NumRegions; ++i)
+	{
+		const FXeniaRegion& R = Xenia::Region(i);
+		const FVector2D M = ToScreen(FVector(R.Center.X, R.Center.Y, 0));
+		float TW, TH; const FString N = R.bLocked ? FString::Printf(TEXT("%s (locked)"), R.Name) : FString(R.Name).ToUpper();
+		GetTextSize(N, TW, TH, Med, S);
+		DrawText(N, R.bLocked ? FLinearColor(0.75f, 0.75f, 0.8f, 0.85f) : FLinearColor::White, M.X - TW * 0.5f, M.Y - TH * 0.5f, Med, S);
+	}
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const bool bMe = *It == P;
+		const FLinearColor C = bMe ? FLinearColor(1, 0.6f, 0.1f) : FLinearColor(0.35f, 1, 0.9f);
+		// facing arrow
+		const float Yaw = FMath::DegreesToRadians(It->GetActorRotation().Yaw);
+		const FVector2D D(FMath::Sin(Yaw), -FMath::Cos(Yaw));   // +X world is up on the map
+		const FVector2D Pp(-D.Y, D.X);
+		const FVector2D Tip = M + D * 12 * S, A = M - D * 7 * S + Pp * 7 * S, B = M - D * 7 * S - Pp * 7 * S;
+		DrawLine(Tip.X, Tip.Y, A.X, A.Y, C, 3 * S); DrawLine(Tip.X, Tip.Y, B.X, B.Y, C, 3 * S); DrawLine(A.X, A.Y, B.X, B.Y, C, 3 * S);
+		if (!bMe) DrawText(It->DisplayName(), C, M.X + 10 * S, M.Y - 8 * S, Med, S);
+	}
+	DrawText(TEXT("MAP  (M to close)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
 }

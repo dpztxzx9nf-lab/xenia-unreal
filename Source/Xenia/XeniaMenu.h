@@ -1,0 +1,44 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Styling/SlateBrush.h"
+
+class AXeniaPlayerController; class SBox;
+
+// Main menu and in-game pause menu, built in C++ Slate (no Blueprint assets to maintain).
+class SXeniaMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SXeniaMenu) : _bPause(false) {}
+		SLATE_ARGUMENT(TWeakObjectPtr<AXeniaPlayerController>, Owner)
+		SLATE_ARGUMENT(bool, bPause)
+	SLATE_END_ARGS()
+
+	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause };
+
+	void Construct(const FArguments& Args);
+	void Show(EScreen S);
+	void Back();
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnKeyDown(const FGeometry& G, const FKeyEvent& E) override;
+
+private:
+	TSharedRef<SWidget> BuildMain();
+	TSharedRef<SWidget> BuildInvite();
+	TSharedRef<SWidget> BuildDuel();
+	TSharedRef<SWidget> BuildLoadout();
+	TSharedRef<SWidget> BuildCharacter();
+	TSharedRef<SWidget> BuildMap();
+	TSharedRef<SWidget> BuildPause();
+	TSharedRef<SWidget> Panel(const FString& Title, TSharedRef<SWidget> Body, float Width = 980.f);
+
+	TWeakObjectPtr<AXeniaPlayerController> Owner;
+	TSharedPtr<SBox> Root;
+	EScreen Screen = EScreen::Main;
+	bool bPause = false;
+	FSlateBrush MapBrush;
+	FString JoinText;
+	FString Copied;
+	static bool bShowPublicIP;   // hidden by default so it never ends up on a stream
+};

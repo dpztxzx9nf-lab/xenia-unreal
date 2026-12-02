@@ -1,8 +1,353 @@
 #include "XeniaPlayerController.h"
+#include "XeniaMenu.h"
+#include "XeniaCharacter.h"
+#include "XeniaGameMode.h"
+#include "XeniaGameState.h"
+#include "XeniaRattler.h"
+#include "XeniaOreNode.h"
+#include "XeniaSave.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InputComponent.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Widgets/SWeakWidget.h"
+#include "SocketSubsystem.h"
+#include "IPAddress.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "Misc/CommandLine.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogXeniaPC, Log, All);
+
+static const TCHAR* MapPath = TEXT("/Game/XeniaSlice");
+
+AXeniaPlayerController::AXeniaPlayerController()
+{
+	PrimaryActorTick.bCanEverTick = true;
+}
 
 void AXeniaPlayerController::InjectW(bool bDown)
 {
 	InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::W, bDown ? IE_Pressed : IE_Released, 1.0f));
+}
+
+EXeniaMode AXeniaPlayerController::CurrentMode() const
+{
+	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) return GS->Mode;
+	if (const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) return GM->Mode;
+	return EXeniaMode::Solo;
+}
+
+static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const FString& Err)
+{
+	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Connection lost or refused: %s"), *Err);
+}
+static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
+{
+	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't join: %s"), *Err);
+}
+
+void AXeniaPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!IsLocalController()) return;
+	static bool bBound = false;
+	if (!bBound && GEngine)
+	{
+		GEngine->OnNetworkFailure().AddStatic(&OnNetFail);
+		GEngine->OnTravelFailure().AddStatic(&OnTravelFail);
+		bBound = true;
+	}
+	bAuto = FParse::Param(FCommandLine::Get(), TEXT("XeniaAuto"));
+	bTour = FParse::Param(FCommandLine::Get(), TEXT("XeniaMenuTour"));
+	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
+	if (GM && GM->Mode == EXeniaMode::Menu)
+	{
+		SetupShowcase();
+		OpenMenu(false);
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+		SetShowMouseCursor(false);
+	}
+}
+
+void AXeniaPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+	CloseMenu();
+	Super::EndPlay(Reason);
+}
+
+void AXeniaPlayerController::AcknowledgePossession(APawn* P)
+{
+	Super::AcknowledgePossession(P);
+	if (AXeniaCharacter* C = Cast<AXeniaCharacter>(P)) C->SendSavedLoadout();
+}
+
+void AXeniaPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AXeniaPlayerController::TogglePause).bExecuteWhenPaused = true;
+	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AXeniaPlayerController::ToggleMap);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AXeniaPlayerController::ScoresDown);
+	InputComponent->BindKey(EKeys::Tab, IE_Released, this, &AXeniaPlayerController::ScoresUp);
+}
+
+void AXeniaPlayerController::OpenMenu(bool bPause)
+{
+	if (!GEngine || !GEngine->GameViewport) return;
+	CloseMenu();
+	Menu = SNew(SXeniaMenu).Owner(this).bPause(bPause);
+	MenuHost = SNew(SWeakWidget).PossiblyNullContent(Menu);
+	GEngine->GameViewport->AddViewportWidgetContent(MenuHost.ToSharedRef(), 10);
+	FInputModeUIOnly IM; IM.SetWidgetToFocus(Menu); IM.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(IM);
+	SetShowMouseCursor(true);
+}
+
+void AXeniaPlayerController::CloseMenu()
+{
+	if (MenuHost.IsValid() && GEngine && GEngine->GameViewport) GEngine->GameViewport->RemoveViewportWidgetContent(MenuHost.ToSharedRef());
+	MenuHost.Reset(); Menu.Reset();
+}
+
+void AXeniaPlayerController::TogglePause()
+{
+	if (CurrentMode() == EXeniaMode::Menu)
+	{
+		if (Menu.IsValid()) Menu->Back();
+		return;
+	}
+	if (Menu.IsValid()) { ClosePause(); return; }
+	OpenMenu(true);
+	if (GetNetMode() == NM_Standalone) SetPause(true);
+}
+
+void AXeniaPlayerController::ClosePause()
+{
+	CloseMenu();
+	if (IsPaused()) SetPause(false);
+	SetInputMode(FInputModeGameOnly());
+	SetShowMouseCursor(false);
+}
+
+void AXeniaPlayerController::PlaySolo() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo")); }
+void AXeniaPlayerController::PlayDuelBot() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=duel")); }
+void AXeniaPlayerController::HostCoop() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=coop")); }
+void AXeniaPlayerController::HostDuel() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=duel")); }
+void AXeniaPlayerController::ToMainMenu() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=menu")); }
+void AXeniaPlayerController::QuitXenia() { UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
+
+void AXeniaPlayerController::Join(const FString& Address)
+{
+	FString A = Address.TrimStartAndEnd();
+	if (A.IsEmpty()) return;
+	if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
+	UXeniaSave::Get()->LastJoin = Address.TrimStartAndEnd();
+	UXeniaSave::Store();
+	UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin %s"), *A);
+	ClientTravel(A, TRAVEL_Absolute);
+}
+
+FString AXeniaPlayerController::LocalAddress() const
+{
+	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	if (!SS) return TEXT("unknown");
+	bool bCanBind = false;
+	TSharedRef<FInternetAddr> Addr = SS->GetLocalHostAddr(*GLog, bCanBind);
+	return Addr->IsValid() ? FString::Printf(TEXT("%s:%d"), *Addr->ToString(false), Xenia::Port) : TEXT("unknown");
+}
+
+const FString& AXeniaPlayerController::PublicAddress()
+{
+	if (!bIPRequested)
+	{
+		bIPRequested = true;
+		PublicIP = TEXT("looking up...");
+		TWeakObjectPtr<AXeniaPlayerController> Self(this);
+		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
+		R->SetURL(TEXT("https://api.ipify.org"));
+		R->SetVerb(TEXT("GET"));
+		R->OnProcessRequestComplete().BindLambda([Self](FHttpRequestPtr, FHttpResponsePtr Resp, bool bOk)
+		{
+			if (!Self.IsValid()) return;
+			Self->PublicIP = (bOk && Resp.IsValid() && Resp->GetResponseCode() == 200)
+				? FString::Printf(TEXT("%s:%d"), *Resp->GetContentAsString().TrimStartAndEnd(), Xenia::Port) : TEXT("unavailable");
+		});
+		R->ProcessRequest();
+	}
+	return PublicIP;
+}
+
+// ---------------------------------------------------------------- showcase (main menu backdrop)
+
+void AXeniaPlayerController::SetupShowcase()
+{
+	FHitResult H;
+	FVector Ground(600, -200, 0);
+	if (GetWorld()->LineTraceSingleByChannel(H, FVector(600, -200, 20000), FVector(600, -200, -20000), ECC_WorldStatic)) Ground = H.ImpactPoint;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Preview = GetWorld()->SpawnActor<AXeniaCharacter>(AXeniaCharacter::StaticClass(), Ground + FVector(0, 0, 97), FRotator(0, 200, 0), SP);
+	if (Preview)
+	{
+		Preview->SetReplicates(false);
+		Preview->Loadout = UXeniaSave::Get()->Loadout;
+		Preview->ApplyLook();
+	}
+	ShowFocus = Ground + FVector(0, 0, 100);
+	ShowCam = GetWorld()->SpawnActor<ACameraActor>(ShowFocus + FVector(-500, 0, 60), FRotator::ZeroRotator, SP);
+	if (ShowCam) { ShowCam->GetCameraComponent()->SetFieldOfView(55.f); SetViewTarget(ShowCam); }
+}
+
+void AXeniaPlayerController::RefreshPreview()
+{
+	if (Preview) { Preview->Loadout = UXeniaSave::Get()->Loadout; Preview->ApplyLook(); }
+}
+
+void AXeniaPlayerController::TickShowcase(float Dt)
+{
+	if (!ShowCam) return;
+	ShowT += Dt;
+	// slow drift around the character; the character sits right of center, menu panels on the left
+	const float A = FMath::DegreesToRadians(180.f + 25.f * FMath::Sin(ShowT * 0.15f));
+	const float R = bPreviewClose ? 330.f : 560.f;
+	const FVector Cam = ShowFocus + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, bPreviewClose ? 10.f : 70.f);
+	const FVector Fwd = (ShowFocus - Cam).GetSafeNormal();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd).GetSafeNormal();
+	const FVector Look = ShowFocus - Right * (bPreviewClose ? 95.f : 180.f) - FVector(0, 0, bPreviewClose ? 0.f : 30.f);
+	const FVector Cur = ShowCam->GetActorLocation();
+	ShowCam->SetActorLocation(FMath::VInterpTo(Cur, Cam, Dt, 2.5f));
+	ShowCam->SetActorRotation(FMath::RInterpTo(ShowCam->GetActorRotation(), (Look - ShowCam->GetActorLocation()).Rotation(), Dt, 4.f));
+}
+
+// ---------------------------------------------------------------- map texture
+
+UTexture2D* AXeniaPlayerController::GetMapTexture()
+{
+	if (MapTex) return MapTex;
+	const int32 N = 192;
+	const float Half = Xenia::MapHalf, Step = 2.f * Half / (N - 1);
+	TArray<float> Hgt; Hgt.SetNumZeroed(N * N);
+	FCollisionObjectQueryParams OQ(ECC_WorldStatic);
+	float Lo = 1e9f, Hi = -1e9f;
+	for (int32 r = 0; r < N; ++r)
+		for (int32 c = 0; c < N; ++c)
+		{
+			const float X = Half - r * Step, Y = -Half + c * Step;
+			FHitResult H;
+			float Z = 0.f;
+			if (GetWorld()->LineTraceSingleByObjectType(H, FVector(X, Y, 30000), FVector(X, Y, -30000), OQ)) Z = H.ImpactPoint.Z;
+			Hgt[r * N + c] = Z; Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z);
+		}
+	TArray<FColor> Px; Px.SetNumUninitialized(N * N);
+	const FVector L = FVector(0.55f, -0.45f, 0.7f).GetSafeNormal();
+	auto At = [&](int32 r, int32 c) { return Hgt[FMath::Clamp(r, 0, N - 1) * N + FMath::Clamp(c, 0, N - 1)]; };
+	for (int32 r = 0; r < N; ++r)
+		for (int32 c = 0; c < N; ++c)
+		{
+			const float h = At(r, c);
+			const float gx = (At(r - 1, c) - At(r + 1, c)) / (2 * Step);   // +X is up the image
+			const float gy = (At(r, c + 1) - At(r, c - 1)) / (2 * Step);
+			const FVector Nrm = FVector(-gx, -gy, 1.f).GetSafeNormal();
+			const float Shade = FMath::Clamp(FVector::DotProduct(Nrm, L), 0.f, 1.f);
+			const float T = FMath::Clamp((h - Lo) / FMath::Max(Hi - Lo, 1.f), 0.f, 1.f);
+			FLinearColor Col = FLinearColor::LerpUsingHSV(FLinearColor(0.22f, 0.09f, 0.07f), FLinearColor(0.9f, 0.62f, 0.34f), FMath::Pow(T, 0.8f));
+			const float Steep = FMath::SmoothStep(0.25f, 0.6f, (float)(1.0 - Nrm.Z));
+			Col = FMath::Lerp(Col, FLinearColor(0.32f, 0.12f, 0.12f), Steep);
+			Col *= 0.3f + 0.95f * Shade;
+			Col = FLinearColor(Col.R * Col.R, Col.G * Col.G, Col.B * Col.B) * 1.25f;   // more contrast once sRGB-encoded
+			// contour lines every 250 units
+			const int32 Band = FMath::FloorToInt(h / 250.f);
+			if (Band != FMath::FloorToInt(At(r, c + 1) / 250.f) || Band != FMath::FloorToInt(At(r + 1, c) / 250.f)) Col *= 0.72f;
+			// soft vignette toward the map edge
+			const float E = FVector2D((c - N * 0.5f) / (N * 0.5f), (r - N * 0.5f) / (N * 0.5f)).Size();
+			Col *= FMath::Lerp(1.f, 0.55f, FMath::SmoothStep(0.8f, 1.35f, E));
+			Col.A = 1.f;
+			Px[r * N + c] = Col.ToFColor(true);
+		}
+	MapTex = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8);
+	MapTex->SRGB = true;
+	MapTex->Filter = TF_Bilinear;
+	FTexture2DMipMap& Mip = MapTex->GetPlatformData()->Mips[0];
+	void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, Px.GetData(), N * N * sizeof(FColor));
+	Mip.BulkData.Unlock();
+	MapTex->UpdateResource();
+	return MapTex;
+}
+
+// ---------------------------------------------------------------- tick, autopilot and menu tour (automated verification)
+
+void AXeniaPlayerController::PlayerTick(float Dt)
+{
+	Super::PlayerTick(Dt);
+	if (!IsLocalController()) return;
+	if (ShowCam) TickShowcase(Dt);
+	if (bAuto) TickAutopilot(Dt);
+	if (bTour) TickMenuTour(Dt);
+}
+
+void AXeniaPlayerController::TickMenuTour(float Dt)
+{
+	if (!Menu.IsValid()) return;
+	TourT -= Dt;
+	if (TourT > 0.f) return;
+	TourT = 3.f;
+	const SXeniaMenu::EScreen Order[] = { SXeniaMenu::EScreen::Main, SXeniaMenu::EScreen::Invite, SXeniaMenu::EScreen::Duel, SXeniaMenu::EScreen::Loadout, SXeniaMenu::EScreen::Character, SXeniaMenu::EScreen::Map, SXeniaMenu::EScreen::Main };
+	if (TourStep < UE_ARRAY_COUNT(Order))
+	{
+		Menu->Show(Order[TourStep]);
+		UE_LOG(LogXeniaPC, Log, TEXT("XeniaMenuTour step=%d screen=%d"), TourStep, (int32)Order[TourStep]);
+		++TourStep;
+	}
+}
+
+void AXeniaPlayerController::TickAutopilot(float Dt)
+{
+	AXeniaCharacter* P = Cast<AXeniaCharacter>(GetPawn());
+	AutoT += Dt;
+	AutoLogT -= Dt;
+	int32 Others = 0, Rattlers = 0;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (*It != P) ++Others;
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) ++Rattlers;
+	if (AutoLogT <= 0.f)
+	{
+		AutoLogT = 1.f;
+		const TCHAR* RoleStr = GetNetMode() == NM_Client ? TEXT("client") : (GetNetMode() == NM_ListenServer ? TEXT("host") : TEXT("standalone"));
+		UE_LOG(LogXeniaPC, Log, TEXT("XeniaAuto t=%.0f role=%s mode=%s hp=%.0f ore=%d kills=%d deaths=%d others=%d rattlers=%d fps=%.0f"), AutoT, RoleStr,
+			*Xenia::ModeName(CurrentMode()), P ? P->Health : -1.f, P ? P->Ore : -1, P ? P->Kills : -1, P ? P->Deaths : -1, Others, Rattlers, 1.f / FMath::Max(Dt, 0.0001f));
+	}
+	if (!P || P->bDead) return;
+	// pick a target: the other player in a duel, else the nearest Rattler, else the nearest ore
+	AActor* Target = nullptr; float BD = 1e12f; bool bEnemy = false;
+	if (CurrentMode() == EXeniaMode::Duel)
+	{
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+			if (*It != P && !It->bDead) { const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD) { BD = D; Target = *It; bEnemy = true; } }
+	}
+	else
+	{
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+		{ const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD && D < 4000.f * 4000.f) { BD = D; Target = *It; bEnemy = true; } }
+		if (!Target)
+			for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
+			{ const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD) { BD = D; Target = *It; } }
+	}
+	P->SetFiring(false); P->SetBeam(false);
+	if (!Target) return;
+	const FVector T = Target->GetActorLocation() + FVector(0, 0, bEnemy ? 30.f : 60.f);
+	SetControlRotation((T - P->Cam->GetComponentLocation()).Rotation());
+	const float Dist = FMath::Sqrt(BD);
+	if (Dist > (bEnemy ? 1200.f : 700.f)) P->AddMovementInput((T - P->GetActorLocation()).GetSafeNormal2D(), 1.f);
+	if (bEnemy) P->SetFiring(Dist < 3500.f); else if (Dist < 1500.f) P->SetBeam(true);
 }

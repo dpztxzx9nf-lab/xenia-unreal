@@ -3,6 +3,10 @@
 #include "XeniaRattler.h"
 #include "XeniaOreNode.h"
 #include "XeniaHUD.h"
+#include "XeniaGameState.h"
+#include "XeniaBotController.h"
+#include "XeniaSave.h"
+#include "GameFramework/PlayerState.h"
 #include "Camera/CameraComponent.h"
 #include "XeniaPlayerController.h"
 #include "EngineUtils.h"
@@ -29,6 +33,175 @@ AXeniaGameMode::AXeniaGameMode()
 	DefaultPawnClass = AXeniaCharacter::StaticClass();
 	PlayerControllerClass = AXeniaPlayerController::StaticClass();
 	HUDClass = AXeniaHUD::StaticClass();
+	GameStateClass = AXeniaGameState::StaticClass();
+	bUseSeamlessTravel = false;
+}
+
+AXeniaGameState* AXeniaGameMode::XGS() const { return GetGameState<AXeniaGameState>(); }
+
+void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+	Super::InitGame(MapName, Options, ErrorMessage);
+	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
+	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
+	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
+	else if (M == TEXT("duel")) Mode = EXeniaMode::Duel;
+	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
+	FString CmdMode;
+	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaMode="), CmdMode))
+	{
+		if (CmdMode == TEXT("coop")) Mode = EXeniaMode::Coop; else if (CmdMode == TEXT("duel")) Mode = EXeniaMode::Duel; else if (CmdMode == TEXT("solo")) Mode = EXeniaMode::Solo;
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaMode %s options=%s"), *Xenia::ModeName(Mode), *Options);
+}
+
+int32 AXeniaGameMode::HumanCount() const
+{
+	int32 N = 0;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It) if (It->IsValid()) ++N;
+	return FMath::Max(1, N);
+}
+
+float AXeniaGameMode::RattlerScale() const { return 1.f + 0.35f * (HumanCount() - 1); }
+
+FVector AXeniaGameMode::DuelSpot(int32 I) const
+{
+	const FVector2D Spots[] = { {2400, 0}, {-2400, 300}, {200, 2600}, {-300, -2500} };
+	FVector G; GroundAt(Spots[I % 4], G);
+	return G + FVector(0, 0, 110);
+}
+
+APawn* AXeniaGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot)
+{
+	if (Mode == EXeniaMode::Menu) return nullptr;   // the menu uses a showcase camera instead
+	FVector Loc; float Yaw = 0.f;
+	if (Mode == EXeniaMode::Duel) { Loc = DuelSpot(SpawnIndex); Yaw = SpawnIndex % 2 ? 0.f : 180.f; }
+	else
+	{
+		FVector G; GroundAt(FVector2D(0, SpawnIndex * 320.f), G);
+		Loc = G + FVector(0, 0, 110);
+	}
+	++SpawnIndex;
+	FActorSpawnParameters SP; SP.Instigator = GetInstigator(); SP.ObjectFlags |= RF_Transient;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	return GetWorld()->SpawnActor<APawn>(DefaultPawnClass, Loc, FRotator(0, Yaw, 0), SP);
+}
+
+void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	if (AXeniaGameState* GS = XGS())
+	{
+		GS->Humans = HumanCount();
+		if (GS->Humans > 1)
+		{
+			GS->AddFeed(TEXT("Your cousin joined"));
+			if (Mode == EXeniaMode::Duel) ResetDuel();
+		}
+	}
+	UpdateDuelBot();
+	UE_LOG(LogXenia, Log, TEXT("XeniaNet login humans=%d"), HumanCount());
+}
+
+void AXeniaGameMode::Logout(AController* Exiting)
+{
+	const AXeniaCharacter* Leaver = Exiting ? Cast<AXeniaCharacter>(Exiting->GetPawn()) : nullptr;
+	const FString Who = Leaver ? Leaver->DisplayName() : FString(TEXT("Your cousin"));
+	Super::Logout(Exiting);
+	if (AXeniaGameState* GS = XGS())
+	{
+		GS->Humans = FMath::Max(1, HumanCount() - (Cast<APlayerController>(Exiting) ? 1 : 0));
+		if (const APlayerController* XPC = Cast<APlayerController>(Exiting); XPC && !XPC->IsLocalController()) GS->AddFeed(FString::Printf(TEXT("%s left"), *Who));
+	}
+	GetWorldTimerManager().SetTimerForNextTick([this]() { UpdateDuelBot(); });
+}
+
+void AXeniaGameMode::UpdateDuelBot()
+{
+	if (Mode != EXeniaMode::Duel) return;
+	const bool bWantBot = HumanCount() < 2;
+	if (bWantBot && !Bot)
+	{
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		Bot = GetWorld()->SpawnActor<AXeniaCharacter>(AXeniaCharacter::StaticClass(), DuelSpot(1), FRotator::ZeroRotator, SP);
+		if (Bot)
+		{
+			FXeniaLoadout L; L.Name = TEXT("KESTREL"); L.Suit = 1; L.Accent = 1; L.Weapon = 0; L.Perk = 1; L.Body = 1;
+			Bot->bIsBot = true;
+			Bot->SetLoadoutServer(L);
+			AXeniaBotController* C = GetWorld()->SpawnActor<AXeniaBotController>();
+			C->Possess(Bot);
+		}
+	}
+	else if (!bWantBot && Bot)
+	{
+		if (AController* C = Bot->GetController()) C->Destroy();
+		Bot->Destroy();
+		Bot = nullptr;
+	}
+}
+
+void AXeniaGameMode::ResetDuel()
+{
+	DuelResetT = 0.f;
+	int32 i = 0;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It, ++i)
+	{
+		It->ReviveNow();
+		It->Kills = 0; It->Deaths = 0;
+		It->Health = It->MaxHealth;
+		It->TeleportForRespawn(DuelSpot(i), i % 2 ? 0.f : 180.f);
+	}
+	if (AXeniaGameState* GS = XGS()) GS->ShowBanner(FString::Printf(TEXT("DUEL - FIRST TO %d"), GS->DuelTarget), 3.f);
+}
+
+void AXeniaGameMode::OnCharacterKilled(AXeniaCharacter* Victim, AActor* Causer)
+{
+	AXeniaGameState* GS = XGS();
+	AXeniaCharacter* Killer = Cast<AXeniaCharacter>(Causer);
+	if (!GS || !Victim) return;
+	if (Killer && Killer != Victim)
+	{
+		Killer->AddKill();
+		GS->AddFeed(FString::Printf(TEXT("%s  >  %s"), *Killer->DisplayName(), *Victim->DisplayName()));
+		if (Mode == EXeniaMode::Duel && Killer->Kills >= GS->DuelTarget && DuelResetT <= 0.f)
+		{
+			GS->ShowBanner(FString::Printf(TEXT("%s WINS  %d - %d"), *Killer->DisplayName().ToUpper(), Killer->Kills, Victim->Kills), 5.f);
+			DuelResetT = 5.5f;
+		}
+	}
+	else
+	{
+		GS->AddFeed(FString::Printf(TEXT("%s was downed"), *Victim->DisplayName()));
+	}
+}
+
+void AXeniaGameMode::RespawnSpot(AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw)
+{
+	if (Mode == EXeniaMode::Duel)
+	{
+		// the spot farthest from the opponent
+		float Best = -1.f;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const FVector S = DuelSpot(i);
+			float Near = 1e9f;
+			for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+				if (*It != Who && !It->bDead) Near = FMath::Min(Near, FVector::Dist(S, It->GetActorLocation()));
+			if (Near > Best) { Best = Near; OutLoc = S; OutYaw = (FVector(0, 0, 0) - S).Rotation().Yaw; }
+		}
+		return;
+	}
+	// co-op: next to a living teammate if there is one, else the landing site
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (*It != Who && !It->bDead && !It->bIsBot)
+		{
+			FVector G; GroundAt(FVector2D(It->GetActorLocation()) + FVector2D(250, 250), G);
+			OutLoc = G + FVector(0, 0, 110); OutYaw = It->GetActorRotation().Yaw; return;
+		}
+	FVector G; GroundAt(FVector2D(0, 0), G);
+	OutLoc = G + FVector(0, 0, 110); OutYaw = 0.f;
 }
 
 bool AXeniaGameMode::GroundAt(const FVector2D& XY, FVector& Out) const
@@ -46,8 +219,9 @@ bool AXeniaGameMode::GroundAt(const FVector2D& XY, FVector& Out) const
 
 void AXeniaGameMode::SpawnRattler(bool bFar)
 {
-	APawn* P = UGameplayStatics::GetPlayerPawn(this, 0);
-	const FVector Center = P ? P->GetActorLocation() : FVector::ZeroVector;
+	TArray<AXeniaCharacter*> Humans;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bIsBot && !It->bDead) Humans.Add(*It);
+	const FVector Center = Humans.Num() ? Humans[FMath::RandRange(0, Humans.Num() - 1)]->GetActorLocation() : FVector::ZeroVector;
 	for (int32 Try = 0; Try < 10; ++Try)
 	{
 		const FVector2D XY = bFar
@@ -58,13 +232,20 @@ void AXeniaGameMode::SpawnRattler(bool bFar)
 		FVector G;
 		if (!GroundAt(XY, G)) continue;
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-		if (GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, FMath::FRand() * 360, 0), SP)) return;
+		if (AXeniaRattler* R = GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, FMath::FRand() * 360, 0), SP)) { R->Health *= RattlerScale(); return; }
 	}
 }
 
 void AXeniaGameMode::StartPlay()
 {
 	Super::StartPlay();
+	if (AXeniaGameState* GS = XGS())
+	{
+		GS->Mode = Mode;
+		GS->bListen = GetNetMode() == NM_ListenServer;
+		GS->Humans = HumanCount();
+		if (Mode == EXeniaMode::Duel) GS->ShowBanner(FString::Printf(TEXT("DUEL - FIRST TO %d"), GS->DuelTarget), 3.f);
+	}
 	// ore nodes in a loose ring around the landing site, plus a few farther out
 	const FVector2D OreSpots[] = {
 		{1400, 500}, {1800, -900}, {600, -1600}, {-900, 1500}, {-1700, -600},
@@ -78,12 +259,18 @@ void AXeniaGameMode::StartPlay()
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		SP.bDeferConstruction = false;
 		AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25)));
-		if (N) { N->Tint = Tints[i % 3]; UGameplayStatics::FinishSpawningActor(N, FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25))); }
+		if (N) { N->Tint = Tints[i % 3]; N->Seed = 1000 + i * 7919; UGameplayStatics::FinishSpawningActor(N, FTransform(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25))); }
 		++i;
 	}
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
-	if (!bLag && !bDemo)
+	UpdateDuelBot();
+	if (Mode == EXeniaMode::Menu)
+	{
+		// a couple of distant Rattlers wander for atmosphere
+		for (int32 r = 0; r < 2; ++r) SpawnRattler(false);
+	}
+	else if (!bLag && !bDemo && Mode != EXeniaMode::Duel)
 	{
 		for (int32 r = 0; r < TargetRattlers - 2; ++r) SpawnRattler(false);
 		// a pair up ahead so the first fight comes quickly
@@ -114,6 +301,9 @@ void AXeniaGameMode::Tick(float Dt)
 		}
 	}
 	if (bDemo) { TickDemo(Dt); return; }
+	if (DuelResetT > 0.f) { DuelResetT -= Dt; if (DuelResetT <= 0.f) ResetDuel(); }
+	if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount();
+	TargetRattlers = Mode == EXeniaMode::Menu || Mode == EXeniaMode::Duel ? 0 : 6 + 4 * (HumanCount() - 1);
 	if (Phase == EPhase::Off || Phase == EPhase::Done)
 	{
 		if (Phase == EPhase::Off)
