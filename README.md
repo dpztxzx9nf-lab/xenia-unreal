@@ -10,7 +10,7 @@ This page is for playing the game. The download below is the current playable bu
 
 **[Download Xenia-v0.7.zip](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/v0.7/Xenia-v0.7.zip)** (Windows 10 or 11, 64-bit)
 
-Or open the [v0.7 release page](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/tag/v0.7) if you want the notes and checksum.
+Or open the [latest release page](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest) for the notes and checksum.
 
 1. Download the zip and right-click it → **Extract All…** → pick a folder (for example `C:\Games`) → Extract.
 2. Open the `Xenia-v0.7` folder and double-click **Xenia.exe**.
