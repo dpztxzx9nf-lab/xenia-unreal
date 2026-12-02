@@ -38,6 +38,21 @@ struct FXeniaLoadout
 	UPROPERTY() uint8 UpTuning = 0;    // more gun damage
 };
 
+// What a joining player tells the host about their saved profile. The host recomputes Seal from the data (see
+// Xenia::SealOf); a hand-edited save fails that check. Spending, banking and loot all happen on the host after this.
+USTRUCT()
+struct FXeniaProfileClaim
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<int32> Stock;       // banked ore per tier
+	UPROPERTY() TArray<int32> Carried;     // carried (not yet banked) ore per tier
+	UPROPERTY() TArray<int32> BagOre;      // ore in a bag left out there last time
+	UPROPERTY() TArray<FXeniaGun> Armory;
+	UPROPERTY() TArray<FXeniaGun> CarriedGuns;
+	UPROPERTY() TArray<FXeniaGun> BagGuns;
+	UPROPERTY() FString Seal;              // hex, or "LEGACY" (v0.3 save, not sealed yet) or "TAMPERED"
+};
+
 // One building on a claimed plot (grid cell + edge for walls/doors). Saved in the host's profile.
 USTRUCT()
 struct FXeniaBasePiece
@@ -89,7 +104,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.3");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.4");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 3;
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
@@ -101,6 +116,10 @@ namespace Xenia
 	XENIA_API const TCHAR* PerkName(int32 I);
 	XENIA_API const TArray<TPair<FString, FString>>& Controls();   // key, what it does (H card + Esc menu)
 	XENIA_API FString ObjectiveName(int32 Step);
+	// keyed hash over the economy part of a profile (stockpile, carried ore, armory, carried guns, left-out bag)
+	XENIA_API FString SealOf(const FXeniaProfileClaim& C);
+	constexpr int32 LegacyTierCap = 5000;   // v0.3 profiles have no seal: accepted once, per ore tier capped (flip AcceptLegacy off for release)
+	constexpr bool AcceptLegacy = true;
 	XENIA_API const TCHAR* PerkBlurb(int32 I);
 	XENIA_API FLinearColor SuitColor(int32 I);
 	XENIA_API FLinearColor AccentColor(int32 I);

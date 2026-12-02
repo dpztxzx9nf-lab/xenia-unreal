@@ -190,6 +190,12 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 	Loadout.Gun.Type = FMath::Min<uint8>(L.Gun.Type, Xenia::NumWeapons - 1);
 	Loadout.Gun.Rarity = FMath::Min<uint8>(L.Gun.Rarity, Xenia::NumRarities - 1);
 	Loadout.Gun.Perk = FMath::Min<uint8>(L.Gun.Perk, Xenia::NumGunPerks - 1);
+	// a joined client may only use loot guns its sealed profile vouched for or the host issued this session
+	if (Loadout.bLootGun && !bIsBot && IsPlayerControlled() && !IsLocallyControlled() && !KnownGuns.Contains(Loadout.Gun))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("XeniaTrust %s loot gun not vouched for: using the stock weapon"), *L.Name);
+		Loadout.bLootGun = false;
+	}
 	// duels are fair fights: everyone uses the stock weapons, looted guns stay in the armory
 	Loadout.UpPlating = FMath::Min<uint8>(L.UpPlating, XeniaBase::MaxGear);
 	Loadout.UpBeam = FMath::Min<uint8>(L.UpBeam, XeniaBase::MaxGear);
@@ -836,20 +842,41 @@ void AXeniaCharacter::SyncBank()
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
 	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; }
-	else { ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->Carried[0], S->Carried[1], S->Carried[2], S->Carried[3]); ServerSyncCarryGuns(S->CarriedGuns); ServerSetTut(S->Tut); }
+	else { FXeniaProfileClaim C = S->MakeClaim(); C.Seal = S->CurrentSeal(); ServerSyncProfile(C); ServerSetTut(S->Tut); }
 }
 
-// trust model as for loot: the client reports its own stockpile; the server only spends what it was told
-void AXeniaCharacter::ServerSyncBank_Implementation(int32 A, int32 B, int32 C, int32 D, int32 E, int32 F, int32 G, int32 H)
+// A joining client reports its own profile once. The host recomputes the profile's seal (a hand-edited save fails), caps
+// unsealed v0.3 profiles, and from then on the host's own numbers are the truth: spending, banking and loot never trust
+// the client again. A failed check joins with an empty wallet and no loot gun.
+void AXeniaCharacter::ServerSyncProfile_Implementation(const FXeniaProfileClaim& C)
 {
-	Bank[0] = FMath::Max(0, A); Bank[1] = FMath::Max(0, B); Bank[2] = FMath::Max(0, C); Bank[3] = FMath::Max(0, D);
-	Carry[0] = FMath::Max(0, E); Carry[1] = FMath::Max(0, F); Carry[2] = FMath::Max(0, G); Carry[3] = FMath::Max(0, H);
-}
-
-void AXeniaCharacter::ServerSyncCarryGuns_Implementation(const TArray<FXeniaGun>& Guns)
-{
-	CarryGuns = Guns;
+	if (bProfileSynced || bIsBot) return;
+	bProfileSynced = true;
+	const bool bLegacy = Xenia::AcceptLegacy && C.Seal == TEXT("LEGACY");
+	const bool bOk = bLegacy || (C.Seal != TEXT("TAMPERED") && C.Seal == Xenia::SealOf(C));
+	if (!bOk)
+	{
+		for (int32 t = 0; t < 4; ++t) { Bank[t] = 0; Carry[t] = 0; }
+		CarryGuns.Reset(); KnownGuns.Reset();
+		UE_LOG(LogTemp, Warning, TEXT("XeniaTrust %s profile failed its integrity check: empty wallet, no loot gun"), *DisplayName());
+		ClientBaseMsg(TEXT("Your saved profile failed its integrity check (edited outside the game?), so this session starts with an empty stockpile and the stock rifle."), false);
+		return;
+	}
+	const int32 Cap = bLegacy ? Xenia::LegacyTierCap : 1000000;
+	auto At = [](const TArray<int32>& A, int32 i) { return A.IsValidIndex(i) ? A[i] : 0; };
+	for (int32 t = 0; t < 4; ++t)
+	{
+		Bank[t] = FMath::Clamp(At(C.Stock, t), 0, Cap);
+		Carry[t] = FMath::Clamp(At(C.Carried, t), 0, Cap);
+		VerBagOre[t] = FMath::Clamp(At(C.BagOre, t), 0, Cap);
+	}
+	CarryGuns = C.CarriedGuns;
 	if (CarryGuns.Num() > 24) CarryGuns.SetNum(24);
+	for (const FXeniaGun& G : C.Armory) NoteKnownGun(G);
+	for (const FXeniaGun& G : C.CarriedGuns) NoteKnownGun(G);
+	VerBagGuns = C.BagGuns;
+	if (VerBagGuns.Num() > 24) VerBagGuns.SetNum(24);
+	UE_LOG(LogTemp, Log, TEXT("XeniaTrust %s profile %s: bank=%d,%d,%d,%d carry=%d,%d,%d,%d armory=%d"), *DisplayName(), bLegacy ? TEXT("legacy (capped)") : TEXT("sealed ok"), Bank[0], Bank[1], Bank[2], Bank[3], Carry[0], Carry[1], Carry[2], Carry[3], C.Armory.Num());
 }
 
 void AXeniaCharacter::Spend(const int32 C[4])
@@ -1065,6 +1092,7 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 		FRandomStream R(FMath::Rand());
 		FXeniaGun G = Xenia::RollGun(R, Rar, 0);
 		G.Type = (uint8)Type; G.Rarity = (uint8)Rar;
+		NoteKnownGun(G);
 		ClientGetLoot(G, false);
 		ClientBaseMsg(FString::Printf(TEXT("Forged: %s %s"), Xenia::RarityName(Rar), *Xenia::GunName(G)), true);
 		if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("%s forged a %s %s"), *DisplayName(), Xenia::RarityName(Rar), *Xenia::GunName(G)));
@@ -1234,8 +1262,16 @@ void AXeniaCharacter::EndPlay(const EEndPlayReason::Type Why)
 
 void AXeniaCharacter::ServerRestoreBag_Implementation(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns, FVector At, float Left)
 {
-	const int32 In[4] = { A, B, C, D };
-	RestoreBag(In, Guns, At, Left);
+	// only what the sealed profile vouched for, once; the position stays on the map
+	if (!bProfileSynced) return;
+	int32 In[4] = { A, B, C, D };
+	int32 Sum = 0;
+	for (int32 t = 0; t < 4; ++t) { In[t] = FMath::Clamp(In[t], 0, VerBagOre[t]); Sum += In[t]; VerBagOre[t] = 0; }
+	TArray<FXeniaGun> Ok;
+	for (const FXeniaGun& G : Guns) { const int32 I = VerBagGuns.IndexOfByKey(G); if (I != INDEX_NONE) { Ok.Add(G); VerBagGuns.RemoveAt(I); } }
+	if (Sum == 0 && Ok.Num() == 0) return;
+	FVector P = At; P.X = FMath::Clamp<double>(P.X, -Xenia::MapHalf, Xenia::MapHalf); P.Y = FMath::Clamp<double>(P.Y, -Xenia::MapHalf, Xenia::MapHalf);
+	RestoreBag(In, Ok, P, Left);
 }
 
 void AXeniaCharacter::RestoreBag(const int32 In[4], const TArray<FXeniaGun>& Guns, const FVector& At, float Left)
@@ -1277,7 +1313,7 @@ void AXeniaCharacter::TickLocal(float Dt)
 	S->BagLeft = Left; UXeniaSave::MarkDirty();
 }
 
-void AXeniaCharacter::ServerSetTut_Implementation(uint8 N) { Tut = FMath::Min<uint8>(N, 5); }
+void AXeniaCharacter::ServerSetTut_Implementation(uint8 N) { if (bTutSynced) return; bTutSynced = true; Tut = FMath::Min<uint8>(N, 5); }   // once: the host owns progress after that
 
 void AXeniaCharacter::TutEvent(int32 Step)
 {

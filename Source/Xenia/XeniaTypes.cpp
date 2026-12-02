@@ -1,5 +1,6 @@
 #include "XeniaTypes.h"
 #include "XeniaCaveData.h"
+#include "Misc/SecureHash.h"
 
 namespace Xenia
 {
@@ -173,4 +174,25 @@ FString Xenia::ObjectiveName(int32 Step)
 	case 4: return TEXT("Survive a Rattler night");
 	default: return TEXT("Done");
 	}
+}
+
+// Keyed hash (SHA-1 over key + canonical text). It stops hand-edited saves and naive modified clients; it is a deterrent,
+// not proof against someone who extracts the key from the game (see docs/epic-early-access.md).
+FString Xenia::SealOf(const FXeniaProfileClaim& C)
+{
+	auto Ints = [](FString& Out, const TArray<int32>& A) { Out += TEXT("["); for (int32 i = 0; i < 4; ++i) Out += FString::Printf(TEXT("%d,"), A.IsValidIndex(i) ? A[i] : 0); Out += TEXT("]"); };
+	auto Guns = [](FString& Out, const TArray<FXeniaGun>& A)
+	{
+		Out += FString::Printf(TEXT("{%d:"), A.Num());
+		for (const FXeniaGun& G : A) Out += FString::Printf(TEXT("%d.%d.%d.%d.%d;"), G.Seed, (int32)G.Maker, (int32)G.Type, (int32)G.Rarity, (int32)G.Perk);
+		Out += TEXT("}");
+	};
+	FString T = TEXT("xenia-seal-v1|");
+	Ints(T, C.Stock); Ints(T, C.Carried); Ints(T, C.BagOre);
+	Guns(T, C.Armory); Guns(T, C.CarriedGuns); Guns(T, C.BagGuns);
+	T += TEXT("|k9f3Qz7vXe1LmT0rUa5NwB2yHc8Dj4Vp");
+	FTCHARToUTF8 U(*T);
+	uint8 H[20];
+	FSHA1::HashBuffer(U.Get(), (uint64)U.Length(), H);
+	return BytesToHex(H, 20);
 }

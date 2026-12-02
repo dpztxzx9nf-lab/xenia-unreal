@@ -88,6 +88,7 @@ void AXeniaLootDrop::Tick(float Dt)
 		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
 		const bool bCarry = AXeniaBase::Get(GetWorld()) != nullptr;
 		if (bCarry) P->CarryGuns.Add(Gun);
+		P->NoteKnownGun(Gun);
 		P->ClientGetLoot(Gun, bCarry);
 		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s %s %s %s by %s"), Xenia::RarityName(Gun.Rarity), *Xenia::GunName(Gun), Xenia::GunPerkName(Gun.Perk), *GetName(), *P->DisplayName());
 		Destroy();

@@ -136,14 +136,13 @@ public:
 	UFUNCTION(Server, Reliable) void ServerSetTut(uint8 N);
 	UFUNCTION(Client, Reliable) void ClientTut(uint8 N, const FString& Msg);
 	UFUNCTION(Client, Reliable) void ClientRecoverBag(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns);
-	UFUNCTION(Server, Reliable) void ServerSyncCarryGuns(const TArray<FXeniaGun>& Guns);
 	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
 	UFUNCTION(Client, Reliable) void ClientBankOre(uint8 Tier, int32 N);
 	UFUNCTION(Client, Reliable) void ClientSpend(int32 A, int32 B, int32 C, int32 D);
 	UFUNCTION(Client, Reliable) void ClientBaseMsg(const FString& Msg, bool bOk);
 	UFUNCTION(Client, Reliable) void ClientGear(uint8 Kind, uint8 Level);
 	UFUNCTION(Client, Reliable) void ClientAmmo(int32 Delta);
-	UFUNCTION(Server, Reliable) void ServerSyncBank(int32 A, int32 B, int32 C, int32 D, int32 E, int32 F, int32 G, int32 H);
+	UFUNCTION(Server, Reliable) void ServerSyncProfile(const FXeniaProfileClaim& Claim);   // joining client: stockpile / armory / bag, sealed (once per character)
 	UFUNCTION(Server, Reliable) void ServerBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At);
 	UFUNCTION(Server, Reliable) void ServerRemovePiece(class AXeniaPiece* P);
 	UFUNCTION(Server, Reliable) void ServerUpgradePiece(class AXeniaPiece* P);
@@ -152,6 +151,12 @@ public:
 	UFUNCTION(Server, Reliable) void ServerCraft(uint8 Kind, uint8 A, uint8 B);
 	UFUNCTION(Server, Reliable) void ServerUseAmmo();
 	void SyncBank();
+	// server-side trust state for a joined client (not replicated): what the sealed profile vouched for plus everything the host issued
+	TArray<FXeniaGun> KnownGuns;
+	void NoteKnownGun(const FXeniaGun& G) { if (KnownGuns.Contains(G)) return; KnownGuns.Add(G); if (KnownGuns.Num() > 96) KnownGuns.RemoveAt(0); }
+	bool bProfileSynced = false, bTutSynced = false;
+	int32 VerBagOre[4] = { 0, 0, 0, 0 };
+	TArray<FXeniaGun> VerBagGuns;
 	FString LootToast; FLinearColor LootColor = FLinearColor::White; float LootToastT = 0.f;
 	void SetPreviewPose();
 

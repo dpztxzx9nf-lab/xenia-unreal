@@ -31,6 +31,11 @@ public:
 	UPROPERTY() float BagLeft = 0.f;
 	// first-session objective chain: 0 mine, 1 camp, 2 claim, 3 build, 4 survive a raid, 5 done
 	UPROPERTY() uint8 Tut = 0;
+	// integrity seal over the economy fields (see Xenia::SealOf). "" = saved by v0.3 (legacy), "TAMPERED" = edited by hand once
+	UPROPERTY() FString Seal;
+	bool bTampered = false;   // this session: the loaded file failed its seal
+	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
+	FString CurrentSeal() const;                    // sent along with the claim
 	int32 StockpileValue() const;
 	int32 Ore(int32 T) const { return Stockpile.IsValidIndex(T) ? Stockpile[T] : 0; }
 

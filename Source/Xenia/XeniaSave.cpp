@@ -49,6 +49,12 @@ UXeniaSave* UXeniaSave::Get()
 		}
 		if (!Cached) Cached = Cast<UXeniaSave>(UGameplayStatics::CreateSaveGameObject(UXeniaSave::StaticClass()));
 		Cached->AddToRoot();
+		// integrity: a sealed profile whose numbers no longer match its seal was edited outside the game
+		if (!Cached->Seal.IsEmpty() && (Cached->Seal == TEXT("TAMPERED") || Cached->Seal != Xenia::SealOf(Cached->MakeClaim())))
+		{
+			Cached->bTampered = true; Cached->Seal = TEXT("TAMPERED");
+			UE_LOG(LogTemp, Warning, TEXT("XeniaSave: profile failed its integrity check (%s); co-op hosts will not trust its stockpile or loot"), *SlotName());
+		}
 	}
 	return Cached;
 }
@@ -57,6 +63,7 @@ static bool GDirty = false; static float GDirtyT = 0.f;
 void UXeniaSave::Store()
 {
 	GDirty = false;
+	if (!Get()->bTampered) Get()->Seal = Xenia::SealOf(Get()->MakeClaim());
 	TArray<uint8> Bytes;
 	if (!UGameplayStatics::SaveGameToMemory(Get(), Bytes) || Bytes.Num() == 0) return;
 	IFileManager& FM = IFileManager::Get();
@@ -87,3 +94,20 @@ int32 UXeniaSave::StockpileValue() const
 bool UXeniaSave::IsTestProfile() { return SlotName().StartsWith(TEXT("XeniaProfile_Test")); }
 
 FString& UXeniaSave::PendingNotice() { static FString S; return S; }
+
+FXeniaProfileClaim UXeniaSave::MakeClaim() const
+{
+	FXeniaProfileClaim C;
+	C.Stock = Stockpile; C.Carried = Carried; C.BagOre = BagOre;
+	C.Stock.SetNumZeroed(Xenia::NumOreTiers); C.Carried.SetNumZeroed(Xenia::NumOreTiers); C.BagOre.SetNumZeroed(Xenia::NumOreTiers);
+	C.Armory = Armory; C.CarriedGuns = CarriedGuns; C.BagGuns = BagGuns;
+	return C;
+}
+
+FString UXeniaSave::CurrentSeal() const
+{
+	if (bTampered) return TEXT("TAMPERED");
+	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaTamperSeal"))) return TEXT("deadbeef");   // test hook: act like an edited save
+	if (Seal.IsEmpty()) return TEXT("LEGACY");   // saved by v0.3; sealed from the next save on
+	return Xenia::SealOf(MakeClaim());
+}

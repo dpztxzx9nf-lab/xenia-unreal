@@ -100,3 +100,13 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Balance: first raid x0.7 raiders and 2 waves below tier 3. Burst core sphere capped at 45 cm (all "pink/flat disc" artifacts: spitter acid, rattler death, ore crack).
 - Join: ProjectVersion 0.3.0 (Config/DefaultGame.ini) -> mismatched builds fail with a clear message; IpNetDriver InitialConnectTimeout=20; plain-English errors (OnNetFail); join box accepts a pasted invite message; Tailscale (100.64/10) address shown; firewall rule "Xenia game" check (netsh show) + ALLOW XENIA (elevated .bat); hosting banner with addresses while alone.
 - Handoff: ship5.ps1 builds the C:\Projects\Xenia install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.
+
+## v0.4 work (Dec 2, 2026, written on the box, NOT yet compiled)
+- Crash-safe save (XeniaSave.cpp): memory -> .tmp -> keep .bak -> move over; Get() recovers from .bak.
+- Profile seal + host-side checks: UXeniaSave::Seal (SHA-1 keyed, Xenia::SealOf). Joining client sends FXeniaProfileClaim via
+  ServerSyncProfile (once per character); host recomputes the seal. LEGACY (v0.3 save) accepted with per-tier cap
+  Xenia::LegacyTierCap (set Xenia::AcceptLegacy=false for the public release). Failed seal = empty wallet + stock gun + message.
+  Loot guns must be in the sealed armory or issued by the host (NoteKnownGun at both issue sites). Bag restore clamps to the
+  vouched bag and works once. ServerSetTut once. Test hook: -XeniaTamperSeal on a client (use -XeniaProfile=TestClient).
+- Version 0.4 / ProjectVersion 0.4.0: RPC signatures changed, so v0.3 and v0.4 cannot join each other.
+- Docs: docs/epic-early-access.md (checklist), docs/store-page-draft.md (copy, FAQ, system requirements estimate).
