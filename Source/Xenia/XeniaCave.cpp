@@ -93,10 +93,10 @@ void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night)
 	if (ForWorld.Get() != W)
 	{
 		ForWorld = W; Sky = nullptr; Fog = nullptr; Sun = nullptr; Applied = -1.f; AppliedN = -1.f;
-		for (TActorIterator<ADirectionalLight> It(W); It; ++It) { Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()); break; }
+		if (TActorIterator<ADirectionalLight> It(W); It) { Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()); }
 		if (Sun.IsValid()) { SunBase = Sun->Intensity; SunCol = Sun->GetLightColor(); }
-		for (TActorIterator<ASkyLight> It(W); It; ++It) { Sky = It->GetLightComponent(); break; }
-		for (TActorIterator<AExponentialHeightFog> It(W); It; ++It) { Fog = It->GetComponent(); break; }
+		if (TActorIterator<ASkyLight> It(W); It) { Sky = It->GetLightComponent(); }
+		if (TActorIterator<AExponentialHeightFog> It(W); It) { Fog = It->GetComponent(); }
 		if (Sky.IsValid()) SkyBase = Sky->Intensity;
 		if (Fog.IsValid()) { FogBase = Fog->FogDensity; FogCol = Fog->FogInscatteringLuminance; }
 	}

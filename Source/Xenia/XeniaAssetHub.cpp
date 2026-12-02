@@ -11,7 +11,7 @@ AXeniaAssetHub* AXeniaAssetHub::Get(const UObject* WorldContext)
 	if (!W) return nullptr;
 	static TWeakObjectPtr<AXeniaAssetHub> Cached;
 	if (Cached.IsValid() && Cached->GetWorld() == W) return Cached.Get();
-	for (TActorIterator<AXeniaAssetHub> It(W); It; ++It) { Cached = *It; return *It; }
+	if (TActorIterator<AXeniaAssetHub> It(W); It) { Cached = *It; return *It; }
 	return nullptr;
 }
 
