@@ -207,12 +207,9 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 		UE_LOG(LogTemp, Warning, TEXT("XeniaTrust %s loot gun not vouched for: using the stock weapon"), *L.Name);
 		Loadout.bLootGun = false;
 	}
-	// duels are fair fights: everyone uses the stock weapons, looted guns stay in the armory
 	Loadout.UpPlating = FMath::Min<uint8>(L.UpPlating, XeniaBase::MaxGear);
 	Loadout.UpBeam = FMath::Min<uint8>(L.UpBeam, XeniaBase::MaxGear);
 	Loadout.UpTuning = FMath::Min<uint8>(L.UpTuning, XeniaBase::MaxGear);
-	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
-		if (GS->Mode == EXeniaMode::Duel) { Loadout.bLootGun = false; Loadout.UpPlating = Loadout.UpBeam = Loadout.UpTuning = 0; }   // duels stay even
 	Loadout.Name = L.Name.TrimStartAndEnd().Left(16);
 	if (Loadout.Name.IsEmpty()) Loadout.Name = TEXT("Prospector");
 	if (bServerLedger)
@@ -238,8 +235,6 @@ void AXeniaCharacter::SendSavedLoadout()
 	SyncBank();
 	if (HasAuthority()) { SetLoadoutServer(L); return; }
 	Loadout = L;
-	if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
-		if (GS->Mode == EXeniaMode::Duel) Loadout.bLootGun = false;
 	ApplyLook(); ServerSetLoadout(L);
 }
 
@@ -761,19 +756,7 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
 	if (!HasAuthority() || bDead || Amount <= 0.f) return 0.f;
-	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
-	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
-	if (Shooter == this) return 0.f;
-	if (const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) if (GM->IsRoundOver()) return 0.f;   // duel decided, wait for reset
-	if (Shooter && (!GS || GS->Mode != EXeniaMode::Duel)) return 0.f;   // no friendly fire in co-op
-	bool bCrit = false;
-	if (Shooter && Ev.IsOfType(FPointDamageEvent::ClassID))
-	{
-		const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
-		bCrit = PD.HitInfo.ImpactPoint.Z > GetActorLocation().Z + 52.f;   // head and neck
-		if (bCrit) Amount *= Shooter->Weapon().CritMult;
-	}
-	if (Shooter && Shooter->bIsBot) Amount *= 0.85f;   // KESTREL hits a little softer than a human
+	if (Cast<AXeniaCharacter>(Causer)) return 0.f;   // no friendly fire: everybody is on the same side
 	if (const AXeniaGameMode* GM2 = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) Amount *= GM2->TestArmor();
 	Health = FMath::Max(0.f, Health - Amount);
 	static const bool bDmgLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
@@ -781,11 +764,6 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
 	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
 	MulticastHurt();
-	if (Shooter && Shooter->IsPlayerControlled())
-	{
-		const FVector HitAt = Ev.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Ev).HitInfo.ImpactPoint) : GetActorLocation();
-		Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, HitAt, this);
-	}
 	if (Health <= 0.f) Die(Inst, Causer);
 	return Amount;
 }
@@ -1005,7 +983,7 @@ void AXeniaCharacter::SyncBank()
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
 	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; RefreshWeapon(); SetAmmoState(S->Rounds, S->MagRounds, S->BeamWear); }
-	else { FXeniaProfileClaim C = S->MakeClaim(); C.Seal = S->CurrentSeal(); ServerSyncProfile(C); ServerSetTut(S->Tut); }
+	else ServerSetTut(S->Tut);   // the server keeps everything else in its own record for this account
 }
 
 // The always-on server remembers every player's economy itself (in its world save). Called when they leave, every
@@ -1071,41 +1049,6 @@ void AXeniaCharacter::ClientWallet_Implementation(const FXeniaLedger& L, const F
 	UE_LOG(LogTemp, Log, TEXT("XeniaWallet from server bank=%d,%d,%d,%d"), S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3]);
 }
 
-// A joining client reports its own profile once. The host recomputes the profile's seal (a hand-edited save fails), caps
-// unsealed v0.3 profiles, and from then on the host's own numbers are the truth: spending, banking and loot never trust
-// the client again. A failed check joins with an empty wallet and no loot gun.
-void AXeniaCharacter::ServerSyncProfile_Implementation(const FXeniaProfileClaim& C)
-{
-	if (bProfileSynced || bIsBot) return;
-	bProfileSynced = true;
-	if (bServerLedger || Xenia::IsServerProcess()) return;   // the server keeps its own record per account (LoadLedger)
-	const bool bLegacy = Xenia::AcceptLegacy && C.Seal == TEXT("LEGACY");
-	const bool bOk = bLegacy || (C.Seal != TEXT("TAMPERED") && C.Seal == Xenia::SealOf(C));
-	if (!bOk)
-	{
-		for (int32 t = 0; t < 4; ++t) { Bank[t] = 0; Carry[t] = 0; }
-		CarryGuns.Reset(); KnownGuns.Reset();
-		UE_LOG(LogTemp, Warning, TEXT("XeniaTrust %s profile failed its integrity check: empty wallet, no loot gun"), *DisplayName());
-		ClientBaseMsg(TEXT("Your saved profile failed its integrity check (edited outside the game?), so this session starts with an empty stockpile and the stock rifle."), false);
-		return;
-	}
-	const int32 Cap = bLegacy ? Xenia::LegacyTierCap : 1000000;
-	auto At = [](const TArray<int32>& A, int32 i) { return A.IsValidIndex(i) ? A[i] : 0; };
-	for (int32 t = 0; t < 4; ++t)
-	{
-		Bank[t] = FMath::Clamp(At(C.Stock, t), 0, Cap);
-		Carry[t] = FMath::Clamp(At(C.Carried, t), 0, Cap);
-		VerBagOre[t] = FMath::Clamp(At(C.BagOre, t), 0, Cap);
-	}
-	CarryGuns = C.CarriedGuns;
-	if (CarryGuns.Num() > 24) CarryGuns.SetNum(24);
-	for (const FXeniaGun& G : C.Armory) NoteKnownGun(G);
-	for (const FXeniaGun& G : C.CarriedGuns) NoteKnownGun(G);
-	VerBagGuns = C.BagGuns;
-	if (VerBagGuns.Num() > 24) VerBagGuns.SetNum(24);
-	UE_LOG(LogTemp, Log, TEXT("XeniaTrust %s profile %s: bank=%d,%d,%d,%d carry=%d,%d,%d,%d armory=%d"), *DisplayName(), bLegacy ? TEXT("legacy (capped)") : TEXT("sealed ok"), Bank[0], Bank[1], Bank[2], Bank[3], Carry[0], Carry[1], Carry[2], Carry[3], C.Armory.Num());
-}
-
 void AXeniaCharacter::Spend(const int32 C[4])
 {
 	for (int32 t = 0; t < 4; ++t) { const int32 FromBank = FMath::Min(Bank[t], C[t]); Bank[t] -= FromBank; Carry[t] = FMath::Max(0, Carry[t] - (C[t] - FromBank)); }
@@ -1164,8 +1107,7 @@ const uint8* AXeniaCharacter::Palette(int32& Num)
 
 void AXeniaCharacter::ToggleBuild()
 {
-	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
-	if (bDead || !AXeniaBase::Get(GetWorld()) || (GS && GS->Mode == EXeniaMode::Duel)) return;
+	if (bDead || !AXeniaBase::Get(GetWorld())) return;
 	bBuild = !bBuild;
 	bFiring = false;
 	if (!bBuild && Ghost) Ghost->SetActorHiddenInGame(true);
@@ -1267,7 +1209,7 @@ bool AXeniaCharacter::InfiniteRounds() const
 {
 	if (bIsBot) return true;
 	const AXeniaGameState* GS = GetWorld() ? GetWorld()->GetGameState<AXeniaGameState>() : nullptr;
-	return GS && (GS->Mode == EXeniaMode::Duel || GS->bRange);   // duels stay even; the test range is for practice
+	return GS && GS->bRange;   // the test range is for practice
 }
 
 int32 AXeniaCharacter::ShownMag() const
@@ -1360,8 +1302,8 @@ void AXeniaCharacter::ClientRounds_Implementation(int32 N, const FString& Why)
 
 void AXeniaCharacter::SaveAmmoLocal()
 {
-	// solo and the host: the profile keeps the numbers. (The always-on server keeps them in the account record; a friend
-	// who joins a host starts each visit with the host's starting kit.)
+	// offline runs (the test range is infinite; automated tests): the profile keeps the numbers. On the server the
+	// account record keeps them (WriteLedger).
 	if (!HasAuthority() || !IsLocallyControlled() || bIsBot || bServerLedger || InfiniteRounds()) return;
 	UXeniaSave* S = UXeniaSave::Get();
 	S->Rounds = Rounds; S->MagRounds = FMath::Max(0, Mag); S->BeamWear = BeamWear;
@@ -1497,8 +1439,6 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 
 void AXeniaCharacter::ServerUseAmmo_Implementation()
 {
-	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
-	if (GS && GS->Mode == EXeniaMode::Duel) return;
 	if (bServerLedger) { if (SrvAmmo <= 0) return; --SrvAmmo; }
 	EmberT = XeniaBase::EmberRoundsSeconds;
 	ClientBaseMsg(TEXT("Charged Rounds loaded: +20% damage for 4 minutes"), true);

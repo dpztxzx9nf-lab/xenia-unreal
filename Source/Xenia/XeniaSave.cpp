@@ -45,7 +45,6 @@ void UXeniaSave::SetServerSession(bool bOn)
 	GServerCopy->Loadout = Real->Loadout;            // looks and stock weapon choice come along
 	GServerCopy->Loadout.bLootGun = false;           // loot guns and gear come from the server's record
 	GServerCopy->Loadout.UpPlating = GServerCopy->Loadout.UpBeam = GServerCopy->Loadout.UpTuning = 0;
-	GServerCopy->LastJoin = Real->LastJoin;
 }
 bool UXeniaSave::InServerSession() { return GServerCopy != nullptr; }
 

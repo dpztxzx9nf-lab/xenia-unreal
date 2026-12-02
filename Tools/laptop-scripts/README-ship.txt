@@ -1,10 +1,11 @@
-XENIA v0.3 - Unreal Engine 5.8 build (two-player playtest)
+XENIA v0.6 - Unreal Engine 5.8 build
 
-Playing with a friend for the first time? Read "HOW-TO-PLAY-TOGETHER.txt".
-After the session: "Feedback checklist.txt".
+First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
-Launch: Start menu > Xenia (or Xenia.exe in this folder, C:\Projects\Xenia on the host PC).
-You land on the main menu. Everything is mouse-driven; Esc goes back.
+Launch: Xenia.exe in this folder (or C:\Projects\Xenia on Brock's PC).
+You land on the main menu. Everything is mouse-driven (or use a controller); Esc goes back.
+Everybody plays on the same always-on Xenia server: there is no offline or
+hosted game any more.
 
 FIRST SESSION (new)
   The OBJECTIVE box (top left) walks you through it: mine 40 ore, clear a
@@ -15,15 +16,33 @@ FIRST SESSION (new)
   first time); Esc shows it next to the menu.
 
 MAIN MENU
-  PLAY SOLO       one player. Rattler packs are tuned for one.
-  INVITE FRIEND   two players. Host a co-op game (or a 1v1) or join one.
-                  Co-op adds more and tougher Rattlers.
-  1v1 DUEL        first to 5. Duel KESTREL (a bot) on your own, or host a duel
-                  for a friend (KESTREL fills in until your friend joins).
+  JOIN XENIA      the big button. Joins the always-on Xenia server: one shared
+                  world for everybody. First time: sign in with your email
+                  (no password). More players online = more and tougher Rattlers.
   LOADOUT         VX-9 Rifle / Breaker Scattergun / Longshot DMR, plus a perk:
                   Tough, Runner, Prospector, Medic. Saved automatically.
   CHARACTER       name, body (Quinn/Manny), suit and accent colours.
   MAP             the map of Xenia, built from the real terrain.
+  SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
+                  and CONTROLS (see below). Also under Esc in a match.
+  RANGE           a small offline test range with targets at 10/25/50/80 m, to
+                  try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+AIMING, AMMO AND CONTROLS (new in v0.6)
+  Right click (or the left trigger) aims down sights: the camera moves in over
+  your shoulder, the view zooms, shots are tighter and you walk slower. The
+  Longshot DMR (and any gun with a big zoom) gets a scope. Hold to aim by
+  default; switch to TOGGLE in SETTINGS > CONTROLS.
+  Guns have a magazine: the counter is next to your health bar (rounds in the
+  mag / your reserve). R (or X on a controller) reloads. Rattlers and cleared
+  camps drop rounds, and the Workbench crafts an AMMO BOX (+60 rounds) in the
+  F menu (ROUNDS & GEAR). The mining beam wears out as you use it ("BEAM n%"); repair it at the
+  Workbench. The server keeps your rounds and beam condition on your account.
+  SETTINGS > CONTROLS: separate horizontal/vertical sensitivity for looking,
+  aiming and scopes (drag the slider or type a number), controller response
+  curve (Linear / Exponential / Dynamic), inner and outer deadzones for each
+  stick, look acceleration and its strength, invert Y, raw mouse input, and
+  RESET CONTROLS. TEST RANGE opens the range from there too.
 
 RATTLER CAMPS AND LOOT
   Three camps: Burrow, Shelf and Dune. They are the red diamonds on the MAP
@@ -45,7 +64,7 @@ RATTLER CAMPS AND LOOT
     a gun to take it. Anything better than what you carry is equipped at once;
     the rest goes into your Armory (LOADOUT > ARMORY, or Esc > LOADOUT & ARMORY
     mid-match). Click a stock weapon to go back to it.
-  Co-op: each of you gets your own drop with its own roll (and better odds),
+  Together: each of you gets your own drop with its own roll (and better odds),
   so there is never a fight over loot. Packs get bigger and tougher with two.
   A cleared camp fills up again after a few minutes.
 
@@ -73,10 +92,10 @@ CAVES AND ORE BY DEPTH
   camps don't hunt you in the caves.
 
 CLAIMS, BASES AND CRAFTING
-  Claim a plot: in Solo or Co-op, the green crosses on the M map are good
+  Claim a plot: the green crosses on the M map are good
   flat spots (six, spread around the map, away from camps and caves). Walk to one, press B and click.
   That places your BASE CORE (20 Ferrite) and claims a 9 x 9 grid around it.
-  The base is saved; it is still there next time (it lives in the host's save).
+  The base is saved on the server; it is still there next time.
   Build: B toggles build mode. Mouse wheel (or Q) picks a
   piece, R rotates, left click places, X removes the piece you look at (half
   the ore back, plus anything it had stored). Green outline = OK, red = the
@@ -101,10 +120,11 @@ CLAIMS, BASES AND CRAFTING
     ROUNDS & GEAR   Charged Rounds: craft packs, LOAD one for +20% damage
            for 4 minutes.
            Suit Plating (+HP), Beam Focus (faster mining beam), Gun Tuning
-           (+damage). Gear levels are kept; switched off in 1v1 duels.
-  Co-op: the base is shared - both of you can build, upgrade and collect.
+           (+damage). Gear levels are kept on your account.
+           Ammo Box (+60 rounds) and mining beam repair are here too.
+  Playing together: a base is shared - friends on it can build, upgrade and collect.
   Some things are PAIR ONLY and need both of you on the plot: the Tandem Rig
-  and core tiers 4 and 5 (which also unlock Relic guns). Solo tops out at tier 3.
+  and core tiers 4 and 5 (which also unlock Relic guns). On your own you top out at tier 3.
 
 DEATH BAG
   The CARRYING row (bottom right, orange) is what you have on you but haven't
@@ -114,10 +134,10 @@ DEATH BAG
   on the M map too). Walk over it to get everything back, then walk onto your
   plot to bank it. If the timer runs out (it blinks in the last 30 s), the bag
   and what was in it are gone. Your banked stockpile, base and Armory are
-  always safe. In co-op the second player can pick up your bag and it goes straight
-  back to you. Solo, you respawn at your base. Quitting is safe: a bag on
+  always safe. A friend can pick up your bag and it goes straight
+  back to you. With nobody near, you respawn at your base. Quitting is safe: a bag on
   the ground is saved and comes back where it was next time you play, with
-  its timer paused while you were away. Duels have no bags.
+  its timer paused while you were away.
 
 RATTLER NIGHTS (RAIDS)
   Once you have a base, a Rattler horde comes for it every 8-10 minutes (the
@@ -131,34 +151,17 @@ RATTLER NIGHTS (RAIDS)
   HOLD the base (kill them all, or outlast them) and everyone gets an ore
   payout and a gun drop at the core; it gets bigger with every raid you hold.
   If the core goes down, the horde loots the stores in your buildings.
-  Scaled for 1 or 2: with the second player, waves are bigger and tougher, there is
+  Scaled for the players online: with a second player, waves are bigger and tougher, there is
   always a third wave with a mini Alpha, and the payout is 1.5x EACH plus a
   better gun drop.
   REPAIR: point the mining beam (right click or E) at a damaged piece to fix it
   (1 Ferrite per 20 HP), or press REPAIR ALL in the F base menu. Raising the
   core tier also heals everything.
 
-1v1 DUELS
-  Duels are always STANDARD WEAPONS ONLY: looted guns are switched off in a
-  1v1, so a duel with a friend is always even. Your loot is untouched and
-  comes back in solo and co-op.
-
-PLAYING WITH A FRIEND (easier in v0.3)
-  Both of you need this same v0.3 build (the version is under the XENIA title;
-  different versions can't join each other and say so).
-  Host: Invite Friend. First time only: ALLOW XENIA and click Yes when Windows
-        asks (or run "Allow Xenia through firewall" in this folder). Then
-        COPY INVITE, send it, and click HOST CO-OP. While you wait alone, the
-        top of the screen shows your addresses.
-  Join: Invite Friend > paste the address, or the whole invite message, into
-        JOIN > JOIN GAME. If it can't connect it gives up after 20 s and the
-        main menu says exactly what to check.
-  Same Wi-Fi: use the SAME WI-FI address (192.168... / 10...).
-  Different houses: everyone clicks JOIN XENIA SERVER on the main menu (always-on
-        shared world) - no setup.
-        (Or forward UDP 7777 on the host's router and use the INTERNET address.)
-  The base lives in the host's save, so keep the same host each time.
-  Your internet address is hidden on screen by default (stream-safe).
+PLAYING WITH A FRIEND
+  Everyone clicks JOIN XENIA on the main menu and you are in the same world.
+  Nothing to set up, no addresses, no firewall. Everyone needs the same version
+  (it is under the XENIA title; a different version says so when you join).
 
 Controls
   WASD        move
@@ -166,7 +169,9 @@ Controls
   Space       jump
   Left Shift  sprint
   Left click  shoot (also mines ore; places a piece in build mode)
-  Right click or E   mining beam (mines ore much faster, weak vs Rattlers;
+  Right click aim down sights (hold, or toggle in SETTINGS > CONTROLS)
+  R           reload (R also rotates a piece in build mode)
+  E           mining beam (mines ore much faster, weak vs Rattlers;
               repairs your damaged base pieces)
   B           build mode (the first click claims your plot)
   H           controls card
@@ -174,6 +179,11 @@ Controls
   F           base menu (on your plot): base, repair all, forge, rounds & gear
   M           live map
   Esc         menu (resume, main menu, quit)
+
+Controller (Xbox layout)
+  Left stick move, right stick look, RT shoot, LT aim, X reload, RB beam,
+  A jump, L3 sprint, Y interact/remove, D-pad up build / right next piece /
+  left rotate / down help, Start menu, Back map.
 
 Hit markers: white = hit, gold = weak-spot (head) crit, red X = kill.
 The top-right corner shows fps and frame time; the kill feed sits under it.

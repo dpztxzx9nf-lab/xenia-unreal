@@ -10,9 +10,6 @@ class XENIA_API UXeniaSave : public USaveGame
 	GENERATED_BODY()
 public:
 	UPROPERTY() FXeniaLoadout Loadout;
-	UPROPERTY() FString LastJoin;
-	UPROPERTY() int32 DuelWins = 0;
-	UPROPERTY() int32 DuelLosses = 0;
 	UPROPERTY() TArray<FXeniaGun> Armory;   // looted guns, newest last (max 24)
 	UPROPERTY() int32 CampsCleared = 0;
 	// ore stockpile: every unit mined is banked here (feeds the base / crafting loop)

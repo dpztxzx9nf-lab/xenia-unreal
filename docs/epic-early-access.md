@@ -32,7 +32,7 @@ Epic changes these pages; re-read the linked page before each step.
 |---|---|---|
 | B1 | Age rating: Epic does not require IARC but strongly recommends it (free questionnaire in the portal). A rating is required to sell in Australia, Brazil, Germany, Indonesia, Russia, Saudi Arabia, Taiwan; South Korea needs a GRAC rating (IARC route works for non-mature games) even for Early Access | [ ] fill in the IARC questionnaire (Brock or me with Brock's answers). Expect a Teen / PEGI 12 style result: cartoonish sci-fi shooting of alien creatures, no blood, no human enemies, no purchases |
 | B2 | Store content must not exceed the product's rating; product home page content must not exceed IARC 12 / ESRB Teen; main storefront (offer title + offer images) must be suitable for IARC 7 / E10+ | [ ] keep key art and thumbnails free of gore; screenshots from the build are fine |
-| B3 | Legal footer (required); privacy policy link (recommended). Epic suggests a page saying "not currently available" if there is none | [ ] [B] a one-page privacy note: Xenia collects nothing; the only network traffic is the direct connection to the friend you invite. Draft in docs/store-page-draft.md |
+| B3 | Legal footer (required); privacy policy link (recommended). Epic suggests a page saying "not currently available" if there is none | [ ] [B] a one-page privacy note: Xenia collects nothing; network traffic is sign-in (email code) and the connection to the Xenia server. Draft in docs/store-page-draft.md |
 | B4 | EULA / Terms of Use link only if the game forces players to accept extra terms before playing | [x] none required, so no in-game EULA screen and no link needed (do not add one) |
 | B5 | Declare promotional content (paid ads) if any | [x] none: answer "No" |
 | B6 | Choose distribution regions (after ratings) | [ ] [B] |
@@ -65,7 +65,7 @@ Epic changes these pages; re-read the linked page before each step.
 | E4 | Epic Games Store achievements: not needed (a game with fewer than 5 achievements elsewhere is exempt, and Early Access only needs EOS achievements) | [x] n/a, Xenia has none |
 | E5 | Content notes with each patch (optional for the first publish; required for major updates) | [ ] reuse GitHub release notes |
 | E6 | Optional: Epic Account Services login (brand review 2 to 3 days) and EOS sessions | [ ] see E7 |
-| E7 | **Real-world joining**: today friends connect by IP (LAN or Tailscale) and the Windows firewall helper. That is fine for friends, but strangers on the public store will expect "invite via Epic friends" or a session browser. Doing that means Epic Online Services (OnlineSubsystemEOS/EOS P2P), which needs the portal product ids (ProductId, SandboxId, DeploymentId, client id + secret) that only Brock can create | [B] recommended before launch; start after the portal product exists |
+| E7 | **Real-world joining**: since v0.6 everybody joins the one always-on Xenia server (IP hosting and the firewall helper are gone). That is fine for friends, but strangers on the public store will expect "invite via Epic friends" or a session browser. Doing that means Epic Online Services (OnlineSubsystemEOS/EOS P2P), which needs the portal product ids (ProductId, SandboxId, DeploymentId, client id + secret) that only Brock can create | [B] recommended before launch; start after the portal product exists |
 
 ### F. Build quality gates (ours)
 | # | Item | Status |
@@ -78,7 +78,7 @@ Epic changes these pages; re-read the linked page before each step.
 | F6 | Gamepad support | [ ] not planned for EA; list as "keyboard and mouse only" |
 | F7 | In-game audio mix review and volume defaults | [~] volume slider added |
 | F8 | Min/recommended spec measured on a second PC | [ ] see store-page-draft.md estimates |
-| F9 | Anti-cheat: not required by Epic; host-trusted world | [x] n/a |
+| F9 | Anti-cheat: not required by Epic; server-authoritative world | [x] n/a |
 
 ## 3. Suggested order
 1. Brock decides: go/no-go on the $100, product name, who signs as owner. (Nothing else costs money.)
@@ -90,14 +90,11 @@ Realistic earliest public Early Access: about 6 weeks after the portal product e
 multiplayer test window.
 
 ## 4. Multiplayer trust model (what is and is not protected)
-- World, base, raids, damage, loot rolls, spending and building are decided on the host's PC. A joining player cannot change them.
-- A joining player's own profile (stockpile, carried ore, armory, the bag left from last time) lives on that player's PC.
-  Before v0.4 the host simply believed what a joining player reported. Now the profile carries a seal made by the game (a keyed
-  hash), the joining game sends the data and the seal, and the host recomputes it. A hand-edited save fails the check and joins
-  with an empty wallet and stock gun, and says so on screen. Loot guns must also be ones the host issued this session or ones in
-  the sealed armory. Profiles from v0.3 (no seal yet) are accepted once with per-tier caps, then sealed on the next save.
-- This is a deterrent against save editing, not proof against someone who reverse-engineers the game and its key. Epic does not
-  require anti-cheat. A real fix (profile stored on a server) is a post-Early Access item.
+- Since v0.6 all play is on the always-on Xenia server (PC hosting and direct connect are gone). World, base, raids, damage,
+  loot rolls, spending, building, ammo and reloads are decided on the server. A player's PC cannot change them.
+- Each player's progress (stockpile, carried ore, armory, gear, rounds, the bag left from last time) is stored by the server
+  per account. The player's PC keeps only settings and the character's look.
+- Epic does not require anti-cheat. Aim assistance or speed hacks on the client are not checked yet.
 
 ## 5. What Brock has to do (nothing here was done on his behalf)
 1. Say yes or no to the $100 fee.

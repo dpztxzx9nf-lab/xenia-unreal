@@ -7,7 +7,7 @@
 
 class USpringArmComponent; class UCameraComponent; class UStaticMeshComponent; class UPointLightComponent; class UAudioComponent; class USpotLightComponent;
 
-// The player (and the duel bot). Networked: the owning client predicts its own shots and
+// The player. Networked: the owning client predicts its own shots and
 // recoil, the server applies damage, ore and deaths and tells everyone else what happened.
 UCLASS()
 class XENIA_API AXeniaCharacter : public ACharacter
@@ -39,7 +39,7 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Dead) bool bDead = false;
 	UPROPERTY(ReplicatedUsing = OnRep_Ore) int32 Ore = 0;   // value of everything mined this match
 	UPROPERTY(Replicated) int32 OreCount[4] = { 0, 0, 0, 0 };   // units per tier (Xenia::OreName)
-	UPROPERTY(Replicated) int32 Kills = 0;     // Rattlers in PvE, players in a duel
+	UPROPERTY(Replicated) int32 Kills = 0;     // Rattlers
 	UPROPERTY(Replicated) int32 Deaths = 0;
 	UPROPERTY(ReplicatedUsing = OnRep_Loadout) FXeniaLoadout Loadout;
 	UPROPERTY(Replicated) bool bBeamOn = false;
@@ -75,7 +75,7 @@ public:
 	UPROPERTY(Replicated) bool bReloading = false;  // everyone (the reload pose)
 	int32 MagSize() const { return FMath::Max(1, Weapon().Mag); }
 	int32 ShownMag() const;                        // what the HUD shows: the server's count minus shots still in flight
-	bool InfiniteRounds() const;                   // duels and the test range
+	bool InfiniteRounds() const;                   // the test range
 	void LootRounds(int32 N, const TCHAR* Why);    // server: rounds picked up (Rattlers, camps)
 	void ReseatMag();                              // server: the gun changed; old rounds go back to the reserve
 	void SetAmmoState(int32 InRounds, int32 InMag, float InWear);   // server: from the save / the account record
@@ -186,7 +186,6 @@ public:
 	UFUNCTION(Client, Reliable) void ClientBaseMsg(const FString& Msg, bool bOk);
 	UFUNCTION(Client, Reliable) void ClientGear(uint8 Kind, uint8 Level);
 	UFUNCTION(Client, Reliable) void ClientAmmo(int32 Delta);
-	UFUNCTION(Server, Reliable) void ServerSyncProfile(const FXeniaProfileClaim& Claim);   // joining client: stockpile / armory / bag, sealed (once per character)
 	UFUNCTION(Server, Reliable) void ServerBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At);
 	UFUNCTION(Server, Reliable) void ServerRemovePiece(class AXeniaPiece* P);
 	UFUNCTION(Server, Reliable) void ServerUpgradePiece(class AXeniaPiece* P);

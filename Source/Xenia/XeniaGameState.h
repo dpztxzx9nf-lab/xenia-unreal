@@ -12,9 +12,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	UPROPERTY(Replicated) EXeniaMode Mode = EXeniaMode::Solo;
-	UPROPERTY(Replicated) int32 DuelTarget = 5;
 	UPROPERTY(Replicated) int32 Humans = 1;
-	UPROPERTY(Replicated) bool bListen = false;
 	UPROPERTY(Replicated) bool bRange = false;   // the test range (Settings > Controls > TEST RANGE)
 	UPROPERTY(Replicated) FString Banner;
 	UPROPERTY(Replicated) float BannerUntil = 0.f;

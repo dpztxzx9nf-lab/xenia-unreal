@@ -3,7 +3,7 @@
 #include "XeniaTypes.generated.h"
 
 UENUM()
-enum class EXeniaMode : uint8 { Menu, Solo, Coop, Duel };
+enum class EXeniaMode : uint8 { Menu, Solo, Coop };   // Solo: offline test range / automated tests only; Coop: the shared server world
 
 // A looted gun. Rolled on the server; everything about it derives from these few bytes,
 // so it replicates cheaply and the second player sees exactly the same gun.

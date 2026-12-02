@@ -15,7 +15,7 @@ public:
 		SLATE_ARGUMENT(bool, bPause)
 	SLATE_END_ARGS()
 
-	enum class EScreen : uint8 { Main, Invite, Duel, Loadout, Character, Map, Pause, Base, Settings, Account, Controls };
+	enum class EScreen : uint8 { Main, Loadout, Character, Map, Pause, Base, Settings, Account, Controls };
 
 	void Construct(const FArguments& Args);
 	void Show(EScreen S);
@@ -27,8 +27,6 @@ public:
 
 private:
 	TSharedRef<SWidget> BuildMain();
-	TSharedRef<SWidget> BuildInvite();
-	TSharedRef<SWidget> BuildDuel();
 	TSharedRef<SWidget> BuildLoadout();
 	TSharedRef<SWidget> BuildCharacter();
 	TSharedRef<SWidget> BuildMap();
@@ -45,14 +43,10 @@ private:
 	EScreen Screen = EScreen::Main;
 	bool bPause = false;
 	FSlateBrush MapBrush;
-	FString JoinText;
-	FString Copied;
-	FString JoinStatus, FwStatus;
 	int32 RebindAction = -1;   // Settings: waiting for a key press for this action (-1 = none)
 	FString SettingsNote;
 	// Account page (the strings survive re-layouts; codes are cleared once used)
 	FString AcctEmail, AcctCode, AcctName, NewName, NewEmail, NewEmailCode;
 	bool bCodeSent = false, bEmailCodeSent = false;
 	uint32 SeenAcctVersion = 0;
-	static bool bShowPublicIP;   // hidden by default so it never ends up on a stream
 };

@@ -1,6 +1,6 @@
-XENIA v0.3 - PLAYTEST FEEDBACK (fill in after the session, 5 minutes)
+XENIA v0.6 - PLAYTEST FEEDBACK (fill in after the session, 5 minutes)
 ===================================================================
-Answer each one: yes / no / note. Both players, please.
+Answer each one: yes / no / note. Everyone who played, please.
 
 GETTING IN
 [ ] Install: downloaded, extracted and started without help?       ___
@@ -12,6 +12,13 @@ FIRST SESSION
 [ ] Objectives: did you always know what to do next?                ___
 [ ] Which objective took longest, or was confusing?                 ___
 [ ] Controls card (H): anything missing or wrong?                   ___
+
+AIMING, AMMO AND CONTROLS
+[ ] Aiming (right click / left trigger): smooth, and the zoom right? ___
+[ ] Ammo: ran out too often / about right / never ran low?          ___
+[ ] Reload time: too slow / about right / too fast?                 ___
+[ ] SETTINGS > CONTROLS: found a sensitivity that felt good?        ___
+[ ] Controller (if you used one): stick feel and deadzones OK?      ___
 
 FIGHTING AND BALANCE
 [ ] Rattler camps: too easy / about right / too hard?               ___

@@ -12,7 +12,7 @@ public:
 private:
 	void DrawCentered(const FString& S, float Y, UFont* F, float Scale, const FLinearColor& C);
 	void DrawMapOverlay(class AXeniaCharacter* P, float S);
-	void DrawNameTags(class AXeniaCharacter* P, float S, bool bDuel);
+	void DrawNameTags(class AXeniaCharacter* P, float S);
 	void DrawHurtArrow(class AXeniaCharacter* P, float S);
 	void DrawBase(class AXeniaCharacter* P, float S);
 	double SmoothMs = 0.0;

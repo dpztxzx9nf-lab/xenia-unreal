@@ -20,14 +20,9 @@ public:
 	void InjectW(bool bDown);
 
 	// menu actions
-	void PlaySolo();
 	void PlayRange();   // the test range (sensitivity and ADS practice)
-	void PlayDuelBot();
-	void HostCoop();
-	void HostDuel();
-	void Join(const FString& Address);
 	void JoinServer();                // the always-on Xenia world (Xenia::ServerAddress): needs a signed-in account
-	// server: who this connection is (from the checked game ticket); empty for LAN / solo games
+	// server: who this connection is (from the checked game ticket); empty on the menu or the test range
 	FString AccountId, AccountName;
 	void OpenAccountScreen();
 	void ToMainMenu();
@@ -37,12 +32,6 @@ public:
 	void RefreshPreview();
 	void SetPreviewFocus(bool bClose) { bPreviewClose = bClose; }
 
-	FString LocalAddress() const;
-	const FString& PublicAddress();   // starts a lookup the first time
-	// Windows firewall: is there an inbound rule for this exe? (-1 unknown, 0 no, 1 yes). Fix asks Windows for permission (UAC).
-	static int32 FirewallState(bool bRecheck = false);
-	static void FixFirewall();
-	static FString JoinTarget;        // address of the join in progress (for clearer errors)
 	UTexture2D* GetMapTexture();
 	EXeniaMode CurrentMode() const;
 
@@ -71,6 +60,4 @@ private:
 	float ShowT = 0.f, AutoT = 0.f, AutoLogT = 0.f, TourT = 0.f;
 	int32 TourStep = 0;
 	bool bPreviewClose = false, bAuto = false, bTour = false;
-	FString PublicIP;
-	bool bIPRequested = false;
 };

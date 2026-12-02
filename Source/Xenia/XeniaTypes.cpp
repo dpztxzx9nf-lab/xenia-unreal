@@ -53,9 +53,8 @@ FString ModeName(EXeniaMode M)
 {
 	switch (M)
 	{
-	case EXeniaMode::Solo: return TEXT("SOLO");
-	case EXeniaMode::Coop: return TEXT("CO-OP");
-	case EXeniaMode::Duel: return TEXT("1v1 DUEL");
+	case EXeniaMode::Solo: return TEXT("OFFLINE");
+	case EXeniaMode::Coop: return TEXT("XENIA");
 	default: return TEXT("MENU");
 	}
 }
@@ -173,7 +172,7 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your bag") }, { TEXT("Tab"), TEXT("scores") },
 		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
 		{ XS::KeyLabel(XS::Interact), TEXT("base menu on your plot: upgrades, repair all, forge") },
-		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite friend, loadout, settings, quit)") },
+		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (loadout, settings, main menu, quit)") },
 		{ TEXT("Controller"), TEXT("RT shoot, LT aim, X reload, RB beam, A jump, L3 sprint, Y interact, Start menu") },
 	};
 	return C;

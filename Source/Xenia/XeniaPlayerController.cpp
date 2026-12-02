@@ -22,14 +22,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Widgets/SWeakWidget.h"
-#include "SocketSubsystem.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
-#include "IPAddress.h"
-#include "HttpModule.h"
-#include "Interfaces/IHttpRequest.h"
-#include "Interfaces/IHttpResponse.h"
 #include "Misc/CommandLine.h"
 #include "XeniaCave.h"
 
@@ -54,32 +49,29 @@ EXeniaMode AXeniaPlayerController::CurrentMode() const
 	return EXeniaMode::Solo;
 }
 
-FString AXeniaPlayerController::JoinTarget;
-
 // plain-English join errors: what went wrong and what to try
 static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const FString& Err)
 {
-	const FString Who = AXeniaPlayerController::JoinTarget.IsEmpty() ? FString(TEXT("the host")) : AXeniaPlayerController::JoinTarget;
 	FString M;
 	switch (T)
 	{
 	case ENetworkFailure::ConnectionTimeout:
-		M = FString::Printf(TEXT("No answer from %s. Check: 1) your friend clicked HOST CO-OP and is in the game, 2) the address is exactly what their Invite screen shows, 3) on their PC, Invite Friend > ALLOW XENIA (firewall), 4) not on the same Wi-Fi? Use JOIN THE XENIA SERVER on the main menu instead. If that is the one failing, the server may be restarting: try again in a minute."), *Who); break;
+		M = TEXT("No answer from the Xenia server. It may be restarting for an update: try JOIN XENIA again in a minute. Still stuck? Check your internet connection."); break;
 	case ENetworkFailure::OutdatedClient: case ENetworkFailure::OutdatedServer:
-		M = TEXT("Different Xenia versions. Both of you need the same download (check the version at the bottom of the main menu)."); break;
+		M = TEXT("Your Xenia is a different version from the server. Download the latest Xenia (the version is at the top of the main menu)."); break;
 	case ENetworkFailure::PendingConnectionFailure:
-		M = FString::Printf(TEXT("%s turned the connection down (%s). Make sure they're hosting (HOST CO-OP), not playing solo."), *Who, *Err); break;
+		M = FString::Printf(TEXT("The Xenia server turned the connection down (%s). Try signing in again under SETTINGS > ACCOUNT."), *Err); break;
 	case ENetworkFailure::ConnectionLost: case ENetworkFailure::FailureReceived:
-		M = FString::Printf(TEXT("Lost the connection to %s. If they closed the game or their internet dropped, just join again."), *Who); break;
+		M = TEXT("Lost the connection to the Xenia server. If it was restarting or your internet dropped, just join again."); break;
 	default:
-		M = FString::Printf(TEXT("Connection problem with %s: %s"), *Who, *Err);
+		M = FString::Printf(TEXT("Connection problem with the Xenia server: %s"), *Err);
 	}
 	UXeniaSave::PendingNotice() = M;
 	UE_LOG(LogTemp, Warning, TEXT("XeniaNetFail type=%d %s"), (int32)T, *M);
 }
 static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
 {
-	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't join %s: %s. Check the address and that your friend is hosting."), *AXeniaPlayerController::JoinTarget, *Err);
+	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't reach the Xenia server: %s. Try again in a minute."), *Err);
 	UE_LOG(LogTemp, Warning, TEXT("XeniaTravelFail type=%d %s"), (int32)T, *Err);
 }
 
@@ -100,21 +92,13 @@ void AXeniaPlayerController::BeginPlay()
 	bAuto = FParse::Param(FCommandLine::Get(), TEXT("XeniaAuto"));
 	bTour = FParse::Param(FCommandLine::Get(), TEXT("XeniaMenuTour"));
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
-	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu, solo, hosting)
+	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
 	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
 	if (GM && GM->Mode == EXeniaMode::Menu)
 	{
 		SetupShowcase();
 		OpenMenu(false);
-		// -XeniaJoinTest=1.2.3.4: join from the menu once, unattended (error-message check)
 		static bool bJoinTried = false;
-		FString JT;
-		if (!bJoinTried && FParse::Value(FCommandLine::Get(), TEXT("XeniaJoinTest="), JT))
-		{
-			bJoinTried = true;
-			FTimerHandle Th; TWeakObjectPtr<AXeniaPlayerController> Self(this);
-			GetWorldTimerManager().SetTimer(Th, [Self, JT]() { if (Self.IsValid()) { UE_LOG(LogTemp, Log, TEXT("XeniaJoinTest joining %s"), *JT); Self->Join(JT); } }, 3.f, false);
-		}
 		// -XeniaServerTest=email,name: sign in through a local dev accounts service, then JOIN XENIA SERVER, unattended
 		FString ST;
 		if (!bJoinTried && FParse::Value(FCommandLine::Get(), TEXT("XeniaServerTest="), ST, false))
@@ -203,10 +187,7 @@ void AXeniaPlayerController::ClosePause()
 	SetShowMouseCursor(false);
 }
 
-void AXeniaPlayerController::PlaySolo() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo")); }
 void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo?range=1")); }
-void AXeniaPlayerController::PlayDuelBot() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=duel")); }
-void AXeniaPlayerController::HostCoop() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=coop")); }
 void AXeniaPlayerController::JoinServer()
 {
 	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }
@@ -217,7 +198,6 @@ void AXeniaPlayerController::JoinServer()
 		if (!bOk) { Self->OpenAccountScreen(); return; }
 		FString A = Xenia::ServerAddress().TrimStartAndEnd();
 		if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
-		JoinTarget = TEXT("the Xenia server");
 		UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin server %s (signed in)"), *A);   // the ticket itself is never logged
 		UXeniaSave::SetServerSession(true);
 		Self->ClientTravel(A + TEXT("?XT=") + Ticket, TRAVEL_Absolute);
@@ -229,98 +209,8 @@ void AXeniaPlayerController::OpenAccountScreen()
 	if (!Menu.IsValid()) OpenMenu(CurrentMode() != EXeniaMode::Menu);
 	if (Menu.IsValid()) Menu->Show(SXeniaMenu::EScreen::Account);
 }
-void AXeniaPlayerController::HostDuel() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=duel")); }
 void AXeniaPlayerController::ToMainMenu() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=menu")); }
 void AXeniaPlayerController::QuitXenia() { UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
-
-void AXeniaPlayerController::Join(const FString& Address)
-{
-	FString A = Address.TrimStartAndEnd();
-	if (A.IsEmpty()) return;
-	// people paste the whole invite line: pull the first address-looking word out of it
-	{
-		TArray<FString> Words; A.ParseIntoArrayWS(Words);
-		for (FString Wd : Words)
-		{
-			Wd = Wd.TrimChar(TEXT('(')).TrimChar(TEXT(')')).TrimChar(TEXT(',')).TrimChar(TEXT('.'));
-			int32 Dots = 0; for (TCHAR Ch : Wd) Dots += Ch == TEXT('.');
-			if (Dots == 3 && Wd.Len() >= 7 && FChar::IsDigit(Wd[0])) { A = Wd; break; }
-		}
-	}
-	if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
-	JoinTarget = A;
-	UXeniaSave::Get()->LastJoin = Address.TrimStartAndEnd();
-	UXeniaSave::Store();
-	UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin %s"), *A);
-	ClientTravel(A, TRAVEL_Absolute);
-}
-
-FString AXeniaPlayerController::LocalAddress() const
-{
-	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	if (!SS) return TEXT("unknown");
-	bool bCanBind = false;
-	TSharedRef<FInternetAddr> Addr = SS->GetLocalHostAddr(*GLog, bCanBind);
-	return Addr->IsValid() ? FString::Printf(TEXT("%s:%d"), *Addr->ToString(false), Xenia::Port) : TEXT("unknown");
-}
-
-static double GFwFixAt = 0.0, GFwCheckedAt = 0.0;
-int32 AXeniaPlayerController::FirewallState(bool bRecheck)
-{
-	static int32 State = -1;
-#if PLATFORM_WINDOWS
-	const double Now = FPlatformTime::Seconds();
-	// after ALLOW XENIA, look again every few seconds for a minute and a half (until the UAC prompt is answered)
-	if (State != 1 && GFwFixAt > 0.0 && Now - GFwFixAt < 90.0 && Now - GFwCheckedAt > 3.0) bRecheck = true;
-	if (State < 0 || bRecheck)
-	{
-		GFwCheckedAt = Now;
-		int32 Code = -1; FString Out, Err;
-		FPlatformProcess::ExecProcess(TEXT("netsh.exe"), TEXT("advfirewall firewall show rule name=\"Xenia game\""), &Code, &Out, &Err);
-		State = (Code == 0 && Out.Contains(TEXT("Xenia game"))) ? 1 : 0;
-	}
-#else
-	State = 1;
-#endif
-	return State;
-}
-
-void AXeniaPlayerController::FixFirewall()
-{
-#if PLATFORM_WINDOWS
-	// a small batch file with this exe's path, run elevated: Windows shows its own "allow changes?" prompt
-	const FString Exe = FPaths::ConvertRelativePathToFull(FPlatformProcess::ExecutablePath());
-	const FString Bat = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("allow-xenia-firewall.bat"));
-	const FString Body = FString::Printf(TEXT("@echo off\r\nnetsh advfirewall firewall delete rule name=\"Xenia game\" >nul 2>&1\r\nnetsh advfirewall firewall add rule name=\"Xenia game\" dir=in action=allow program=\"%s\" enable=yes profile=any\r\nnetsh advfirewall firewall add rule name=\"Xenia game\" dir=in action=allow protocol=UDP localport=%d enable=yes profile=any\r\n"), *Exe, Xenia::Port);
-	FFileHelper::SaveStringToFile(Body, *Bat);
-	const FString Args = FString::Printf(TEXT("-NoProfile -WindowStyle Hidden -Command \"Start-Process -FilePath '%s' -Verb RunAs -WindowStyle Hidden\""), *Bat);
-	FProcHandle H = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, nullptr, 0, nullptr, nullptr);
-	FPlatformProcess::CloseProc(H);
-	GFwFixAt = FPlatformTime::Seconds();
-	UE_LOG(LogTemp, Log, TEXT("XeniaFirewall fix requested exe=%s"), *Exe);
-#endif
-}
-
-const FString& AXeniaPlayerController::PublicAddress()
-{
-	if (!bIPRequested)
-	{
-		bIPRequested = true;
-		PublicIP = TEXT("looking up...");
-		TWeakObjectPtr<AXeniaPlayerController> Self(this);
-		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
-		R->SetURL(TEXT("https://api.ipify.org"));
-		R->SetVerb(TEXT("GET"));
-		R->OnProcessRequestComplete().BindLambda([Self](FHttpRequestPtr, FHttpResponsePtr Resp, bool bOk)
-		{
-			if (!Self.IsValid()) return;
-			Self->PublicIP = (bOk && Resp.IsValid() && Resp->GetResponseCode() == 200)
-				? FString::Printf(TEXT("%s:%d"), *Resp->GetContentAsString().TrimStartAndEnd(), Xenia::Port) : TEXT("unavailable");
-		});
-		R->ProcessRequest();
-	}
-	return PublicIP;
-}
 
 // ---------------------------------------------------------------- showcase (main menu backdrop)
 
@@ -456,7 +346,7 @@ void AXeniaPlayerController::TickMenuTour(float Dt)
 	TourT -= Dt;
 	if (TourT > 0.f) return;
 	TourT = 3.f;
-	const SXeniaMenu::EScreen Order[] = { SXeniaMenu::EScreen::Main, SXeniaMenu::EScreen::Invite, SXeniaMenu::EScreen::Duel, SXeniaMenu::EScreen::Loadout, SXeniaMenu::EScreen::Character, SXeniaMenu::EScreen::Map, SXeniaMenu::EScreen::Main };
+	const SXeniaMenu::EScreen Order[] = { SXeniaMenu::EScreen::Main, SXeniaMenu::EScreen::Loadout, SXeniaMenu::EScreen::Character, SXeniaMenu::EScreen::Map, SXeniaMenu::EScreen::Main };
 	if (TourStep < UE_ARRAY_COUNT(Order))
 	{
 		Menu->Show(Order[TourStep]);
@@ -476,26 +366,18 @@ void AXeniaPlayerController::TickAutopilot(float Dt)
 	if (AutoLogT <= 0.f)
 	{
 		AutoLogT = 1.f;
-		const TCHAR* RoleStr = GetNetMode() == NM_Client ? TEXT("client") : (GetNetMode() == NM_ListenServer ? TEXT("host") : TEXT("standalone"));
+		const TCHAR* RoleStr = GetNetMode() == NM_Client ? TEXT("client") : (GetNetMode() == NM_ListenServer ? TEXT("server") : TEXT("standalone"));
 		UE_LOG(LogXeniaPC, Log, TEXT("XeniaAuto t=%.0f role=%s mode=%s hp=%.0f ore=%d kills=%d deaths=%d others=%d rattlers=%d fps=%.0f"), AutoT, RoleStr,
 			*Xenia::ModeName(CurrentMode()), P ? P->Health : -1.f, P ? P->Ore : -1, P ? P->Kills : -1, P ? P->Deaths : -1, Others, Rattlers, 1.f / FMath::Max(Dt, 0.0001f));
 	}
 	if (!P || P->bDead) return;
-	// pick a target: the other player in a duel, else the nearest Rattler, else the nearest ore
+	// pick a target: the nearest Rattler, else the nearest ore
 	AActor* Target = nullptr; float BD = 1e12f; bool bEnemy = false;
-	if (CurrentMode() == EXeniaMode::Duel)
-	{
-		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
-			if (*It != P && !It->bDead) { const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD) { BD = D; Target = *It; bEnemy = true; } }
-	}
-	else
-	{
-		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
-		{ const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD && D < 4000.f * 4000.f) { BD = D; Target = *It; bEnemy = true; } }
-		if (!Target)
-			for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
-			{ const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD) { BD = D; Target = *It; } }
-	}
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+	{ const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD && D < 4000.f * 4000.f) { BD = D; Target = *It; bEnemy = true; } }
+	if (!Target)
+		for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
+		{ const float D = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); if (D < BD) { BD = D; Target = *It; } }
 	P->SetFiring(false); P->SetBeam(false);
 	if (!Target) return;
 	const FVector T = Target->GetActorLocation() + FVector(0, 0, bEnemy ? 30.f : 60.f);

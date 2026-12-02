@@ -9,7 +9,6 @@ class XENIA_API AXeniaGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 public:
-	bool IsRoundOver() const { return DuelResetT > 0.f; }
 	AXeniaGameMode();
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void StartPlay() override;
@@ -44,11 +43,6 @@ private:
 	float RestartCheckT = 1.f, RestartLeft = -1.f;
 	int32 RestartWarned = 1 << 30;
 	bool IsHeadlessHost(const AController* C) const;
-	void UpdateDuelBot();
-	void ResetDuel();
-	FVector DuelSpot(int32 I) const;
-	UPROPERTY() TObjectPtr<class AXeniaCharacter> Bot;
-	float DuelResetT = 0.f;
 	int32 SpawnIndex = 0;
 	void SpawnRattler(bool bFar);
 	void WriteLagResults();

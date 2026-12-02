@@ -50,22 +50,10 @@ void AXeniaHUD::DrawHUD()
 	DrawText(Perf, FLinearColor(0.7f, 1, 0.8f), W - TW - 20 * S, 16 * S, Med, S * 1.2f);
 
 	if (!P) return;
-	const bool bDuel = GS && GS->Mode == EXeniaMode::Duel;
 	if (GS && GS->bRange) DrawCentered(TEXT("TEST RANGE  -  targets at 10 / 25 / 50 / 80 m   -   Esc > MAIN MENU to leave"), 20 * S, Med, S * 1.0f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 
-	DrawNameTags(P, S, bDuel);
-	// hosting and still alone: show the addresses your friend needs
-	if (PC && GetNetMode() == NM_ListenServer && GS && GS->Humans < 2)
-	{
-		static FString HostLine;
-		if (HostLine.IsEmpty())
-		{
-			HostLine = FString::Printf(TEXT("HOSTING - waiting for your friend.  Same Wi-Fi: %s"), *PC->LocalAddress());
-		}
-		DrawCentered(HostLine, 44 * S, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
-		if (AXeniaPlayerController::FirewallState() != 1) DrawCentered(TEXT("Firewall not set up yet: Esc > ALLOW XENIA THROUGH FIREWALL (Windows asks, click Yes)"), 70 * S, Med, S * 0.9f, FLinearColor(1.f, 0.5f, 0.4f, 0.95f));
-	}
+	DrawNameTags(P, S);
 	// damage vignette + direction
 	if (P->HurtFlash > 0.f) DrawRect(FLinearColor(0.8f, 0.05f, 0.02f, P->HurtFlash * 0.9f), 0, 0, W, H);
 	DrawHurtArrow(P, S);
@@ -133,7 +121,7 @@ void AXeniaHUD::DrawHUD()
 	}
 
 	// ore + kills (bottom-right)
-	if (!bDuel)
+	// Alpha boss bar / objectives
 	{
 		const FString Ore = FString::Printf(TEXT("MINED  %d"), P->Ore);
 		GetTextSize(Ore, TW, TH, Big, S * 1.6f);
@@ -197,13 +185,7 @@ void AXeniaHUD::DrawHUD()
 	if (GS)
 	{
 		FString Top = Xenia::ModeName(GS->Mode);
-		if (GS->Mode == EXeniaMode::Coop) Top += FString::Printf(TEXT("   %d/2 PLAYERS"), GS->Humans);
-		if (bDuel)
-		{
-			AXeniaCharacter* Foe = nullptr;
-			for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (*It != P) { Foe = *It; break; }
-			Top = FString::Printf(TEXT("YOU  %d   -   %d  %s        FIRST TO %d"), P->Kills, Foe ? Foe->Kills : 0, Foe ? *Foe->DisplayName().ToUpper() : TEXT("..."), GS->DuelTarget);
-		}
+		if (GS->Mode == EXeniaMode::Coop) Top += FString::Printf(TEXT("   %d ONLINE"), GS->Humans);
 		DrawCentered(Top, 18 * S, Big, S * 1.25f, FLinearColor(0.9f, 0.97f, 1.f, 0.95f));
 		if (!GS->Banner.IsEmpty() && Now < GS->BannerUntil)
 			DrawCentered(GS->Banner, H * 0.28f, Big, S * 2.4f, FLinearColor(1.f, 0.85f, 0.3f));
@@ -219,7 +201,7 @@ void AXeniaHUD::DrawHUD()
 	}
 
 	// Alpha boss bar: the nearest living Alpha that is close
-	if (!bDuel)
+	// Alpha boss bar / objectives
 	{
 		AXeniaRattler* Alpha = nullptr; float BD = 3800.f;
 		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
@@ -246,17 +228,17 @@ void AXeniaHUD::DrawHUD()
 		DrawCentered(P->LootToast, Y, Big, S * 1.25f, FLinearColor(P->LootColor.R, P->LootColor.G, P->LootColor.B, A));
 	}
 
-	if (!bDuel) DrawBase(P, S);
+	DrawBase(P, S);
 
 	if (P->bDead)
-		DrawCentered(bDuel ? TEXT("ELIMINATED - respawning...") : TEXT("DOWNED - respawning..."), CY - 120 * S, Big, S * 2.f, FLinearColor(1, 0.4f, 0.3f));
+		DrawCentered(TEXT("DOWNED - respawning..."), CY - 120 * S, Big, S * 2.f, FLinearColor(1, 0.4f, 0.3f));
 
 	if (PC && PC->bMapOpen) DrawMapOverlay(P, S);
 
 	// first-session objective (top-left)
 	const AXeniaBase* OB = AXeniaBase::Get(GetWorld());
 	float OY = 18 * S;
-	if (!bDuel && OB && P->Tut < 5)
+	if (OB && P->Tut < 5)
 	{
 		FString Line, Hint;
 		switch (P->Tut)
@@ -284,7 +266,7 @@ void AXeniaHUD::DrawHUD()
 	DrawText(FString::Printf(TEXT("%s  controls"), *XeniaSettings::KeyLabel(XeniaSettings::Help)), FLinearColor(1, 1, 1, 0.55f), 24 * S, OY, Med, S * 0.9f);
 
 	// controls card: H, and on its own for the first 15 s of a brand-new profile
-	if (P->bHelpCard || (HelpT < 15.f && P->Tut == 0 && !bDuel))
+	if (P->bHelpCard || (HelpT < 15.f && P->Tut == 0))
 	{
 		const TArray<TPair<FString, FString>>& C = Xenia::Controls();
 		const float CW = 760 * S, RowH = 34 * S, CH = (90 + C.Num() * 34) * S;
@@ -301,7 +283,7 @@ void AXeniaHUD::DrawHUD()
 	}
 }
 
-void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S, bool bDuel)
+void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S)
 {
 	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
@@ -312,7 +294,7 @@ void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S, bool bDuel)
 		if (Sp.Z <= 0.f) continue;
 		const FString N = It->DisplayName();
 		float TW, TH; GetTextSize(N, TW, TH, Med, S * 1.1f);
-		const FLinearColor C = bDuel ? FLinearColor(1, 0.35f, 0.3f) : FLinearColor(0.35f, 1, 0.9f);
+		const FLinearColor C(0.35f, 1, 0.9f);
 		DrawText(N, C, Sp.X - TW * 0.5f, Sp.Y - TH, Med, S * 1.1f);
 		const float Bw = 60 * S, F = FMath::Clamp(It->Health / FMath::Max(It->MaxHealth, 1.f), 0.f, 1.f);
 		DrawRect(FLinearColor(0, 0, 0, 0.6f), Sp.X - Bw * 0.5f, Sp.Y + 2 * S, Bw, 5 * S);
