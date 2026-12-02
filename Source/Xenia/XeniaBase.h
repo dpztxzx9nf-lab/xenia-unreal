@@ -194,6 +194,7 @@ private:
 	void SpawnWave();
 	void EndRaid(bool bHeld);
 	TArray<TWeakObjectPtr<class AXeniaRattler>> Raiders;
-	float WaveT = 0.f;
+	float WaveT = 0.f, QuietT = 0.f; int32 QuietN = -1;
+	int32 RaidHumans() const;
 	bool bRaidLost = false;
 };
