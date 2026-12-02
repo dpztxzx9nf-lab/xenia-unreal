@@ -187,7 +187,8 @@ for k, cv in enumerate(cave_meshes):
             a = rng2.uniform(0, 2*math.pi); x, z = cx + math.cos(a)*rx*0.8, cz + math.sin(a)*rz*0.8
             if inside(cv, x, ch['floor'] + 1.2, z): lights.append(ue(x, ch['floor'] + 1.0, z)); break
     d = dict(name=cv['name'], mouth=ue(*cv['mouth']), mouth_yaw=math.degrees(math.atan2(cv['path'][2][1]-cv['path'][1][1], cv['path'][2][0]-cv['path'][1][0])),
-             chambers=chambers, lights=lights, ores=ores, bounds=[ue(*cv['lo']), ue(*cv['hi'])])
+             chambers=chambers, lights=lights, ores=ores, bounds=[ue(*cv['lo']), ue(*cv['hi'])],
+             path=[ue(nd[0], nd[4] + 0.3, nd[2]) for nd in nodes] + [chambers[0]])
     # nest in the first chamber (deepest chamber for the shaft cave's lower pocket stays quiet)
     d['nest'] = chambers[0]
     if 'shaft' in cv:
@@ -205,13 +206,14 @@ L.append('\tconstexpr int32 NumCaves = %d;' % len(out))
 for k, d in enumerate(out):
     L.append('\tstatic const FVector Lights%d[] = { %s };' % (k, ', '.join(v3(p) for p in d['lights'])))
     L.append('\tstatic const FVector Ores%d[] = { %s };' % (k, ', '.join(v3(p) for p in d['ores'])))
-L.append('\tstruct FCave { const TCHAR* Name; FVector Mouth; float MouthYaw; FVector Nest; FVector Chamber; const FVector* Lights; int32 NumLights; const FVector* Ores; int32 NumOres; bool bPlug; FVector Plug; float PlugR; FVector Updraft; float UpdraftH; };')
+    L.append('\tstatic const FVector Path%d[] = { %s };' % (k, ', '.join(v3(p) for p in d['path'])))
+L.append('\tstruct FCave { const TCHAR* Name; FVector Mouth; float MouthYaw; FVector Nest; FVector Chamber; const FVector* Lights; int32 NumLights; const FVector* Ores; int32 NumOres; bool bPlug; FVector Plug; float PlugR; FVector Updraft; float UpdraftH; const FVector* Path; int32 NumPath; };')
 L.append('\tstatic const FCave Caves[NumCaves] = {')
 for k, d in enumerate(out):
     plug = 'plug' in d
-    L.append('\t\t{ TEXT("%s"), %s, %.1ff, %s, %s, Lights%d, %d, Ores%d, %d, %s, %s, %.1ff, %s, %.1ff },' % (
+    L.append('\t\t{ TEXT("%s"), %s, %.1ff, %s, %s, Lights%d, %d, Ores%d, %d, %s, %s, %.1ff, %s, %.1ff, Path%d, %d },' % (
         d['name'], v3(d['mouth']), d['mouth_yaw'], v3(d['nest']), v3(d['chambers'][-1]), k, len(d['lights']), k, len(d['ores']),
-        'true' if plug else 'false', v3(d.get('plug', (0,0,0))), d.get('plug_r', 0), v3(d.get('updraft', (0,0,0))), d.get('updraft_h', 0)))
+        'true' if plug else 'false', v3(d.get('plug', (0,0,0))), d.get('plug_r', 0), v3(d.get('updraft', (0,0,0))), d.get('updraft_h', 0), k, len(d['path'])))
 L.append('\t};')
 L.append('}')
 open(os.path.join(ROOT, 'Source/Xenia/XeniaCaveData.h'), 'w').write('\n'.join(L) + '\n')

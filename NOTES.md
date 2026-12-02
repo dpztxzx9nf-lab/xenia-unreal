@@ -34,3 +34,22 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   roamers 10%. 3 makers x 3 types x 5 rarities x 5 perks. Saved in the profile Armory (max 24). Trust model: client sends its
   equipped loot gun; server clamps the fields (no server-side ownership check yet).
 - Test hooks: -XeniaCampTest (autopilot clears camps, 30% damage taken, logs XeniaCampTest/XeniaCampDiag), net.ps1 -HostArgs.
+
+## Caves + ore release (Dec 2, 2026)
+- Caves are real walk-in geometry: gen_caves.py builds an SDF (capsule tunnels with a flat floor, ellipsoid chambers,
+  shaft) + fbm noise, marching cubes at 0.5 m -> SM_Cave0-2 (complex-as-simple collision, tag XeniaCave), and cuts the
+  terrain cells at the mouths. Generator also writes XeniaCaveData.h (mouths, nests, lights, ore spots, plug, updraft,
+  tunnel waypoints). Deterministic: rerun and md5-compare the gltfs.
+- Underground = DepthBelowSurface > 3 m (trace down from the sky). Ambience (sky/fog fade, exposure, helmet lamp)
+  keys off an upward trace hitting a XeniaCave actor.
+- Layers: Rattlers only target players in their own layer (surface vs underground); gunfire doesn't cross layers;
+  cave nests need line of sight for the proximity alert. Without this, surface camps chased (and bit through the
+  rock) a player tunnelling below them - bite now also needs |dz| < 160.
+- Ore tier by depth: Ferrite <4 m (1), Cobaltine <13 m (3), Emberite <23 m (8), Voidstone (20). Mined ore banks to the
+  save immediately (Stockpile[4], OreValueBanked, throttled 2 s flush).
+- Ember Warren plug (AXeniaDigPlug, 700 HP, reseals after 240 s when nobody is near) and updraft vent (jump in ->
+  launch 2350 up, then drift out over the lip; the old version zeroed Z speed too early and dropped you back).
+- Duels: looted guns forced off on server and client (standard weapons only).
+- Test profile: -XeniaProfile=Name -> save slot XeniaProfile_Name; all laptop test scripts use it (Brock's save untouched).
+- Test hook: -XeniaCaveTest autopilot walks the tunnel waypoints of each cave, fights the nest, mines, digs the plug,
+  rides the updraft (logs XeniaCaveTest/XeniaCaveDiag/XeniaHurt). cavetest.ps1 on the laptop.

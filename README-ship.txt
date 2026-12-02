@@ -1,4 +1,4 @@
-XENIA - Unreal Engine 5.8 build (Rattler camps + loot release)
+XENIA - Unreal Engine 5.8 build (caves + ore release)
 
 Launch: double-click "Play Xenia" on the Desktop (or Xenia.exe in this folder).
 You land on the main menu. Everything is mouse-driven; Esc goes back.
@@ -14,7 +14,7 @@ MAIN MENU
   CHARACTER       name, body (Quinn/Manny), suit and accent colours.
   MAP             the map of Xenia, built from the real terrain.
 
-RATTLER CAMPS AND LOOT (new)
+RATTLER CAMPS AND LOOT
   Three camps: Burrow, Shelf and Dune. They are the red diamonds on the MAP
   screen and on the M map in a match (grey once cleared, with how many are left).
   Each camp has a pack and an ALPHA (big, black and red, with a boss bar):
@@ -37,6 +37,32 @@ RATTLER CAMPS AND LOOT (new)
   Co-op: each of you gets your own drop with its own roll (and better odds),
   so there is never a fight over loot. Packs get bigger and tougher with two.
   A cleared camp fills up again after a few minutes.
+
+CAVES AND ORE BY DEPTH (new)
+  Three caves you can walk into. Their entrances are the arch markers on the
+  MAP screen and on the M map in a match:
+    - Glimmer Hollow  the closest cave, about 14 m down, one chamber.
+    - Ember Warren    a chamber 17 m down with a CRACKED FLOOR. Mine
+                      through it with the beam to drop into a deeper pocket
+                      (30 m). To get back up, jump into the hot updraft vent.
+    - The Throat      the longest tunnel, 27 m down, with a big
+                      chamber and the toughest nest (it has an Alpha).
+  Each cave has a Rattler nest in its chamber. Underground the sky fades, your
+  helmet lamp switches on, and crystals light the walls. The banner at the top
+  shows the cave name, how deep you are and which ore grows there.
+  The deeper you go, the rarer the ore:
+    Ferrite    (surface)   worth 1      Cobaltine (4-13 m)  worth 3
+    Emberite   (13-23 m)   worth 8      Voidstone (23 m+)   worth 20
+  Everything you mine is banked to your stockpile straight away (nothing is
+  lost if you go down). MAP shows your stockpile per ore and its total value;
+  the stockpile is what the coming base / crafting update will spend.
+  Cave nests only wake up if they can see or hear you underground; surface
+  camps don't hunt you in the caves.
+
+1v1 DUELS
+  Duels are always STANDARD WEAPONS ONLY: looted guns are switched off in a
+  1v1, so a duel with your cousin is always even. Your loot is untouched and
+  comes back in solo and co-op.
 
 PLAYING WITH YOUR COUSIN
   Host: Invite Cousin > HOST CO-OP (or HOST 1v1). Send your cousin your
