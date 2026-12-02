@@ -48,6 +48,10 @@ namespace XeniaBase
 	XENIA_API void GearCost(int32 Kind, int32 Level, int32 Out[4]);
 	XENIA_API const TCHAR* GearName(int32 Kind);
 	XENIA_API const TCHAR* GearBlurb(int32 Kind);
+	// health: raids damage pieces; the mining beam (or REPAIR ALL) fixes them for Ferrite
+	XENIA_API float MaxHP(int32 T, int32 CoreTier);
+	constexpr float RepairPerFe = 20.f;    // HP per Ferrite
+	constexpr float RepairRate = 90.f;     // HP per second under the beam
 	constexpr float EmberRoundsSeconds = 240.f;
 	constexpr float EmberRoundsMult = 1.2f;
 }
@@ -70,6 +74,11 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Level) uint8 Level = 1;
 	UPROPERTY(Replicated) TArray<float> Stored;   // waiting to be collected (producers)
 	UPROPERTY(Replicated) float AimYaw = 0.f;     // turret head
+	UPROPERTY(Replicated) float HP = -1.f;        // -1 until set (full)
+	float MaxHP() const;
+	float HPFrac() const { const float M = MaxHP(); return HP < 0.f ? 1.f : FMath::Clamp(HP / FMath::Max(M, 1.f), 0.f, 1.f); }
+	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
+	UFUNCTION(NetMulticast, Unreliable) void MulticastHit(FVector_NetQuantize At, bool bRepair);
 
 	float StoredTotal() const;
 	void BuildVisual();
@@ -151,6 +160,14 @@ public:
 	bool TryUpgrade(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg);
 	bool TryCoreUp(AXeniaCharacter* By, FString& Msg);
 	void SaveNow();
+	// damage and repair (server)
+	int32 RepairAllCost() const;   // Ferrite to fix everything
+	bool TryRepairAll(AXeniaCharacter* By, FString& Msg);
+	void BeamRepair(AXeniaCharacter* By, AXeniaPiece* P, float Dt);
+	void OnPieceBroken(AXeniaPiece* P);
+	void OnCoreDown();
+	void CoreDownRaid();   // raids: the core fell
+	float RepairAccum = 0.f;
 
 	UPROPERTY() TArray<TObjectPtr<AXeniaPiece>> Pieces;   // server list (clients iterate actors)
 private:

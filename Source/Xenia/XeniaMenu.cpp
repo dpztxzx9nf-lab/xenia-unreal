@@ -598,6 +598,16 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 		Col1->AddSlot().AutoHeight().Padding(0, 6, 0, 8)[ Button(TEXT("UPGRADE CORE"), [WP]() { if (WP.IsValid()) WP->DoCoreUp(); }, 260, 44, 1, 15) ];
 	}
 	else Col1->AddSlot().AutoHeight().Padding(0, 8)[ Label(TEXT("Core tier 5 (max)"), 15) ];
+	{
+		const int32 Fe = B->RepairAllCost();
+		const int32 RC[4] = { Fe, 0, 0, 0 };
+		Col1->AddSlot().AutoHeight().Padding(0, 2, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("REPAIR ALL"), [WP]() { if (WP.IsValid()) WP->DoRepairAll(); }, 160, 36, Fe > 0 ? 1 : 0, 13) ]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10, 0)[ Label(Fe > 0 ? FString::Printf(TEXT("%d Fe  (or hold the beam on a piece)"), Fe) : FString(TEXT("all pieces at full health")), 13, Fe > 0 ? CostColor(RC) : Dim) ]
+		];
+	}
 	int32 NProd = 0;
 	for (TActorIterator<AXeniaPiece> It(O->GetWorld()); It; ++It)
 	{

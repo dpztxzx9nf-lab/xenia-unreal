@@ -76,6 +76,11 @@ namespace XeniaBase
 		for (int32 t = 0; t < 4; ++t) if (C[t] > 0) S += FString::Printf(TEXT("%s%d %s"), S.IsEmpty() ? TEXT("") : TEXT("  "), C[t], Xenia::OreShort(t));
 		return S.IsEmpty() ? FString(TEXT("free")) : S;
 	}
+	float MaxHP(int32 T, int32 CoreTier)
+	{
+		static const float Base[NumPieces] = { 2000.f, 250.f, 600.f, 450.f, 450.f, 400.f, 500.f, 600.f, 700.f };
+		return Base[FMath::Clamp(T, 0, NumPieces - 1)] * (1.f + 0.2f * FMath::Max(CoreTier - 1, 0));
+	}
 	float Cap(int32 T, int32 L, int32 Tier)
 	{
 		float R[4]; Rate(T, L, R);
@@ -135,14 +140,43 @@ void AXeniaPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AXeniaPiece, Level);
 	DOREPLIFETIME(AXeniaPiece, Stored);
 	DOREPLIFETIME(AXeniaPiece, AimYaw);
+	DOREPLIFETIME(AXeniaPiece, HP);
 }
 
 float AXeniaPiece::StoredTotal() const { float S = 0.f; for (float V : Stored) S += V; return S; }
+
+float AXeniaPiece::MaxHP() const
+{
+	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	return XeniaBase::MaxHP(Type, B ? B->CoreTier : 1);
+}
+
+// Rattlers (raids) hurt pieces; players' guns never do (friendly fire on your own walls would just be annoying).
+float AXeniaPiece::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
+{
+	if (!HasAuthority() || Amount <= 0.f || IsActorBeingDestroyed()) return 0.f;
+	if ((Causer && (Causer->IsA<AXeniaCharacter>() || Causer->IsA<AXeniaPiece>())) || Cast<APlayerController>(Inst)) return 0.f;
+	if (HP < 0.f) HP = MaxHP();
+	HP -= Amount;
+	MulticastHit(Causer ? (GetActorLocation() + Causer->GetActorLocation()) * 0.5f + FVector(0, 0, 120) : GetActorLocation() + FVector(0, 0, 150), false);
+	if (HP <= 0.f)
+	{
+		HP = 0.f;
+		if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) { if (Type == XeniaBase::P_Core) B->OnCoreDown(); else B->OnPieceBroken(this); }
+	}
+	return Amount;
+}
+
+void AXeniaPiece::MulticastHit_Implementation(FVector_NetQuantize At, bool bRepair)
+{
+	AXeniaFX::Burst(GetWorld(), At, bRepair ? FLinearColor(0.3f, 1.f, 0.7f) : FLinearColor(1.f, 0.55f, 0.2f), bRepair ? 16.f : 22.f, 0.16f, 4);
+}
 
 void AXeniaPiece::BeginPlay()
 {
 	Super::BeginPlay();
 	Stored.SetNumZeroed(4);
+	if (HasAuthority() && HP < 0.f) HP = MaxHP();
 	BuildVisual();
 }
 
@@ -661,6 +695,7 @@ AXeniaPiece* AXeniaBase::SpawnPiece(const FXeniaBasePiece& D)
 	P->Type = D.Type; P->CellX = D.X; P->CellY = D.Y; P->Rot = D.Rot; P->Level = FMath::Clamp<uint8>(D.Level, 1, XeniaBase::MaxLevel(D.Type));
 	if (D.Type == XeniaBase::P_Core) P->Level = (uint8)FMath::Max(CoreTier, 1);
 	P->Stored = D.Stored; P->Stored.SetNumZeroed(4);
+	P->HP = D.HP;
 	UGameplayStatics::FinishSpawningActor(P, Tr);
 	Pieces.Add(P);
 	return P;
@@ -742,7 +777,7 @@ bool AXeniaBase::TryCoreUp(AXeniaCharacter* By, FString& Msg)
 	if (By && !By->CanAfford(C)) { Msg = FString::Printf(TEXT("Core tier %d needs %s"), To, *XeniaBase::CostText(C)); return false; }
 	if (By) By->Spend(C);
 	CoreTier = To;
-	for (AXeniaPiece* P : Pieces) if (P && P->Type == XeniaBase::P_Core) { P->Level = (uint8)To; P->BuildVisual(); }
+	for (AXeniaPiece* P : Pieces) if (P) { if (P->Type == XeniaBase::P_Core) { P->Level = (uint8)To; P->BuildVisual(); } P->HP = P->MaxHP(); }   // a new tier toughens (and fixes) everything
 	SaveNow();
 	Msg = FString::Printf(TEXT("Core tier %d - the plot grew and new buildings unlocked"), To);
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Base core reached tier %d"), To));
@@ -802,7 +837,7 @@ void AXeniaBase::SaveNow()
 	for (AXeniaPiece* P : Pieces)
 	{
 		if (!P || P->IsActorBeingDestroyed()) continue;
-		FXeniaBasePiece D; D.Type = P->Type; D.X = P->CellX; D.Y = P->CellY; D.Rot = P->Rot; D.Level = P->Level; D.Stored = P->Stored;
+		FXeniaBasePiece D; D.Type = P->Type; D.X = P->CellX; D.Y = P->CellY; D.Rot = P->Rot; D.Level = P->Level; D.Stored = P->Stored; D.HP = P->HP;
 		S.Pieces.Add(D);
 	}
 	S.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
@@ -859,3 +894,69 @@ void AXeniaBase::Tick(float Dt)
 	SaveT -= Dt;
 	if (SaveT <= 0.f) { SaveT = 10.f; SaveNow(); }
 }
+
+// ------------------------------------------------------------------ damage and repair
+int32 AXeniaBase::RepairAllCost() const
+{
+	float Missing = 0.f;
+	for (const AXeniaPiece* P : Pieces) if (P && P->HP >= 0.f) Missing += FMath::Max(0.f, P->MaxHP() - P->HP);
+	return FMath::CeilToInt(Missing / XeniaBase::RepairPerFe);
+}
+
+bool AXeniaBase::TryRepairAll(AXeniaCharacter* By, FString& Msg)
+{
+	const int32 Fe = RepairAllCost();
+	if (Fe <= 0) { Msg = TEXT("Nothing needs repairing"); return false; }
+	const int32 C[4] = { Fe, 0, 0, 0 };
+	if (By && !By->CanAfford(C)) { Msg = FString::Printf(TEXT("Repairs need %d Ferrite (or hold the mining beam on a piece)"), Fe); return false; }
+	if (By) By->Spend(C);
+	for (AXeniaPiece* P : Pieces) if (P) { P->HP = P->MaxHP(); }
+	SaveNow();
+	Msg = FString::Printf(TEXT("Base repaired (%d Ferrite)"), Fe);
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase repair_all fe=%d"), Fe);
+	return true;
+}
+
+// the mining beam on your own piece welds it back together, for Ferrite
+void AXeniaBase::BeamRepair(AXeniaCharacter* By, AXeniaPiece* P, float Dt)
+{
+	if (!By || !P || P->HP < 0.f) return;
+	const float Max = P->MaxHP();
+	if (P->HP >= Max) return;
+	const float Add = FMath::Min(XeniaBase::RepairRate * Dt, Max - P->HP);
+	RepairAccum += Add;
+	if (RepairAccum >= XeniaBase::RepairPerFe)
+	{
+		const int32 C[4] = { 1, 0, 0, 0 };
+		if (!By->CanAfford(C)) { By->ClientBaseMsg(TEXT("Out of Ferrite for repairs"), false); return; }
+		By->Spend(C);
+		RepairAccum -= XeniaBase::RepairPerFe;
+	}
+	P->HP += Add;
+	static float FxT = 0.f; FxT -= Dt;
+	if (FxT <= 0.f) { FxT = 0.25f; P->MulticastHit(P->GetActorLocation() + FVector(0, 0, 140), true); }
+	if (P->HP >= Max - 0.5f) { P->HP = Max; SaveNow(); UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase repaired type=%s"), XeniaBase::Def(P->Type).Name); }
+}
+
+void AXeniaBase::OnPieceBroken(AXeniaPiece* P)
+{
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase broken type=%s cell=%d,%d"), XeniaBase::Def(P->Type).Name, P->CellX, P->CellY);
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Rattlers broke a %s"), XeniaBase::Def(P->Type).Name));
+	AXeniaFX::Burst(GetWorld(), P->GetActorLocation() + FVector(0, 0, 120), FLinearColor(0.6f, 0.6f, 0.65f), 160.f, 0.5f, 14);
+	Pieces.Remove(P);
+	P->Destroy();
+	SaveNow();
+}
+
+// the core can't be destroyed: when it drops, the raiders loot the buildings' stored ore and the raid is lost
+void AXeniaBase::OnCoreDown()
+{
+	int32 Lost = 0;
+	for (AXeniaPiece* P : Pieces) if (P) { for (float& V : P->Stored) { Lost += FMath::FloorToInt(V); V = 0.f; } if (P->Type == XeniaBase::P_Core) P->HP = P->MaxHP() * 0.3f; }
+	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase core_down lost=%d"), Lost);
+	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("The core went down - Rattlers stole %d stored ore"), Lost));
+	CoreDownRaid();
+	SaveNow();
+}
+
+void AXeniaBase::CoreDownRaid() {}
