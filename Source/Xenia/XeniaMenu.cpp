@@ -559,16 +559,33 @@ TSharedRef<SWidget> SXeniaMenu::BuildPause()
 		Info = FString::Printf(TEXT("Mode: %s"), *Xenia::ModeName(O->CurrentMode()));
 		if (O->GetNetMode() == NM_ListenServer) Info += FString::Printf(TEXT("\nHosting:  %s  (LAN)   %s  (internet)"), *O->LocalAddress(), bShowPublicIP ? *O->PublicAddress() : TEXT("hidden - see Invite Cousin"));
 	}
+	// a bag still out there: say it's safe to quit (it's saved, timer paused)
+	if (const AXeniaCharacter* BP = O.IsValid() ? Cast<AXeniaCharacter>(O->GetPawn()) : nullptr)
+		if (BP->BagUntil > 0.f && !BP->BagWhat.IsEmpty())
+			Info += FString::Printf(TEXT("\n\nYour bag (%s) is still out there. Quitting is OK: it's saved and its timer pauses until you play again."), *BP->BagWhat);
+	TSharedRef<SVerticalBox> Keys = SNew(SVerticalBox);
+	Keys->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[ Label(TEXT("CONTROLS"), 20, Orange) ];
+	for (const TPair<FString, FString>& C : Xenia::Controls())
+		Keys->AddSlot().AutoHeight().Padding(0, 3)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ SNew(SBox).WidthOverride(170)[ Label(C.Key, 15, Cyan) ] ]
+			+ SHorizontalBox::Slot().FillWidth(1.f)[ Label(C.Value, 15, Txt, false, true) ]
+		];
 	return Panel(TEXT("MENU"),
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("RESUME"), [O]() { if (O.IsValid()) O->ClosePause(); }, 420, 60, 1, 20) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("LOADOUT & ARMORY"), [this]() { Show(EScreen::Loadout); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10)[ Button(TEXT("MAIN MENU"), [O]() { if (O.IsValid()) O->ToMainMenu(); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("QUIT XENIA"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 420, 56, 3) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0)[ Label(Info, 14, Orange, false, true) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
-		[ Label(TEXT("WASD move  -  Mouse aim  -  Left click shoot  -  Right click / E mine  -  Shift sprint  -  Space jump  -  M map  -  Tab scores  -  Esc menu"), 13, Dim, false, true) ],
-		500.f);
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 22, 0, 0)[ SNew(SBox).WidthOverride(420)[ Label(Info, 14, Orange, false, true) ] ]
+		]
+		+ SHorizontalBox::Slot().AutoWidth()[ Gap(40) ]
+		+ SHorizontalBox::Slot().FillWidth(1.f)[ Keys ],
+		1020.f);
 }
 
 // In-match base menu (F on your plot): upgrade the core and producers, forge guns, craft rounds and gear.

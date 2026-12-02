@@ -24,6 +24,13 @@ public:
 	// carried (not yet banked at your base): what drops in your bag when you go down
 	UPROPERTY() TArray<int32> Carried;
 	UPROPERTY() TArray<FXeniaGun> CarriedGuns;
+	// a bag still lying out there when you quit: put back where it was, timer paused while you're away
+	UPROPERTY() TArray<int32> BagOre;
+	UPROPERTY() TArray<FXeniaGun> BagGuns;
+	UPROPERTY() FVector BagLoc = FVector::ZeroVector;
+	UPROPERTY() float BagLeft = 0.f;
+	// first-session objective chain: 0 mine, 1 camp, 2 claim, 3 build, 4 survive a raid, 5 done
+	UPROPERTY() uint8 Tut = 0;
 	int32 StockpileValue() const;
 	int32 Ore(int32 T) const { return Stockpile.IsValidIndex(T) ? Stockpile[T] : 0; }
 
