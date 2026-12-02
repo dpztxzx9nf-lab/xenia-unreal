@@ -473,7 +473,12 @@ void AXeniaGameMode::TickCampTest(float Dt)
 	P->SetFiring(false); P->SetBeam(false);
 	AXeniaCamp* Camp = nullptr;
 	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It) if (It->CampIndex == TestCamp) Camp = *It;
-	if (!Camp || P->bDead) return;
+	if (!Camp) return;
+	if (P->bDead) { bTestWasDead = true; return; }
+	if (bTestWasDead) { bTestWasDead = false; TestIdleT = 1.f; UE_LOG(LogXenia, Log, TEXT("XeniaCampTest respawned, heading back")); }
+	// stuck on a rock or an ore cluster: hop
+	TestStuckT += Dt;
+	if (TestStuckT > 1.5f) { if (FVector::Dist2D(P->GetActorLocation(), TestLastPos) < 60.f) P->Jump(); TestLastPos = P->GetActorLocation(); TestStuckT = 0.f; }
 	auto Ground = [&](const FVector& At) { FVector G; GroundAt(FVector2D(At), G); return G; };
 	if ((DemoT > 3.f && DemoT - Dt <= 3.f) || (TestIdleT > 0.f && (TestIdleT -= Dt) <= 0.f))
 	{
@@ -536,6 +541,14 @@ void AXeniaGameMode::TickCampTest(float Dt)
 		int32 Fleeing = 0, Alive = 0; int32 AlphaPct = -1;
 		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
 			if (It->CampIndex == TestCamp && It->Health > 0.f) { ++Alive; if (It->bFleeing) ++Fleeing; if (It->Kind == ERattlerKind::Alpha) AlphaPct = It->HealthPct; }
+		if (FMath::RoundToInt(DemoT) % 10 == 0)
+		{
+			FString Diag;
+			for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+				if (It->CampIndex == TestCamp && It->Health > 0.f)
+					Diag += FString::Printf(TEXT(" [%s k=%d hp=%d d=%.0f z=%.0f chase=%d]"), *It->GetName(), (int32)It->Kind, It->HealthPct, FVector::Dist2D(It->GetActorLocation(), Me), It->GetActorLocation().Z, It->bChasing ? 1 : 0);
+			UE_LOG(LogXenia, Log, TEXT("XeniaCampDiag t=%.0f me=%s target=%s%s"), DemoT, *Me.ToCompactString(), *GetNameSafe(Best), *Diag);
+		}
 		UE_LOG(LogXenia, Log, TEXT("XeniaCampTest t=%.0f camp=%s alert=%d alive=%d alpha=%d fleeing=%d cleared=%d hp=%.0f kills=%d armory=%d weapon=\"%s\" loot_live=%d fps=%.0f"),
 			DemoT, Xenia::CampName(TestCamp), Camp->bAlert ? 1 : 0, Alive, AlphaPct, Fleeing, TestCleared, P->Health, P->Kills,
 			UXeniaSave::Get()->Armory.Num(), *P->WeaponLabel(), AXeniaLootDrop::LiveCount(GetWorld()), 1.f / FMath::Max(Dt, 0.0001f));

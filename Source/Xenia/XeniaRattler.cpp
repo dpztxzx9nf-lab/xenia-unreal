@@ -318,12 +318,12 @@ void AXeniaRattler::Pounce(AXeniaCharacter* P, float Dt)
 	if (Dist < Reach && AttackCd <= 0.f && GetCharacterMovement()->IsMovingOnGround())
 	{
 		LaunchCharacter(Dir * 900.f + FVector(0, 0, 380.f), true, true);
-		AttackCd = 1.6f;
+		AttackCd = 2.0f;
 		Lunge = 0.45f;
 	}
 	if (Lunge > 0.f && Dist < 140.f)
 	{
-		UGameplayStatics::ApplyDamage(P, 10.f * (Scale > 1.f ? 1.15f : 1.f), GetController(), this, nullptr);
+		UGameplayStatics::ApplyDamage(P, 8.f * (Scale > 1.f ? 1.15f : 1.f), GetController(), this, nullptr);
 		MulticastBite();
 		Lunge = 0.f;
 	}
@@ -341,7 +341,7 @@ bool AXeniaRattler::HasLOS(const AActor* T) const
 void AXeniaRattler::SpitAt(const AActor* T, int32 Count)
 {
 	if (!T) return;
-	SpitCd = Kind == ERattlerKind::Alpha ? 2.6f : 1.5f;
+	SpitCd = Kind == ERattlerKind::Alpha ? 2.8f : 2.2f;
 	const FVector From = GetActorLocation() + GetActorForwardVector() * 60.f * Visual->GetRelativeScale3D().X + FVector(0, 0, 40);
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -355,7 +355,7 @@ void AXeniaRattler::SpitAt(const AActor* T, int32 Count)
 		AXeniaSpit* S = GetWorld()->SpawnActorDeferred<AXeniaSpit>(AXeniaSpit::StaticClass(), FTransform(From), this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!S) continue;
 		S->Vel = V; S->Origin = From; S->Shooter = this;
-		S->Damage = (Kind == ERattlerKind::Alpha ? 14.f : 11.f) * (Scale > 1.f ? 1.15f : 1.f);
+		S->Damage = (Kind == ERattlerKind::Alpha ? 10.f : 8.f) * (Scale > 1.f ? 1.15f : 1.f);
 		S->FinishSpawning(FTransform(From));
 	}
 	MulticastBite();

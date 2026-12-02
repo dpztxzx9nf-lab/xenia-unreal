@@ -76,15 +76,16 @@ void AXeniaCamp::BuildProps()
 		Props.Add(C);
 		return C;
 	};
-	// rock ring with gaps: cover for spitters and for the player
-	const int32 NumRocks = 9;
+	// six cover rocks on a ring with wide gaps between them (cover for spitters and for the player,
+	// never a wall: every rock is ~60 degrees from the next so there is always a way in)
+	const int32 NumRocks = 6;
 	for (int32 i = 0; i < NumRocks; ++i)
 	{
-		const float Ang = (i + S.FRandRange(-0.25f, 0.25f)) * 2.f * PI / NumRocks;
-		const float R = S.FRandRange(900.f, 1300.f);
+		const float Ang = (i + S.FRandRange(-0.12f, 0.12f)) * 2.f * PI / NumRocks;
+		const float R = S.FRandRange(1000.f, 1250.f);
 		UStaticMesh* M = Hub->Rocks.Num() ? Hub->Rocks[S.RandRange(0, Hub->Rocks.Num() - 1)].Get() : Hub->Cube.Get();
-		const float Sc = S.FRandRange(1.6f, 2.6f);
-		Add(M, FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, -20.f), FVector(Sc, Sc, Sc * S.FRandRange(0.8f, 1.3f)), FRotator(0, S.FRandRange(0, 360), 0), Hub->RockMat, true);
+		const float Sc = S.FRandRange(0.9f, 1.4f);
+		Add(M, FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, -20.f), FVector(Sc, Sc, Sc * S.FRandRange(0.8f, 1.1f)), FRotator(0, S.FRandRange(0, 360), 0), Hub->RockMat, true);
 	}
 	// crystal spires (landmarks you can spot from afar)
 	UMaterialInstanceDynamic* Glow = AXeniaFX::Glow(this, FLinearColor(1.f, 0.16f, 0.04f), 1.6f);

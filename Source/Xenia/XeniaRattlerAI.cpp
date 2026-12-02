@@ -59,9 +59,13 @@ void UXeniaEQGen::GenerateItems(FEnvQueryInstance& QueryInstance) const
 			const float Ang = FMath::DegreesToRadians(Phase + a * 360.f / Angles);
 			FVector P = Center + FVector(FMath::Cos(Ang) * R, FMath::Sin(Ang) * R, 0);
 			FHitResult H;
-			if (W->LineTraceSingleByChannel(H, P + FVector(0, 0, 1500), P - FVector(0, 0, 2500), ECC_WorldStatic)) P = H.ImpactPoint;
+			FCollisionQueryParams Q(TEXT("XeniaEQ"), false);
+			for (TActorIterator<AXeniaCamp> It(W); It; ++It) Q.AddIgnoredActor(*It);   // ground, not the tops of camp rocks
+			if (W->LineTraceSingleByChannel(H, P + FVector(0, 0, 1500), P - FVector(0, 0, 2500), ECC_WorldStatic, Q)) P = H.ImpactPoint;
+			if (FMath::Abs(P.Z - Center.Z) > 450.f) continue;   // no ledges or pits
 			FNavLocation NL;
-			if (Nav && Nav->ProjectPointToNavigation(P, NL, FVector(150, 150, 300))) QueryInstance.AddItemData<UEnvQueryItemType_Point>(NL);
+			if (Nav && Nav->ProjectPointToNavigation(P, NL, FVector(120, 120, 200)) && FMath::Abs(NL.Location.Z - P.Z) < 150.f)
+				QueryInstance.AddItemData<UEnvQueryItemType_Point>(NL);
 		}
 }
 

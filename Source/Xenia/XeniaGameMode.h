@@ -42,7 +42,9 @@ private:
 	void SpawnCamps();
 	bool bCampTest = false;
 	int32 TestCamp = 0, TestCleared = 0;
-	float TestIdleT = 0.f;
+	float TestIdleT = 0.f, TestStuckT = 0.f;
+	bool bTestWasDead = false;
+	FVector TestLastPos = FVector::ZeroVector;
 	bool bDemo = false;
 	float DemoT = 0.f, DemoLogT = 0.f;
 	float RespawnT = 0.f;
