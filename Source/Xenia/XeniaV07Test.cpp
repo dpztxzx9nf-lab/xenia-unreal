@@ -194,8 +194,8 @@ void AXeniaV07Test::Tick(float Dt)
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaTelemetryTest")))
 		{
 			XeniaTelemetry::Event(TEXT("v07_test"), { { TEXT("ok"), TEXT("1") } });
-			FString Txt; FFileHelper::LoadFileToString(Txt, *XeniaTelemetry::FilePath());
-			Check(TEXT("telemetry_file"), Txt.Contains(TEXT("\"ev\":\"session_start\"")) && Txt.Contains(TEXT("\"ev\":\"map_ready\"")) && Txt.Contains(TEXT("\"ev\":\"v07_test\"")), FPaths::ConvertRelativePathToFull(XeniaTelemetry::FilePath()));
+			FString FileText; FFileHelper::LoadFileToString(FileText, *XeniaTelemetry::FilePath());
+			Check(TEXT("telemetry_file"), FileText.Contains(TEXT("\"ev\":\"session_start\"")) && FileText.Contains(TEXT("\"ev\":\"map_ready\"")) && FileText.Contains(TEXT("\"ev\":\"v07_test\"")), FPaths::ConvertRelativePathToFull(XeniaTelemetry::FilePath()));
 		}
 		Step = 1000; return;
 	}

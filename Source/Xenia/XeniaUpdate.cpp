@@ -17,13 +17,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaUpdate, Log, All);
 
 namespace
 {
-	const TCHAR* DefaultFeed = TEXT("https://api.github.com/repos/dpztxzx9nf-lab/xenia-unreal/releases/latest");
-	XeniaUpdate::EState GState = XeniaUpdate::EState::Idle;
-	FString GTag, GZip, GSha, GWhy;
-	float GCountdown = 0.f;
-	bool GStarted = false;
+	const TCHAR* UpdDefaultFeed = TEXT("https://api.github.com/repos/dpztxzx9nf-lab/xenia-unreal/releases/latest");
+	XeniaUpdate::EState UpdState = XeniaUpdate::EState::Idle;
+	FString UpdTag, UpdZip, UpdSha, UpdWhy;
+	float UpdCountdown = 0.f;
+	bool UpdStarted = false;
 
-	bool Disabled()
+	bool UpdDisabled()
 	{
 		const TCHAR* Cmd = FCommandLine::Get();
 		if (Xenia::IsServerProcess() || FParse::Param(Cmd, TEXT("XeniaNoUpdate"))) return true;
@@ -42,7 +42,7 @@ namespace
 
 namespace XeniaUpdate
 {
-EState State() { return GState; }
+EState State() { return UpdState; }
 
 int32 CompareVersions(const FString& A, const FString& B)
 {
@@ -91,10 +91,10 @@ FString BuildCommandLine(const FString& Tag, const FString& ZipUrl, const FStrin
 
 void StartCheck()
 {
-	if (GState != EState::Idle) return;
-	if (Disabled()) { GState = EState::UpToDate; return; }
-	FString Feed = DefaultFeed; FParse::Value(FCommandLine::Get(), TEXT("XeniaUpdateFeed="), Feed);
-	GState = EState::Checking;
+	if (UpdState != EState::Idle) return;
+	if (UpdDisabled()) { UpdState = EState::UpToDate; return; }
+	FString Feed = UpdDefaultFeed; FParse::Value(FCommandLine::Get(), TEXT("XeniaUpdateFeed="), Feed);
+	UpdState = EState::Checking;
 	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate checking %s (this build %s)"), *Feed, Xenia::Version);
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
 	R->SetURL(Feed); R->SetVerb(TEXT("GET"));
@@ -105,29 +105,29 @@ void StartCheck()
 	{
 		if (!bOk || !Resp.IsValid() || Resp->GetResponseCode() != 200)
 		{
-			GState = EState::Failed; GWhy = Resp.IsValid() ? FString::Printf(TEXT("HTTP %d"), Resp->GetResponseCode()) : FString(TEXT("offline"));
-			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate check failed: %s"), *GWhy);
-			XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), TEXT("failed") }, { TEXT("why"), GWhy } });
+			UpdState = EState::Failed; UpdWhy = Resp.IsValid() ? FString::Printf(TEXT("HTTP %d"), Resp->GetResponseCode()) : FString(TEXT("offline"));
+			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate check failed: %s"), *UpdWhy);
+			XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), TEXT("failed") }, { TEXT("why"), UpdWhy } });
 			return;
 		}
 		FString Tag, Zip, Sha;
 		if (!ParseLatest(Resp->GetContentAsString(), Tag, Zip, Sha))
 		{
-			GState = EState::UpToDate;   // a release without the zip + checksum pair isn't one we can install
+			UpdState = EState::UpToDate;   // a release without the zip + checksum pair isn't one we can install
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate latest release %s has no Xenia-*.zip + .sha256 pair"), *Tag);
 			return;
 		}
 		const int32 Cmp = CompareVersions(Xenia::Version, Tag);
 		XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), Cmp < 0 ? TEXT("newer") : TEXT("current") }, { TEXT("latest"), Tag } });
-		if (Cmp >= 0) { GState = EState::UpToDate; UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate up to date (latest %s)"), *Tag); return; }
-		GTag = Tag; GZip = Zip; GSha = Sha;
+		if (Cmp >= 0) { UpdState = EState::UpToDate; UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate up to date (latest %s)"), *Tag); return; }
+		UpdTag = Tag; UpdZip = Zip; UpdSha = Sha;
 		if (!IFileManager::Get().FileExists(*ScriptPath()))
 		{
-			GState = EState::Manual;
+			UpdState = EState::Manual;
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate %s is out but %s is missing: manual download"), *Tag, *ScriptPath());
 			return;
 		}
-		GState = EState::Found; GCountdown = 4.f;
+		UpdState = EState::Found; UpdCountdown = 4.f;
 		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate found %s zip=%s"), *Tag, *Zip);
 	});
 	R->ProcessRequest();
@@ -135,22 +135,22 @@ void StartCheck()
 
 void Tick(float Dt)
 {
-	if (GState != EState::Found || GStarted) return;
-	if ((GCountdown -= Dt) > 0.f) return;
-	GStarted = true;
-	const FString Args = BuildCommandLine(GTag, GZip, GSha);
-	XeniaTelemetry::Event(TEXT("update_start"), { { TEXT("to"), GTag } });
+	if (UpdState != EState::Found || UpdStarted) return;
+	if ((UpdCountdown -= Dt) > 0.f) return;
+	UpdStarted = true;
+	const FString Args = BuildCommandLine(UpdTag, UpdZip, UpdSha);
+	XeniaTelemetry::Event(TEXT("update_start"), { { TEXT("to"), UpdTag } });
 	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaUpdateDryRun")))
 	{
 		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate dry run: powershell.exe %s"), *Args);
-		GState = EState::Starting;
+		UpdState = EState::Starting;
 		return;
 	}
 	uint32 Pid = 0;
 	FProcHandle H = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, nullptr, nullptr);
-	if (!H.IsValid()) { GState = EState::Failed; GWhy = TEXT("couldn't start the updater"); UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate couldn't start powershell")); return; }
+	if (!H.IsValid()) { UpdState = EState::Failed; UpdWhy = TEXT("couldn't start the updater"); UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate couldn't start powershell")); return; }
 	FPlatformProcess::CloseProc(H);
-	GState = EState::Starting;
+	UpdState = EState::Starting;
 	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate started the updater (pid %u); closing so it can swap the files"), Pid);
 	XeniaTelemetry::Flush();
 	FPlatformMisc::RequestExit(false, TEXT("XeniaUpdate"));
@@ -158,12 +158,12 @@ void Tick(float Dt)
 
 FString StatusText()
 {
-	switch (GState)
+	switch (UpdState)
 	{
 	case EState::Checking: return TEXT("Checking for updates...");
-	case EState::Found: return FString::Printf(TEXT("UPDATE %s FOUND  -  Xenia restarts in %d s to install it"), *GTag, FMath::Max(0, FMath::CeilToInt(GCountdown)));
-	case EState::Starting: return FString::Printf(TEXT("Installing %s... Xenia opens again by itself in a minute or two."), *GTag);
-	case EState::Manual: return FString::Printf(TEXT("Xenia %s is out: download it from github.com/dpztxzx9nf-lab/xenia-unreal/releases"), *GTag);
+	case EState::Found: return FString::Printf(TEXT("UPDATE %s FOUND  -  Xenia restarts in %d s to install it"), *UpdTag, FMath::Max(0, FMath::CeilToInt(UpdCountdown)));
+	case EState::Starting: return FString::Printf(TEXT("Installing %s... Xenia opens again by itself in a minute or two."), *UpdTag);
+	case EState::Manual: return FString::Printf(TEXT("Xenia %s is out: download it from github.com/dpztxzx9nf-lab/xenia-unreal/releases"), *UpdTag);
 	case EState::Failed: return TEXT("");   // offline or GitHub busy: just play; the server tells you if you need the new version
 	default: return TEXT("");
 	}

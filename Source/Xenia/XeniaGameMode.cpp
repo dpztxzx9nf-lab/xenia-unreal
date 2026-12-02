@@ -195,7 +195,7 @@ void AXeniaGameMode::TickIdle(float Dt)
 	const int32 Want = (bEmpty && EmptyT > 60.f) ? 10 : 30;
 	if (Want == IdleFpsCap) return;
 	if (IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"))) CV->Set((float)Want, ECVF_SetByConsole);
-	UE_LOG(LogXenia, Log, TEXT("XeniaIdle %s fps_cap=%d"), Want < 30 ? TEXT("world empty: resting") : TEXT("player online: full rate"), Want);
+	UE_LOG(LogXenia, Log, TEXT("XeniaIdle %s fps_cap=%d"), Want < 30 ? TEXT("world empty: resting") : TEXT("full rate"), Want);
 	if (Want < 30)
 		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0 && !It->bRaid) It->Destroy();
 	IdleFpsCap = Want;

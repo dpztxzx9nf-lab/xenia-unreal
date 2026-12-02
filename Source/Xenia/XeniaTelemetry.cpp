@@ -17,13 +17,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaTelemetry, Log, All);
 
 namespace
 {
-	bool GStarted = false, GEnded = false;
-	double GSessionT0 = 0.0, GTravelT0 = -1.0;
-	FString GSession;
-	TArray<float> GFrames; float GWindowT = 0.f; int32 GHitches = 0; FString GMode;
+	bool TelStarted = false, TelEnded = false;
+	double TelSessionT0 = 0.0, TelTravelT0 = -1.0;
+	FString TelSession;
+	TArray<float> TelFrames; float TelWindowT = 0.f; int32 TelHitches = 0; FString TelMode;
 
-	FString Esc(const FString& S) { return S.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")).Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")); }
-	bool Off()
+	FString TelEsc(const FString& S) { return S.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")).Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" ")); }
+	bool TelOff()
 	{
 		const TCHAR* C = FCommandLine::Get();
 		if (FParse::Param(C, TEXT("XeniaTelemetryTest"))) return false;
@@ -31,22 +31,22 @@ namespace
 		return Xenia::IsServerProcess() || FParse::Param(C, TEXT("XeniaNoTelemetry")) || FString(C).Contains(TEXT("-XeniaProfile="));
 	}
 
-	void EmitPerf()
+	void TelEmitPerf()
 	{
-		if (GFrames.Num() < 30) { GFrames.Reset(); GWindowT = 0.f; GHitches = 0; return; }
-		TArray<float> S = GFrames; S.Sort();
+		if (TelFrames.Num() < 30) { TelFrames.Reset(); TelWindowT = 0.f; TelHitches = 0; return; }
+		TArray<float> S = TelFrames; S.Sort();
 		double Sum = 0.0; for (float F : S) Sum += F;
 		const float Avg = Sum / S.Num();
 		const float P99 = S[FMath::Clamp(FMath::FloorToInt(S.Num() * 0.99f), 0, S.Num() - 1)];
 		XeniaTelemetry::Event(TEXT("perf"), {
-			{ TEXT("mode"), GMode },
+			{ TEXT("mode"), TelMode },
 			{ TEXT("frames"), FString::FromInt(S.Num()) },
 			{ TEXT("avg_fps"), FString::Printf(TEXT("%.1f"), 1000.f / FMath::Max(Avg, 0.01f)) },
 			{ TEXT("low1_fps"), FString::Printf(TEXT("%.1f"), 1000.f / FMath::Max(P99, 0.01f)) },
 			{ TEXT("avg_ms"), FString::Printf(TEXT("%.2f"), Avg) },
 			{ TEXT("max_ms"), FString::Printf(TEXT("%.1f"), S.Last()) },
-			{ TEXT("hitches_50ms"), FString::FromInt(GHitches) } });
-		GFrames.Reset(); GWindowT = 0.f; GHitches = 0;
+			{ TEXT("hitches_50ms"), FString::FromInt(TelHitches) } });
+		TelFrames.Reset(); TelWindowT = 0.f; TelHitches = 0;
 	}
 }
 
@@ -59,10 +59,10 @@ FString FilePath()
 
 void Event(const FString& Name, const TArray<FKV>& Fields)
 {
-	if (Off()) return;
+	if (TelOff()) return;
 	FString J = FString::Printf(TEXT("{\"t\":\"%s\",\"ev\":\"%s\",\"v\":\"%s\",\"session\":\"%s\",\"s\":%.1f"),
-		*FDateTime::UtcNow().ToIso8601(), *Esc(Name), Xenia::Version, *GSession, GSessionT0 > 0.0 ? FPlatformTime::Seconds() - GSessionT0 : 0.0);
-	for (const FKV& F : Fields) J += FString::Printf(TEXT(",\"%s\":\"%s\""), *Esc(F.K), *Esc(F.V));
+		*FDateTime::UtcNow().ToIso8601(), *TelEsc(Name), Xenia::Version, *TelSession, TelSessionT0 > 0.0 ? FPlatformTime::Seconds() - TelSessionT0 : 0.0);
+	for (const FKV& F : Fields) J += FString::Printf(TEXT(",\"%s\":\"%s\""), *TelEsc(F.K), *TelEsc(F.V));
 	J += TEXT("}");
 	UE_LOG(LogXeniaTelemetry, Log, TEXT("XeniaTelemetry %s %s"), *Name, *J);
 	FFileHelper::SaveStringToFile(J + LINE_TERMINATOR, *FilePath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
@@ -70,10 +70,10 @@ void Event(const FString& Name, const TArray<FKV>& Fields)
 
 void SessionStart()
 {
-	if (GStarted || Off()) return;
-	GStarted = true;
-	GSessionT0 = FPlatformTime::Seconds();
-	GSession = FGuid::NewGuid().ToString(EGuidFormats::Short);
+	if (TelStarted || TelOff()) return;
+	TelStarted = true;
+	TelSessionT0 = FPlatformTime::Seconds();
+	TelSession = FGuid::NewGuid().ToString(EGuidFormats::Short);
 	// keep 14 days of files
 	{
 		TArray<FString> Files; const FString Dir = FPaths::ProjectSavedDir() / TEXT("Telemetry");
@@ -97,30 +97,30 @@ void SessionStart()
 	FCoreDelegates::OnPreExit.AddStatic(&Flush);
 }
 
-void TravelStarted() { GTravelT0 = FPlatformTime::Seconds(); }
+void TravelStarted() { TelTravelT0 = FPlatformTime::Seconds(); }
 
 void MapReady(const FString& Mode)
 {
-	if (Off()) return;
+	if (TelOff()) return;
 	TArray<XeniaTelemetry::FKV> F = { { TEXT("mode"), Mode }, { TEXT("since_launch_s"), FString::Printf(TEXT("%.2f"), FPlatformTime::Seconds() - GStartTime) } };
-	if (GTravelT0 > 0.0) { F.Add(XeniaTelemetry::FKV(TEXT("load_s"), FString::Printf(TEXT("%.2f"), FPlatformTime::Seconds() - GTravelT0))); GTravelT0 = -1.0; }
+	if (TelTravelT0 > 0.0) { F.Add(XeniaTelemetry::FKV(TEXT("load_s"), FString::Printf(TEXT("%.2f"), FPlatformTime::Seconds() - TelTravelT0))); TelTravelT0 = -1.0; }
 	Event(TEXT("map_ready"), F);
 }
 
 void Frame(float Dt, const FString& Mode)
 {
-	if (!GStarted || Dt <= 0.f || Dt > 5.f) return;
-	if (Mode != GMode) { EmitPerf(); GMode = Mode; }
-	GFrames.Add(Dt * 1000.f);
-	if (Dt > 0.05f) ++GHitches;
-	if ((GWindowT += Dt) >= 60.f) EmitPerf();
+	if (!TelStarted || Dt <= 0.f || Dt > 5.f) return;
+	if (Mode != TelMode) { TelEmitPerf(); TelMode = Mode; }
+	TelFrames.Add(Dt * 1000.f);
+	if (Dt > 0.05f) ++TelHitches;
+	if ((TelWindowT += Dt) >= 60.f) TelEmitPerf();
 }
 
 void Flush()
 {
-	if (!GStarted || GEnded) return;
-	GEnded = true;
-	EmitPerf();
-	Event(TEXT("session_end"), { { TEXT("minutes"), FString::Printf(TEXT("%.1f"), (FPlatformTime::Seconds() - GSessionT0) / 60.0) } });
+	if (!TelStarted || TelEnded) return;
+	TelEnded = true;
+	TelEmitPerf();
+	Event(TEXT("session_end"), { { TEXT("minutes"), FString::Printf(TEXT("%.1f"), (FPlatformTime::Seconds() - TelSessionT0) / 60.0) } });
 }
 }
