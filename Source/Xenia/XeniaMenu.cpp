@@ -189,7 +189,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("XENIA"), 104, FLinearColor(0.85f, 0.98f, 1.f)) ]
-			+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 0)[ Label(TEXT("FRONTIER PLANET   -   MINE ORE, HUNT RATTLERS, BRING YOUR COUSIN"), 15, Dim) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(4, 0, 0, 0)[ Label(TEXT("FRONTIER PLANET   -   MINE ORE, HUNT RATTLERS, BRING A FRIEND"), 15, Dim) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 4, 0, 0)[ Label(FString::Printf(TEXT("VERSION %s"), Xenia::Version), 13, Dim) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 18, 0, 0)[ Label(Profile, 15, Orange) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(4, 12, 0, 0)[ Label(NoticeNow, 15, Red, true, true) ]
@@ -202,7 +202,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("PLAY SOLO"), TEXT("Land, mine and fight. Rattler packs are tuned for one."), [O]() { if (O.IsValid()) O->PlaySolo(); }) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("INVITE COUSIN"), TEXT("Host co-op or join theirs. More Rattlers, tougher packs, shared world."), [this]() { Show(EScreen::Invite); }) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("INVITE FRIEND"), TEXT("Host co-op or join theirs. More Rattlers, tougher packs, shared world."), [this]() { Show(EScreen::Invite); }) ]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
 			[
@@ -231,11 +231,11 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 	auto Copy = [this, O, Lan, Ts]()
 	{
 		if (!O.IsValid()) return;
-		FString Msg = FString::Printf(TEXT("Join me in Xenia! Open Xenia > Invite Cousin, paste this into JOIN, click JOIN GAME.  Same Wi-Fi: %s"), *Lan);
+		FString Msg = FString::Printf(TEXT("Join me in Xenia! Open Xenia > Invite Friend, paste this into JOIN, click JOIN GAME.  Same Wi-Fi: %s"), *Lan);
 		if (!Ts.IsEmpty()) Msg += FString::Printf(TEXT("   Tailscale: %s"), *Ts);
 		if (bShowPublicIP) Msg += FString::Printf(TEXT("   Internet: %s"), *O->PublicAddress());
 		FPlatformApplicationMisc::ClipboardCopy(*Msg);
-		Copied = TEXT("Invite copied. Paste it to your cousin.");
+		Copied = TEXT("Invite copied. Paste it to your friend.");
 	};
 	const int32 Fw = AXeniaPlayerController::FirewallState();
 	auto Row = [](const TCHAR* Head, const FString& Val, const FLinearColor& C, int32 Size)
@@ -246,7 +246,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 	};
 	TSharedRef<SWidget> Host = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("1. HOST (one of you)"), 20, Orange) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 12)[ Label(TEXT("Click HOST CO-OP, then give your cousin ONE address below."), 15, Dim, false, true) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 12)[ Label(TEXT("Click HOST CO-OP, then give your friend ONE address below."), 15, Dim, false, true) ]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
@@ -278,7 +278,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0, 0, 0)
 			[ Button(TEXT("CHECK"), [this]() { const int32 F = AXeniaPlayerController::FirewallState(true); FwStatus = F == 1 ? TEXT("All set.") : TEXT("Still not allowed. Try ALLOW XENIA again and click Yes."); }, 100, 38, 1, 13) ]
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(150, 4, 0, 0)[ SNew(STextBlock).Font(Font(13, false)).ColorAndOpacity(FSlateColor(Dim)).AutoWrapText(true).Text_Lambda([this, Fw]() { return FText::FromString(!FwStatus.IsEmpty() ? FwStatus : (Fw == 1 ? FString(TEXT("Your cousin can reach this PC.")) : FString(TEXT("The host needs this once, or Windows silently blocks your cousin.")))); }) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(150, 4, 0, 0)[ SNew(STextBlock).Font(Font(13, false)).ColorAndOpacity(FSlateColor(Dim)).AutoWrapText(true).Text_Lambda([this, Fw]() { return FText::FromString(!FwStatus.IsEmpty() ? FwStatus : (Fw == 1 ? FString(TEXT("Your friend can reach this PC.")) : FString(TEXT("The host needs this once, or Windows silently blocks your friend.")))); }) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 14, 0, 0)
 		[
 			SNew(SHorizontalBox)
@@ -288,13 +288,13 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 	auto DoJoin = [this, O]()
 	{
 		if (!O.IsValid()) return;
-		if (JoinText.TrimStartAndEnd().IsEmpty()) { JoinStatus = TEXT("Type or paste the address your cousin sent you first."); return; }
+		if (JoinText.TrimStartAndEnd().IsEmpty()) { JoinStatus = TEXT("Type or paste the address your friend sent you first."); return; }
 		JoinStatus = FString::Printf(TEXT("Connecting to %s ... (gives up after 20 s)"), *JoinText.TrimStartAndEnd());
 		O->Join(JoinText);
 	};
 	TSharedRef<SWidget> JoinBox = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("2. JOIN (the other one)"), 20, Orange) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 14)[ Label(TEXT("Paste the address (or the whole invite message) your cousin sent you."), 15, Dim, false, true) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 14)[ Label(TEXT("Paste the address (or the whole invite message) your friend sent you."), 15, Dim, false, true) ]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SBox).HeightOverride(56)
@@ -308,7 +308,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ SNew(STextBlock).Font(Font(14, false)).ColorAndOpacity(FSlateColor(Cyan)).AutoWrapText(true).Text_Lambda([this]() { return FText::FromString(JoinStatus); }) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
 		[ Label(TEXT("Both need the same Xenia version (bottom of the main menu). Co-op scales to 2: more Rattlers, bigger raid payouts. In a 1v1 it's first to 5."), 13, Dim, false, true) ];
-	return Panel(TEXT("PLAY WITH YOUR COUSIN"),
+	return Panel(TEXT("PLAY WITH A FRIEND"),
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.25f)[ Host ]
 		+ SHorizontalBox::Slot().AutoWidth()[ Gap(40) ]
@@ -322,7 +322,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildDuel()
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("DUEL A BOT"), TEXT("KESTREL strafes, fires in bursts and punishes misses."), [O]() { if (O.IsValid()) O->PlayDuelBot(); }, 400, 190) ]
 		+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
-		+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("DUEL COUSIN"), TEXT("Host a 1v1. KESTREL keeps you warm until your cousin joins."), [O]() { if (O.IsValid()) O->HostDuel(); }, 400, 190) ],
+		+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("DUEL A FRIEND"), TEXT("Host a 1v1. KESTREL keeps you warm until your friend joins."), [O]() { if (O.IsValid()) O->HostDuel(); }, 400, 190) ],
 		890.f);
 }
 
@@ -589,7 +589,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildPause()
 	if (O.IsValid())
 	{
 		Info = FString::Printf(TEXT("Mode: %s"), *Xenia::ModeName(O->CurrentMode()));
-		if (O->GetNetMode() == NM_ListenServer) Info += FString::Printf(TEXT("\nHosting:  %s  (LAN)   %s  (internet)"), *O->LocalAddress(), bShowPublicIP ? *O->PublicAddress() : TEXT("hidden - see Invite Cousin"));
+		if (O->GetNetMode() == NM_ListenServer) Info += FString::Printf(TEXT("\nHosting:  %s  (LAN)   %s  (internet)"), *O->LocalAddress(), bShowPublicIP ? *O->PublicAddress() : TEXT("hidden - see Invite Friend"));
 	}
 	// a bag still out there: say it's safe to quit (it's saved, timer paused)
 	if (const AXeniaCharacter* BP = O.IsValid() ? Cast<AXeniaCharacter>(O->GetPawn()) : nullptr)

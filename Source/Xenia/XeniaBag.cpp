@@ -93,7 +93,7 @@ void AXeniaBag::Tick(float Dt)
 		AXeniaCharacter* P = *It;
 		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
 		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 190.f * 190.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
-		// your cousin can carry your bag back for you: it always goes to its owner if they're still here
+		// your friend can carry your bag back for you: it always goes to its owner if they're still here
 		AXeniaCharacter* To = Owner.IsValid() && !Owner->IsPendingKillPending() ? Owner.Get() : P;
 		To->RecoverBag(Ore, Guns);
 		To->ClearBagMarker(this);

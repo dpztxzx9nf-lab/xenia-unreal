@@ -115,7 +115,7 @@ private:
 	bool bLastOk = true;
 };
 
-// The claim: one per world (the host's plot). Replicated so the cousin sees the same base.
+// The claim: one per world (the host's plot). Replicated so the second player sees the same base.
 UCLASS()
 class XENIA_API AXeniaBase : public AActor
 {

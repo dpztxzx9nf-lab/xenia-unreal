@@ -19,7 +19,7 @@ public:
 	UPROPERTY() TArray<int32> Stockpile;   // per Xenia::OreName tier
 	UPROPERTY() int32 OreValueBanked = 0;
 	UPROPERTY() int32 DeepestTier = 0;
-	UPROPERTY() FXeniaBaseSave Base;       // the plot this profile hosts (built solo or with the cousin)
+	UPROPERTY() FXeniaBaseSave Base;       // the plot this profile hosts (built solo or with a friend)
 	UPROPERTY() int32 AmmoPacks = 0;       // crafted Ember Rounds packs
 	// carried (not yet banked at your base): what drops in your bag when you go down
 	UPROPERTY() TArray<int32> Carried;

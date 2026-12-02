@@ -61,7 +61,7 @@ static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const F
 	switch (T)
 	{
 	case ENetworkFailure::ConnectionTimeout:
-		M = FString::Printf(TEXT("No answer from %s. Check: 1) your cousin clicked HOST CO-OP and is in the game, 2) the address is exactly what their Invite screen shows, 3) on their PC, Invite Cousin > ALLOW XENIA (firewall), 4) not on the same Wi-Fi? Both run Tailscale and use the 100.x address."), *Who); break;
+		M = FString::Printf(TEXT("No answer from %s. Check: 1) your friend clicked HOST CO-OP and is in the game, 2) the address is exactly what their Invite screen shows, 3) on their PC, Invite Friend > ALLOW XENIA (firewall), 4) not on the same Wi-Fi? Both run Tailscale and use the 100.x address."), *Who); break;
 	case ENetworkFailure::OutdatedClient: case ENetworkFailure::OutdatedServer:
 		M = TEXT("Different Xenia versions. Both of you need the same download (check the version at the bottom of the main menu)."); break;
 	case ENetworkFailure::PendingConnectionFailure:
@@ -76,7 +76,7 @@ static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const F
 }
 static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
 {
-	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't join %s: %s. Check the address and that your cousin is hosting."), *AXeniaPlayerController::JoinTarget, *Err);
+	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't join %s: %s. Check the address and that your friend is hosting."), *AXeniaPlayerController::JoinTarget, *Err);
 	UE_LOG(LogTemp, Warning, TEXT("XeniaTravelFail type=%d %s"), (int32)T, *Err);
 }
 
