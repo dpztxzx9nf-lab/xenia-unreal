@@ -65,6 +65,7 @@ public:
 	void DoUpgradePiece(class AXeniaPiece* P) { ServerUpgradePiece(P); }
 	void DoCoreUp() { ServerCoreUp(); }
 	void DoRepairAll() { ServerRepairAll(); }
+	float NightT = 0.f;   // local: Rattler-night blend
 	void DoCraft(uint8 Kind, uint8 A, uint8 B) { ServerCraft(Kind, A, B); }
 	void DoUseAmmo();
 	void DoBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, const FVector& At) { ServerBuild(Type, X, Y, Rot, At); }

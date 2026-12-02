@@ -22,6 +22,8 @@ public:
 	void OnCharacterKilled(class AXeniaCharacter* Victim, AActor* Causer);
 	void RespawnSpot(class AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw);
 	int32 HumanCount() const;
+	float RattlerScale() const;
+	bool GroundAt(const FVector2D& XY, FVector& Out) const;
 	void ReportNoise(const FVector& Loc, float Radius, AActor* Source);
 	float TestArmor() const { return (bCampTest || bCaveTest || bBaseTest) ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps
 private:
@@ -29,11 +31,9 @@ private:
 	void UpdateDuelBot();
 	void ResetDuel();
 	FVector DuelSpot(int32 I) const;
-	float RattlerScale() const;
 	UPROPERTY() TObjectPtr<class AXeniaCharacter> Bot;
 	float DuelResetT = 0.f;
 	int32 SpawnIndex = 0;
-	bool GroundAt(const FVector2D& XY, FVector& Out) const;
 	void SpawnRattler(bool bFar);
 	void WriteLagResults();
 

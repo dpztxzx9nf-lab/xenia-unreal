@@ -31,6 +31,13 @@ public:
 
 	TWeakObjectPtr<class AXeniaCamp> Camp;   // server only
 	bool bAggro = false;
+	// raids: a raider goes for the base (nearest pieces first) unless a player comes close
+	UPROPERTY(Replicated) bool bRaid = false;
+	bool bSieging = false;
+	TWeakObjectPtr<class AXeniaPiece> SiegeTarget;
+	void TickSiege(float Dt);
+	float SiegeScanT = 0.f, SiegeHitT = 0.f, StuckT = 0.f;
+	FVector LastPos = FVector::ZeroVector;
 	float Scale = 1.f;                       // co-op toughness
 
 	// server: set before FinishSpawning
