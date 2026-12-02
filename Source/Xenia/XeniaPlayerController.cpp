@@ -62,7 +62,7 @@ static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const F
 	switch (T)
 	{
 	case ENetworkFailure::ConnectionTimeout:
-		M = FString::Printf(TEXT("No answer from %s. Check: 1) your friend clicked HOST CO-OP and is in the game, 2) the address is exactly what their Invite screen shows, 3) on their PC, Invite Friend > ALLOW XENIA (firewall), 4) not on the same Wi-Fi? Both run Tailscale and use the 100.x address."), *Who); break;
+		M = FString::Printf(TEXT("No answer from %s. Check: 1) your friend clicked HOST CO-OP and is in the game, 2) the address is exactly what their Invite screen shows, 3) on their PC, Invite Friend > ALLOW XENIA (firewall), 4) not on the same Wi-Fi? Use JOIN THE XENIA SERVER on the main menu instead. If that is the one failing, the server may be restarting: try again in a minute."), *Who); break;
 	case ENetworkFailure::OutdatedClient: case ENetworkFailure::OutdatedServer:
 		M = TEXT("Different Xenia versions. Both of you need the same download (check the version at the bottom of the main menu)."); break;
 	case ENetworkFailure::PendingConnectionFailure:
@@ -85,6 +85,7 @@ void AXeniaPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	if (!IsLocalController()) return;
+	if (Xenia::IsServerProcess()) return;   // the headless server has no screen, menu or settings
 	{ static bool bVol = false; if (!bVol) { bVol = true; XeniaSettings::ApplyStartup(); } }
 	XeniaCaves::SpawnDecor(GetWorld());
 	static bool bBound = false;
@@ -181,6 +182,7 @@ void AXeniaPlayerController::ClosePause()
 void AXeniaPlayerController::PlaySolo() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo")); }
 void AXeniaPlayerController::PlayDuelBot() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=duel")); }
 void AXeniaPlayerController::HostCoop() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=coop")); }
+void AXeniaPlayerController::JoinServer() { Join(Xenia::ServerAddress()); }
 void AXeniaPlayerController::HostDuel() { UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("listen?mode=duel")); }
 void AXeniaPlayerController::ToMainMenu() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=menu")); }
 void AXeniaPlayerController::QuitXenia() { UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
@@ -214,22 +216,6 @@ FString AXeniaPlayerController::LocalAddress() const
 	bool bCanBind = false;
 	TSharedRef<FInternetAddr> Addr = SS->GetLocalHostAddr(*GLog, bCanBind);
 	return Addr->IsValid() ? FString::Printf(TEXT("%s:%d"), *Addr->ToString(false), Xenia::Port) : TEXT("unknown");
-}
-
-FString AXeniaPlayerController::TailscaleAddress() const
-{
-	ISocketSubsystem* SS = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	if (!SS) return FString();
-	TArray<TSharedPtr<FInternetAddr>> Addrs;
-	if (!SS->GetLocalAdapterAddresses(Addrs)) return FString();
-	for (const TSharedPtr<FInternetAddr>& A : Addrs)
-	{
-		if (!A.IsValid()) continue;
-		const FString S = A->ToString(false);
-		TArray<FString> P; S.ParseIntoArray(P, TEXT("."));
-		if (P.Num() == 4 && P[0] == TEXT("100")) { const int32 B = FCString::Atoi(*P[1]); if (B >= 64 && B <= 127) return FString::Printf(TEXT("%s:%d"), *S, Xenia::Port); }
-	}
-	return FString();
 }
 
 static double GFwFixAt = 0.0, GFwCheckedAt = 0.0;
@@ -395,7 +381,7 @@ UTexture2D* AXeniaPlayerController::GetMapTexture()
 void AXeniaPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
-	if (!IsLocalController()) return;
+	if (!IsLocalController() || Xenia::IsServerProcess()) return;
 	UXeniaSave::FlushIfDirty(Dt);
 	if (ShowCam) TickShowcase(Dt);
 	if (bAuto) TickAutopilot(Dt);

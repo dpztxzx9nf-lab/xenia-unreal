@@ -2,6 +2,10 @@
 #include "XeniaCaveData.h"
 #include "XeniaSettings.h"
 #include "Misc/SecureHash.h"
+#include "Misc/Parse.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "CoreGlobals.h"
 
 namespace Xenia
 {
@@ -201,4 +205,19 @@ FString Xenia::SealOf(const FXeniaProfileClaim& C)
 	uint8 H[20];
 	FSHA1::HashBuffer(U.Get(), (uint64)U.Length(), H);
 	return BytesToHex(H, 20);
+}
+
+bool Xenia::IsServerProcess()
+{
+	static int32 Cached = -1;
+	if (Cached < 0) Cached = (IsRunningDedicatedServer() || FParse::Param(FCommandLine::Get(), TEXT("XeniaServer"))) ? 1 : 0;
+	return Cached == 1;
+}
+
+FString Xenia::ServerAddress()
+{
+	FString A;
+	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaServerAddr="), A) && !A.IsEmpty()) return A;
+	if (GConfig && GConfig->GetString(TEXT("/Script/Xenia.Server"), TEXT("Address"), A, GGameIni) && !A.IsEmpty()) return A;
+	return TEXT("2.31.65.115:7777");
 }

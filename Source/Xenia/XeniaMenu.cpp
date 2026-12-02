@@ -214,9 +214,11 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("PLAY SOLO"), TEXT("Land, mine and fight. Rattler packs are tuned for one."), [O]() { if (O.IsValid()) O->PlaySolo(); }) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("ONLINE  -  ALWAYS ON"), TEXT("JOIN XENIA SERVER"), TEXT("Join the Xenia server: one shared world that never sleeps. Your base keeps producing - and keeps getting raided - while you're away."), [O]() { if (O.IsValid()) { UXeniaSave::PendingNotice() = FString(); O->JoinServer(); } }, 500.f) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("INVITE FRIEND"), TEXT("Host co-op or join theirs. More Rattlers, tougher packs, shared world."), [this]() { Show(EScreen::Invite); }) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("1 PLAYER"), TEXT("PLAY SOLO"), TEXT("Land, mine and fight. Rattler packs are tuned for one."), [O]() { if (O.IsValid()) O->PlaySolo(); }, 380.f) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ Gap(18) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ BigCard(TEXT("2 PLAYERS"), TEXT("INVITE FRIEND"), TEXT("Host co-op on your PC, or join a friend's."), [this]() { Show(EScreen::Invite); }, 380.f) ]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 0)
 			[
@@ -243,12 +245,10 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
 	if (O.IsValid()) O->PublicAddress();
 	const FString Lan = O.IsValid() ? O->LocalAddress() : FString(TEXT("-"));
-	const FString Ts = O.IsValid() ? O->TailscaleAddress() : FString();
-	auto Copy = [this, O, Lan, Ts]()
+	auto Copy = [this, O, Lan]()
 	{
 		if (!O.IsValid()) return;
 		FString Msg = FString::Printf(TEXT("Join me in Xenia! Open Xenia > Invite Friend, paste this into JOIN, click JOIN GAME.  Same Wi-Fi: %s"), *Lan);
-		if (!Ts.IsEmpty()) Msg += FString::Printf(TEXT("   Tailscale: %s"), *Ts);
 		if (bShowPublicIP) Msg += FString::Printf(TEXT("   Internet: %s"), *O->PublicAddress());
 		FPlatformApplicationMisc::ClipboardCopy(*Msg);
 		Copied = TEXT("Invite copied. Paste it to your friend.");
@@ -271,7 +271,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("HOST 1v1"), [O]() { if (O.IsValid()) O->HostDuel(); }, 200, 62, 1, 19) ]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 4)[ Row(TEXT("SAME WI-FI"), Lan, Txt, 22) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)[ Row(TEXT("TAILSCALE"), Ts.IsEmpty() ? FString(TEXT("not running - for different houses, both install the free Tailscale app (tailscale.com) and sign in to the same account")) : Ts, Ts.IsEmpty() ? Dim : Cyan, Ts.IsEmpty() ? 13 : 22) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)[ Row(TEXT("DIFFERENT HOUSE?"), FString(TEXT("Skip hosting: both click JOIN THE XENIA SERVER on the main menu. Same always-on world, no setup.")), Cyan, 14) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 4)
 		[
 			SNew(SHorizontalBox)
@@ -315,7 +315,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInvite()
 		[
 			SNew(SBox).HeightOverride(56)
 			[
-				SNew(SEditableTextBox).Font(Font(22, false)).Text(FText::FromString(JoinText)).HintText(FText::FromString(TEXT("192.168.1.23  or  100.101.102.103")))
+				SNew(SEditableTextBox).Font(Font(22, false)).Text(FText::FromString(JoinText)).HintText(FText::FromString(TEXT("192.168.1.23")))
 				.OnTextChanged_Lambda([this](const FText& T) { JoinText = T.ToString(); })
 				.OnTextCommitted_Lambda([this, DoJoin](const FText& T, ETextCommit::Type C) { JoinText = T.ToString(); if (C == ETextCommit::OnEnter) DoJoin(); })
 			]

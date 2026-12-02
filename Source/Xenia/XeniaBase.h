@@ -146,6 +146,9 @@ public:
 	UPROPERTY(Replicated) FString RaidResult;
 	UPROPERTY(Replicated) float RaidResultUntil = 0.f;
 	void StartRaidWarning(float Seconds = 30.f);     // server (also the test hook)
+	// always-on server: raids keep coming while nobody is online (less often); the results wait for the next player
+	TArray<FString> AwayNews;
+	void ShowAwayNews();
 	bool bAutoRaids = true;
 
 	// geometry
@@ -197,4 +200,5 @@ private:
 	float WaveT = 0.f, QuietT = 0.f; int32 QuietN = -1;
 	int32 RaidHumans() const;
 	bool bRaidLost = false;
+	bool bAwayGap = false;
 };

@@ -60,8 +60,6 @@ void AXeniaHUD::DrawHUD()
 		if (HostLine.IsEmpty())
 		{
 			HostLine = FString::Printf(TEXT("HOSTING - waiting for your friend.  Same Wi-Fi: %s"), *PC->LocalAddress());
-			const FString Ts = PC->TailscaleAddress();
-			if (!Ts.IsEmpty()) HostLine += FString::Printf(TEXT("   Tailscale: %s"), *Ts);
 		}
 		DrawCentered(HostLine, 44 * S, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
 		if (AXeniaPlayerController::FirewallState() != 1) DrawCentered(TEXT("Firewall not set up yet: Esc > ALLOW XENIA THROUGH FIREWALL (Windows asks, click Yes)"), 70 * S, Med, S * 0.9f, FLinearColor(1.f, 0.5f, 0.4f, 0.95f));

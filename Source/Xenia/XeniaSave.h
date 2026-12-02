@@ -33,6 +33,10 @@ public:
 	UPROPERTY() uint8 Tut = 0;
 	// integrity seal over the economy fields (see Xenia::SealOf). "" = saved by v0.3 (legacy), "TAMPERED" = edited by hand once
 	UPROPERTY() FString Seal;
+	// always-on server: a random id for this profile (sent when joining), and - on the server itself - every player's ledger
+	UPROPERTY() FString PlayerKey;
+	UPROPERTY() TMap<FString, FXeniaLedger> Ledger;
+	const FString& EnsurePlayerKey();
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
 	FString CurrentSeal() const;                    // sent along with the claim

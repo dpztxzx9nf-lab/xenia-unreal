@@ -15,6 +15,8 @@ static const FString& SlotName()
 	{
 		FString P;
 		S = FParse::Value(FCommandLine::Get(), TEXT("XeniaProfile="), P) && !P.IsEmpty() ? TEXT("XeniaProfile_") + P : TEXT("XeniaProfile");
+		// the always-on server keeps the world (base, plots, every player's ledger) in its own slot
+		if (Xenia::IsServerProcess() && P.IsEmpty()) S = TEXT("XeniaWorld");
 	}
 	return S;
 }
@@ -92,6 +94,12 @@ int32 UXeniaSave::StockpileValue() const
 }
 
 bool UXeniaSave::IsTestProfile() { return SlotName().StartsWith(TEXT("XeniaProfile_Test")); }
+
+const FString& UXeniaSave::EnsurePlayerKey()
+{
+	if (PlayerKey.IsEmpty()) { PlayerKey = FGuid::NewGuid().ToString(EGuidFormats::Digits); Store(); }
+	return PlayerKey;
+}
 
 FString& UXeniaSave::PendingNotice() { static FString S; return S; }
 

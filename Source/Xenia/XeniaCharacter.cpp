@@ -854,7 +854,38 @@ void AXeniaCharacter::SyncBank()
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
 	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; }
-	else { FXeniaProfileClaim C = S->MakeClaim(); C.Seal = S->CurrentSeal(); ServerSyncProfile(C); ServerSetTut(S->Tut); }
+	else { FXeniaProfileClaim C = S->MakeClaim(); C.Seal = S->CurrentSeal(); C.PlayerKey = S->EnsurePlayerKey(); ServerSyncProfile(C); ServerSetTut(S->Tut); }
+}
+
+// The always-on server remembers every player's economy itself (in its world save). Called when they leave, every
+// 30 s by the game mode, and when the server shuts down.
+void AXeniaCharacter::WriteLedger()
+{
+	if (!HasAuthority() || bIsBot || PlayerKey.IsEmpty() || !bProfileSynced || !Xenia::IsServerProcess()) return;
+	FXeniaLedger E;
+	E.Name = DisplayName();
+	E.Bank = { Bank[0], Bank[1], Bank[2], Bank[3] };
+	E.Carry = { Carry[0], Carry[1], Carry[2], Carry[3] };
+	E.Known = KnownGuns; E.CarryGuns = CarryGuns;
+	E.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
+	UXeniaSave::Get()->Ledger.Add(PlayerKey, E);
+	UXeniaSave::MarkDirty();
+}
+
+void AXeniaCharacter::ClientWallet_Implementation(const TArray<int32>& NewBank, const TArray<int32>& NewCarry, const FString& Msg)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers); S->Carried.SetNumZeroed(Xenia::NumOreTiers);
+	for (int32 t = 0; t < 4; ++t)
+	{
+		S->Stockpile[t] = NewBank.IsValidIndex(t) ? NewBank[t] : 0;
+		S->Carried[t] = NewCarry.IsValidIndex(t) ? NewCarry[t] : 0;
+		if (!HasAuthority()) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; }
+	}
+	UXeniaSave::Store();
+	bBaseDirty = true;
+	if (!Msg.IsEmpty()) { BaseMsg = Msg; bBaseMsgOk = true; BaseMsgT = 5.f; }
+	UE_LOG(LogTemp, Log, TEXT("XeniaWallet from server bank=%d,%d,%d,%d carry=%d,%d,%d,%d"), S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->Carried[0], S->Carried[1], S->Carried[2], S->Carried[3]);
 }
 
 // A joining client reports its own profile once. The host recomputes the profile's seal (a hand-edited save fails), caps
@@ -864,6 +895,21 @@ void AXeniaCharacter::ServerSyncProfile_Implementation(const FXeniaProfileClaim&
 {
 	if (bProfileSynced || bIsBot) return;
 	bProfileSynced = true;
+	// always-on server: a returning player gets the server's own record, whatever their local save says
+	if (Xenia::IsServerProcess() && !C.PlayerKey.IsEmpty())
+	{
+		PlayerKey = C.PlayerKey.Left(64);
+		if (const FXeniaLedger* E = UXeniaSave::Get()->Ledger.Find(PlayerKey))
+		{
+			auto At = [](const TArray<int32>& A, int32 i) { return A.IsValidIndex(i) ? FMath::Max(0, A[i]) : 0; };
+			for (int32 t = 0; t < 4; ++t) { Bank[t] = At(E->Bank, t); Carry[t] = At(E->Carry, t); VerBagOre[t] = FMath::Clamp(At(C.BagOre, t), 0, 1000000); }
+			KnownGuns = E->Known; CarryGuns = E->CarryGuns;
+			VerBagGuns = C.BagGuns; if (VerBagGuns.Num() > 24) VerBagGuns.SetNum(24);
+			ClientWallet(E->Bank, E->Carry, TEXT("Welcome back - the server kept your stockpile safe."));
+			UE_LOG(LogTemp, Log, TEXT("XeniaTrust %s server ledger: bank=%d,%d,%d,%d carry=%d,%d,%d,%d known=%d"), *DisplayName(), Bank[0], Bank[1], Bank[2], Bank[3], Carry[0], Carry[1], Carry[2], Carry[3], KnownGuns.Num());
+			return;
+		}
+	}
 	const bool bLegacy = Xenia::AcceptLegacy && C.Seal == TEXT("LEGACY");
 	const bool bOk = bLegacy || (C.Seal != TEXT("TAMPERED") && C.Seal == Xenia::SealOf(C));
 	if (!bOk)

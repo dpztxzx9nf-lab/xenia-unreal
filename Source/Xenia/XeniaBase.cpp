@@ -1016,6 +1016,9 @@ void AXeniaBase::TickRaid(float Dt)
 	{
 		if (!bAutoRaids || CoreTier < 1) return;
 		if (NextRaidAt <= 0.f) NextRaidAt = Now + 420.f;   // first one ~7 min in
+		// always-on server with nobody online: the horde still comes, but only every 30-45 minutes
+		if (Xenia::IsServerProcess() && RaidHumans() == 0 && NextRaidAt - Now < 1800.f && !bAwayGap) { NextRaidAt = Now + FMath::FRandRange(1800.f, 2700.f); bAwayGap = true; }
+		if (RaidHumans() > 0 && bAwayGap) { bAwayGap = false; NextRaidAt = FMath::Min(NextRaidAt, Now + 420.f); }
 		if (Now >= NextRaidAt) StartRaidWarning(30.f);
 		return;
 	}
@@ -1080,6 +1083,14 @@ void AXeniaBase::SpawnWave()
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid wave=%d/%d spawned=%d want=%d humans=%d scale=%.2f"), RaidWave, RaidWaves, Made, N, H, Scale);
 }
 
+void AXeniaBase::ShowAwayNews()
+{
+	if (!HasAuthority() || AwayNews.Num() == 0) return;
+	OfflineReport = FString::Printf(TEXT("WHILE EVERYONE WAS AWAY: %d Rattler raid%s hit the base (%s)"), AwayNews.Num(), AwayNews.Num() == 1 ? TEXT("") : TEXT("s"), *FString::Join(AwayNews, TEXT(", ")));
+	OfflineReportUntil = GetWorld()->GetTimeSeconds() + 14.f;
+	AwayNews.Reset();
+}
+
 void AXeniaBase::CoreDownRaid() { if (RaidState == 2) bRaidLost = true; }
 
 void AXeniaBase::EndRaid(bool bHeld)
@@ -1094,7 +1105,7 @@ void AXeniaBase::EndRaid(bool bHeld)
 		const int32 Pay[4] = { FMath::RoundToInt((40 + 25 * CoreTier) * M), FMath::RoundToInt(10 * CoreTier * M), CoreTier >= 3 ? FMath::RoundToInt(6 * CoreTier * M) : 0, CoreTier >= 4 ? FMath::RoundToInt(3 * CoreTier * M) : 0 };
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 			if (!It->bIsBot && It->IsPlayerControlled()) { for (int32 t = 0; t < 4; ++t) It->GrantOre(t, Pay[t]); It->TutEvent(4); }
-		AXeniaLootDrop::DropFor(GetWorld(), Center + FVector(0, -300, 150), bPair ? 2 : 1, bPair ? 2 : 1, bPair ? 1.f : 0.6f, TEXT("raid"));
+		if (RaidHumans() > 0) AXeniaLootDrop::DropFor(GetWorld(), Center + FVector(0, -300, 150), bPair ? 2 : 1, bPair ? 2 : 1, bPair ? 1.f : 0.6f, TEXT("raid"));
 		Res = FString::Printf(TEXT("RAID HELD!  +%s each%s"), *XeniaBase::CostText(Pay), bPair ? TEXT("  (pair bonus)") : TEXT(""));
 	}
 	else Res = TEXT("THE CORE FELL - the horde looted your buildings' stores");
@@ -1105,6 +1116,13 @@ void AXeniaBase::EndRaid(bool bHeld)
 	RaidResult = Res; RaidResultUntil = RaidNow(GetWorld()) + 8.f;
 	NextRaidAt = RaidNow(GetWorld()) + FMath::FRandRange(480.f, 600.f);
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(bHeld ? TEXT("Raid held") : TEXT("Raid lost"));
+	if (Xenia::IsServerProcess() && RaidHumans() == 0)
+	{
+		const FDateTime T = FDateTime::UtcNow();
+		AwayNews.Add(FString::Printf(TEXT("%s raid %s"), bHeld ? TEXT("held") : TEXT("LOST"), *T.ToString(TEXT("%H:%M UTC"))));
+		if (AwayNews.Num() > 6) AwayNews.RemoveAt(0);
+		bAwayGap = false;   // pick the next away gap fresh
+	}
 	SaveNow();
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid end held=%d num=%d humans=%d result=\"%s\""), bHeld ? 1 : 0, RaidNum, H, *Res);
 }

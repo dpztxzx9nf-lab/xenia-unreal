@@ -17,6 +17,9 @@ public:
 	virtual void PostLogin(APlayerController* NewPlayer) override;
 	virtual void Logout(AController* Exiting) override;
 	virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
+	virtual bool PlayerCanRestart_Implementation(APlayerController* Player) override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	bool IsServerWorld() const { return bServerWorld; }
 
 	EXeniaMode Mode = EXeniaMode::Menu;
 	void OnCharacterKilled(class AXeniaCharacter* Victim, AActor* Causer);
@@ -28,6 +31,10 @@ public:
 	float TestArmor() const { return (bCampTest || bCaveTest || bBaseTest) ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps
 private:
 	class AXeniaGameState* XGS() const;
+	bool bServerWorld = false;      // always-on headless server (-XeniaServer or a dedicated build)
+	float LedgerT = 30.f;
+	void WriteAllLedgers();
+	bool IsHeadlessHost(const AController* C) const;
 	void UpdateDuelBot();
 	void ResetDuel();
 	FVector DuelSpot(int32 I) const;

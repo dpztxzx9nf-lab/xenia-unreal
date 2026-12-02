@@ -51,6 +51,21 @@ struct FXeniaProfileClaim
 	UPROPERTY() TArray<FXeniaGun> CarriedGuns;
 	UPROPERTY() TArray<FXeniaGun> BagGuns;
 	UPROPERTY() FString Seal;              // hex, or "LEGACY" (v0.3 save, not sealed yet) or "TAMPERED"
+	UPROPERTY() FString PlayerKey;         // random id from the player's profile (not sealed); the always-on server keys its ledger on it
+};
+
+// The always-on server's own record of one player's economy. Once a player has been on the server, this - not the
+// player's local save - is the truth for their stockpile, carried ore and loot when they come back.
+USTRUCT()
+struct FXeniaLedger
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Name;
+	UPROPERTY() TArray<int32> Bank;
+	UPROPERTY() TArray<int32> Carry;
+	UPROPERTY() TArray<FXeniaGun> Known;       // guns the server has seen this player own (vouches loot loadouts)
+	UPROPERTY() TArray<FXeniaGun> CarryGuns;
+	UPROPERTY() int64 LastSeenUnix = 0;
 };
 
 // One building on a claimed plot (grid cell + edge for walls/doors). Saved in the host's profile.
@@ -104,12 +119,16 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.4");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.5");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 3;
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
 	constexpr int32 NumRegions = 6;
 	constexpr int32 Port = 7777;
+	// the always-on world: a headless server (true dedicated build, or the game run with -XeniaServer -nullrhi)
+	XENIA_API bool IsServerProcess();
+	// address the main menu's JOIN THE XENIA SERVER button uses ([/Script/Xenia.Server] Address in DefaultGame.ini, or -XeniaServerAddr=)
+	XENIA_API FString ServerAddress();
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
 
 	XENIA_API const FXeniaWeapon& Weapon(int32 I);
