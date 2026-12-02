@@ -99,7 +99,7 @@ void AXeniaPlayerController::BeginPlay()
 		SetupShowcase();
 		OpenMenu(false);
 		static bool bJoinTried = false;
-		// -XeniaServerTest=email,name: sign in through a local dev accounts service, then JOIN XENIA SERVER, unattended
+		// -XeniaServerTest=email,name: sign in through a local dev accounts service, then JOIN XENIA, unattended
 		FString ST;
 		if (!bJoinTried && FParse::Value(FCommandLine::Get(), TEXT("XeniaServerTest="), ST, false))
 		{

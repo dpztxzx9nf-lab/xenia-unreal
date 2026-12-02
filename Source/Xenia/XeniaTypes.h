@@ -135,7 +135,7 @@ namespace Xenia
 	constexpr int32 Port = 7777;
 	// the always-on world: a headless server (true dedicated build, or the game run with -XeniaServer -nullrhi)
 	XENIA_API bool IsServerProcess();
-	// address the main menu's JOIN THE XENIA SERVER button uses ([/Script/Xenia.Server] Address in DefaultGame.ini, or -XeniaServerAddr=)
+	// address the main menu's JOIN XENIA button uses ([/Script/Xenia.Server] Address in DefaultGame.ini, or -XeniaServerAddr=)
 	XENIA_API FString ServerAddress();
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
 

@@ -293,7 +293,7 @@ bool XeniaTicket::Check(const FString& Ticket, FString& OutId, FString& OutName,
 		Key.TrimStartAndEndInline();
 		UE_LOG(LogXeniaAccount, Log, TEXT("XeniaTicket key %s"), Key.IsEmpty() ? TEXT("MISSING - nobody can join") : TEXT("loaded"));
 	}
-	OutWhy = TEXT("Sign in to join the Xenia server (main menu > JOIN XENIA SERVER).");
+	OutWhy = TEXT("Sign in to join the Xenia server (main menu > JOIN XENIA).");
 	if (Key.IsEmpty() || Ticket.Len() > 400) return false;
 	int32 Dot; if (!Ticket.FindLastChar(TEXT('.'), Dot)) return false;
 	const FString Body = Ticket.Left(Dot), Sig = Ticket.Mid(Dot + 1).ToLower();
@@ -306,7 +306,7 @@ bool XeniaTicket::Check(const FString& Ticket, FString& OutId, FString& OutName,
 	int32 Diff = 0; for (int32 i = 0; i < Want.Len(); ++i) Diff |= Want[i] ^ Sig[i];
 	if (Diff != 0) return false;
 	const int64 Exp = FCString::Atoi64(*P[2]);
-	if (Exp < FDateTime::UtcNow().ToUnixTimestamp()) { OutWhy = TEXT("Your sign-in ticket expired. Click JOIN XENIA SERVER again."); return false; }
+	if (Exp < FDateTime::UtcNow().ToUnixTimestamp()) { OutWhy = TEXT("Your sign-in ticket expired. Click JOIN XENIA again."); return false; }
 	TArray<uint8> NameBytes; NameBytes.SetNumZeroed(P[3].Len() / 2);
 	HexToBytes(P[3], NameBytes.GetData());
 	NameBytes.Add(0);
