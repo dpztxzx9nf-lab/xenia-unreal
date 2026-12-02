@@ -6,8 +6,8 @@ if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming";
 . "$u\verify_idle.ps1"
 Wait-Idle
 if (-not $Keep) { Remove-Item "$u\Xenia\Saved\SaveGames\XeniaProfile_Test.sav" -ErrorAction SilentlyContinue }
-$shots = $Shots.Split(",") | % { [int]$_ } | ? { $_ -lt $Seconds }
-$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaProfile=Test -XeniaBaseTest $Args2" -Seconds $Seconds -ShotAt $shots -Tag $Tag -ResX 1600 -ResY 900 2>&1
+$shotList = $Shots.Split(",") | % { [int]$_ } | ? { $_ -lt $Seconds }
+$null = & "$u\fastiter\Invoke-PlayGame.ps1" -GameArgs "-XeniaProfile=Test -XeniaBaseTest $Args2" -Seconds $Seconds -ShotAt $shotList -Tag $Tag -ResX 1600 -ResY 900 2>&1
 $log = "$u\Xenia\Saved\Logs\Xenia.log"
 Select-String $log -Pattern 'XeniaBase|Error|Ensure|Assertion|Accessed None' | ? { $_.Line -notmatch 'UnifiedErrorTest|XeniaBase collect' } | % Line | % { $_.Substring([Math]::Min(30,$_.Length)) } | select -First 150
 "collect_lines=" + (Select-String $log -Pattern 'XeniaBase collect').Count
