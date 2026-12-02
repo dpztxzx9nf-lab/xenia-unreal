@@ -98,6 +98,8 @@ namespace Xenia
 
 	XENIA_API const FXeniaWeapon& Weapon(int32 I);
 	XENIA_API const TCHAR* PerkName(int32 I);
+	XENIA_API const TArray<TPair<FString, FString>>& Controls();   // key, what it does (H card + Esc menu)
+	XENIA_API FString ObjectiveName(int32 Step);
 	XENIA_API const TCHAR* PerkBlurb(int32 I);
 	XENIA_API FLinearColor SuitColor(int32 I);
 	XENIA_API FLinearColor AccentColor(int32 I);

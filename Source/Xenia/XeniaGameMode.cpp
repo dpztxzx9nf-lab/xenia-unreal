@@ -810,7 +810,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
-	if (!P || !B || P->bDead || BaseT < 4.f || BaseStepT > 0.f || (BaseStep >= 1000 && BaseStep < 2000)) return;
+	if (!P || !B || P->bDead || BaseT < 4.f || BaseStepT > 0.f || (BaseStep >= 1000 && BaseStep < 1900)) return;
 	BaseStepT = 0.6f;
 	FString Msg;
 	auto Log = [&](const TCHAR* What, bool bOk) { UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest step=%d t=%.0f %s ok=%d msg=\"%s\" bank=%d,%d,%d,%d"), BaseStep, BaseT, What, bOk ? 1 : 0, *Msg, P->Bank[0], P->Bank[1], P->Bank[2], P->Bank[3]); };
@@ -820,7 +820,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 		P->TeleportTo(G + FVector(0, 0, 110), FRotator(0, Yaw, 0)); PC->SetControlRotation(FRotator(-12, Yaw, 0));
 	};
 	auto Build = [&](uint8 T, int32 X, int32 Y, uint8 R) { const bool bOk = B->TryBuild(P, T, X, Y, R, Msg); Log(*FString::Printf(TEXT("build %s %d,%d r%d"), Def(T).Name, X, Y, R), bOk); return bOk; };
-	if (BaseStep >= 2000) { TickRaidTest(P, PC, B); return; }
+	if (BaseStep >= 1900) { TickRaidTest(P, PC, B); return; }
 	if (BaseStep >= 500 && BaseStep < 1000)
 	{
 		// second run: the base came back from the save; walk the producers to collect what piled up offline
@@ -918,7 +918,7 @@ void AXeniaGameMode::TickBaseTest(float Dt)
 		break;
 	}
 	default:
-		if (bRaidTest && K == 19) { BaseStep = 2000; return; }   // -XeniaRaidTest: raid, repairs and the death bag instead
+		if (bRaidTest && K == 19) { BaseStep = 1900; return; }   // -XeniaRaidTest: raid, repairs and the death bag instead
 		if (K < 19 + 75) { ++BaseStep; return; }   // ~45 s: production builds up, turrets work
 		// walk to each producer to collect
 		if (K == 19 + 75) { for (AXeniaPiece* Pc : B->Pieces) if (Pc && Pc->Type == P_Drill) { Msg = FString::Printf(TEXT("stored=%.1f"), Pc->StoredTotal()); Log(TEXT("drill before collect"), true); Stand(Pc->CellX + 1, Pc->CellY, 180.f); break; } }
@@ -953,10 +953,18 @@ void AXeniaGameMode::TickRaidTest(AXeniaCharacter* P, APlayerController* PC, AXe
 		P->SetActorRotation(FRotator(0, R.Yaw, 0)); PC->SetControlRotation(R);
 	};
 	const int32 S = BaseStep;
+	// first-session objective chain on a fresh profile: mine -> (camp) -> claim -> build -> raid
+	if (S < 2000)
+	{
+		if (S == 1900) { P->Tut = 0; P->TutMined = 0; P->AddOre(45, 0); L(TEXT("tut reset, mined 45")); }
+		if (S == 1902) { L(FString::Printf(TEXT("tut after mining=%d (want 1)"), P->Tut)); P->TutEvent(1); }
+		if (S == 1905) { L(FString::Printf(TEXT("tut after camp+claim+build=%d (want 4)"), P->Tut)); BaseStep = 2000; return; }
+		++BaseStep; return;
+	}
 	if (S == 2000) { BaseView(P, PC, B); L(TEXT("before raid ") + Pieces()); B->StartRaidWarning(8.f); ++BaseStep; return; }
 	if (S < 2900)
 	{
-		if (B->RaidState == 0 && !B->RaidResult.IsEmpty()) { L(FString::Printf(TEXT("raid over result=\"%s\" raids=%d %s"), *B->RaidResult, B->RaidNum, *Pieces())); BaseStep = 2900; return; }
+		if (B->RaidState == 0 && !B->RaidResult.IsEmpty()) { L(FString::Printf(TEXT("raid over result=\"%s\" raids=%d %s tut=%d"), *B->RaidResult, B->RaidNum, *Pieces(), P->Tut)); BaseStep = 2900; return; }
 		if ((S - 2001) % 10 == 0) L(FString::Printf(TEXT("raid state=%d wave=%d/%d left=%d night=%.2f %s"), B->RaidState, B->RaidWave, B->RaidWaves, B->RaidLeft, B->Night, *Pieces()));
 		if (S - 2001 > 420) { L(TEXT("raid timeout (test)")); BaseStep = 2900; return; }
 		++BaseStep; return;
@@ -984,7 +992,9 @@ void AXeniaGameMode::TickRaidTest(AXeniaCharacter* P, APlayerController* PC, AXe
 	case 3000: StandAt(Off, Off + FVector(1000, 0, 0)); BankBefore = P->Bank[0]; L(TEXT("off the plot")); break;
 	case 3001: P->AddOre(40, 0); P->AddOre(12, 1); AXeniaLootDrop::DropFor(GetWorld(), P->GetActorLocation() + FVector(60, 0, -60), 2, 1, 1.f, TEXT("bagtest")); L(TEXT("mined 40 Fe + 12 Co, gun dropped at feet")); break;
 	case 3004: L(FString::Printf(TEXT("carrying guns=%d"), P->CarryGuns.Num())); UGameplayStatics::ApplyDamage(P, 99999.f, nullptr, nullptr, nullptr); break;
-	case 3005: { int32 N = 0; FString W; for (TActorIterator<AXeniaBag> It(GetWorld()); It; ++It) { ++N; W = It->Contents(); } L(FString::Printf(TEXT("died bags=%d contents=\"%s\" marker=%d dead=%d"), N, *W, P->BagUntil > 0.f ? 1 : 0, P->bDead ? 1 : 0)); break; }
+	case 3005: { int32 N = 0; FString W; for (TActorIterator<AXeniaBag> It(GetWorld()); It; ++It) { ++N; W = It->Contents(); } L(FString::Printf(TEXT("died bags=%d contents=\"%s\" marker=%d dead=%d"), N, *W, P->BagUntil > 0.f ? 1 : 0, P->bDead ? 1 : 0));
+		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaBagQuit"))) { UE_LOG(LogXenia, Log, TEXT("XeniaBaseTest done (bag left out for the restore check)")); BaseStep = 1000; return; }
+		break; }
 	case 3012: L(FString::Printf(TEXT("respawned at=%s onplot=%d"), *P->GetActorLocation().ToCompactString(), B->OnPlot(P->GetActorLocation(), 300.f) ? 1 : 0)); StandAt((FVector)P->BagAt + FVector(-1400, 300, 0), (FVector)P->BagAt); break;   // look at the bag (screenshot)
 	case 3020: StandAt((FVector)P->BagAt, (FVector)P->BagAt + FVector(500, 0, 0)); break;
 	case 3023: { int32 N = 0; for (TActorIterator<AXeniaBag> It(GetWorld()); It; ++It) ++N; L(FString::Printf(TEXT("recovered bags_left=%d guns=%d marker=%d"), N, P->CarryGuns.Num(), P->BagUntil > 0.f ? 1 : 0)); break; }

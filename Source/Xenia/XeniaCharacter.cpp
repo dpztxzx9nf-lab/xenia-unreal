@@ -133,6 +133,8 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaCharacter, bIsBot);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Bank, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Carry, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, Tut, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, TutMined, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagAt, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagUntil, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BagWhat, COND_OwnerOnly);
@@ -295,6 +297,7 @@ void AXeniaCharacter::SetupPlayerInputComponent(UInputComponent* IC)
 	IC->BindKey(EKeys::SpaceBar, IE_Released, this, &AXeniaCharacter::JumpUp);
 	// base building
 	IC->BindKey(EKeys::B, IE_Pressed, this, &AXeniaCharacter::ToggleBuild);
+	IC->BindKey(EKeys::H, IE_Pressed, this, &AXeniaCharacter::ToggleHelp);
 	IC->BindKey(EKeys::Q, IE_Pressed, this, &AXeniaCharacter::BuildNext);
 	IC->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AXeniaCharacter::BuildPrev);
 	IC->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AXeniaCharacter::BuildNext);
@@ -568,6 +571,7 @@ void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 	Ore += N * Xenia::OreValue(Tier);
 	LastOreGain = N; LastOreTier = Tier; OrePop = 1.2f;
 	if (bIsBot || !IsPlayerControlled()) return;
+	TutMined += N;
 	// in worlds with bases, ore is carried until you're back on your plot (and drops in your bag if you go down)
 	if (AXeniaBase::Get(GetWorld())) { Carry[Tier] += N; ClientCarryOre((uint8)Tier, N); }
 	else { Bank[Tier] += N; ClientBankOre((uint8)Tier, N); }
@@ -714,6 +718,7 @@ void AXeniaCharacter::Tick(float Dt)
 	HurtDirT = FMath::Max(0.f, HurtDirT - Dt);
 	HurtSndT -= Dt;
 	BaseMsgT -= Dt; PlaceCd -= Dt;
+	if (IsLocallyControlled() && !bIsBot) TickLocal(Dt);
 	if (bBuild && IsLocallyControlled()) TickBuild(Dt);
 	else if (Ghost) Ghost->SetActorHiddenInGame(true);
 
@@ -724,6 +729,7 @@ void AXeniaCharacter::Tick(float Dt)
 		else
 		{
 			TickDeposit(Dt);
+			TickTut(Dt);
 			Regen -= Dt;
 			if (Regen <= 0.f) Health = FMath::Min(MaxHealth, Health + (Loadout.Perk == 3 ? 24.f : 12.f) * Dt);
 		}
@@ -829,8 +835,8 @@ void AXeniaCharacter::SyncBank()
 	UXeniaSave* S = UXeniaSave::Get();
 	S->Stockpile.SetNumZeroed(Xenia::NumOreTiers);
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
-	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; }
-	else { ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->Carried[0], S->Carried[1], S->Carried[2], S->Carried[3]); ServerSyncCarryGuns(S->CarriedGuns); }
+	if (HasAuthority()) { for (int32 t = 0; t < 4; ++t) { Bank[t] = S->Stockpile[t]; Carry[t] = S->Carried[t]; } CarryGuns = S->CarriedGuns; Tut = S->Tut; }
+	else { ServerSyncBank(S->Stockpile[0], S->Stockpile[1], S->Stockpile[2], S->Stockpile[3], S->Carried[0], S->Carried[1], S->Carried[2], S->Carried[3]); ServerSyncCarryGuns(S->CarriedGuns); ServerSetTut(S->Tut); }
 }
 
 // trust model as for loot: the client reports its own stockpile; the server only spends what it was told
@@ -1162,17 +1168,21 @@ void AXeniaCharacter::DropBag()
 	if (!Bag) return;
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const int32 Was[4] = { Carry[0], Carry[1], Carry[2], Carry[3] };
 	for (int32 t = 0; t < 4; ++t) { Bag->Ore[t] = Carry[t]; Carry[t] = 0; }
 	Bag->Guns = CarryGuns; Bag->NumGuns = CarryGuns.Num(); CarryGuns.Reset();
 	Bag->Owner = this; Bag->OwnerName = DisplayName(); Bag->ExpireAt = Now + AXeniaBag::BagSeconds;
 	LastBag = Bag; BagAt = At; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
 	UE_LOG(LogTemp, Log, TEXT("XeniaBag dropped owner=%s at=%s contents=%s"), *DisplayName(), *At.ToCompactString(), *BagWhat);
-	ClientBagDropped(BagWhat);
+	ClientBagDropped(BagWhat, Was[0], Was[1], Was[2], Was[3], Bag->Guns, At);
 }
 
-void AXeniaCharacter::ClientBagDropped_Implementation(const FString& What)
+void AXeniaCharacter::ClientBagDropped_Implementation(const FString& What, int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns, FVector At)
 {
 	UXeniaSave* S = UXeniaSave::Get();
+	// remember the bag in your own profile: if you quit before getting it back, it's put back next time
+	S->BagOre = { A, B, C, D }; S->BagGuns = Guns; S->BagLoc = At; S->BagLeft = AXeniaBag::BagSeconds;
+	bBagRestoreSent = true;
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
 	for (int32& V : S->Carried) V = 0;
 	bool bLostEquipped = false;
@@ -1203,6 +1213,7 @@ void AXeniaCharacter::ClientRecoverBag_Implementation(int32 A, int32 B, int32 C,
 	const int32 V[4] = { A, B, C, D };
 	for (int32 t = 0; t < 4; ++t) S->Carried[t] += V[t];
 	for (const FXeniaGun& G : Guns) { S->Armory.Add(G); S->CarriedGuns.Add(G); }
+	S->BagOre.Reset(); S->BagGuns.Reset(); S->BagLeft = 0.f;
 	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) Carry[t] = S->Carried[t];
 	UXeniaSave::Store();
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->KillConfirm, GetActorLocation(), 0.7f, 0.f);
@@ -1211,4 +1222,108 @@ void AXeniaCharacter::ClientRecoverBag_Implementation(int32 A, int32 B, int32 C,
 void AXeniaCharacter::ClearBagMarker(AXeniaBag* B)
 {
 	if (LastBag.Get() == B) { BagUntil = 0.f; BagWhat.Reset(); }
+}
+
+void AXeniaCharacter::EndPlay(const EEndPlayReason::Type Why)
+{
+	// the owner left: their bag is saved on their own PC and comes back with them, so don't leave a copy here
+	if (HasAuthority() && !IsLocallyControlled()) if (AXeniaBag* Bag = LastBag.Get()) Bag->Destroy();
+	if (IsLocallyControlled() && !bIsBot) UXeniaSave::Store();
+	Super::EndPlay(Why);
+}
+
+void AXeniaCharacter::ServerRestoreBag_Implementation(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns, FVector At, float Left)
+{
+	const int32 In[4] = { A, B, C, D };
+	RestoreBag(In, Guns, At, Left);
+}
+
+void AXeniaCharacter::RestoreBag(const int32 In[4], const TArray<FXeniaGun>& Guns, const FVector& At, float Left)
+{
+	if (!HasAuthority() || LastBag.IsValid() || !AXeniaBase::Get(GetWorld())) return;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AXeniaBag* Bag = GetWorld()->SpawnActor<AXeniaBag>(AXeniaBag::StaticClass(), FTransform(At), SP);
+	if (!Bag) return;
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	for (int32 t = 0; t < 4; ++t) Bag->Ore[t] = FMath::Clamp(In[t], 0, 100000);
+	Bag->Guns = Guns; Bag->NumGuns = Guns.Num();
+	Bag->Owner = this; Bag->OwnerName = DisplayName(); Bag->ExpireAt = Now + FMath::Clamp(Left, 60.f, AXeniaBag::BagSeconds);
+	LastBag = Bag; BagAt = At; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
+	UE_LOG(LogTemp, Log, TEXT("XeniaBag restored owner=%s at=%s left=%.0f contents=%s"), *DisplayName(), *At.ToCompactString(), Bag->ExpireAt - Now, *BagWhat);
+	ClientBaseMsg(FString::Printf(TEXT("Your bag from last time is still out there (%s)"), *BagWhat), true);
+}
+
+// owner side: keep the saved bag's remaining time current (so a quit pauses it), and drop it once it's gone
+void AXeniaCharacter::TickLocal(float Dt)
+{
+	BagSaveT -= Dt;
+	if (BagSaveT > 0.f) return;
+	BagSaveT = 2.f;
+	UXeniaSave* S = UXeniaSave::Get();
+	// a bag left out there last time: put it back once the world (and its base) is up
+	if (!bBagRestoreSent && S->BagLeft > 5.f && S->BagOre.Num() == 4 && AXeniaBase::Get(GetWorld()))
+	{
+		bBagRestoreSent = true;
+		UE_LOG(LogTemp, Log, TEXT("XeniaBag restore request left=%.0f"), S->BagLeft);
+		if (HasAuthority()) RestoreBag(S->BagOre.GetData(), S->BagGuns, S->BagLoc, S->BagLeft);
+		else ServerRestoreBag(S->BagOre[0], S->BagOre[1], S->BagOre[2], S->BagOre[3], S->BagGuns, S->BagLoc, S->BagLeft);
+		return;
+	}
+	if (S->BagLeft <= 0.f || BagUntil <= 0.f) return;
+	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+	const float Left = BagUntil - (GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds());
+	if (Left <= 0.f) { S->BagOre.Reset(); S->BagGuns.Reset(); S->BagLeft = 0.f; UXeniaSave::Store(); return; }
+	S->BagLeft = Left; UXeniaSave::MarkDirty();
+}
+
+void AXeniaCharacter::ServerSetTut_Implementation(uint8 N) { Tut = FMath::Min<uint8>(N, 5); }
+
+void AXeniaCharacter::TutEvent(int32 Step)
+{
+	if (HasAuthority() && !bIsBot && Tut == Step) TutAdvance();
+}
+
+void AXeniaCharacter::TutAdvance()
+{
+	const int32 Done = Tut;
+	Tut = FMath::Min(Tut + 1, 5);
+	FString Msg = FString::Printf(TEXT("OBJECTIVE DONE: %s"), *Xenia::ObjectiveName(Done));
+	if (Done == 1) { GrantOre(1, 12); Msg += TEXT("  +12 CO (enough for a turret)"); }
+	if (Done == 2) { GrantOre(0, 30); Msg += TEXT("  +30 FE to build with"); }
+	if (Done == 4) Msg = TEXT("ALL OBJECTIVES DONE - keep upgrading, the nights get harder");
+	UE_LOG(LogTemp, Log, TEXT("XeniaTut %s step=%d -> %d"), *DisplayName(), Done, (int32)Tut);
+	ClientTut(Tut, Msg);
+}
+
+void AXeniaCharacter::ClientTut_Implementation(uint8 N, const FString& Msg)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	S->Tut = N; UXeniaSave::Store();
+	BaseMsg = Msg; bBaseMsgOk = true; BaseMsgT = 6.f;
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->KillConfirm, GetActorLocation(), 0.9f, 0.f);
+}
+
+void AXeniaCharacter::TickTut(float Dt)
+{
+	TutT -= Dt;
+	if (TutT > 0.f || bIsBot || !IsPlayerControlled() || Tut >= 5) return;
+	TutT = 0.5f;
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B) return;
+	if (Tut == 0 && TutMined >= TutMineGoal) { TutAdvance(); return; }
+	if (Tut == 2 && B->bClaimed) { TutAdvance(); return; }
+	if (Tut == 3 && B->bClaimed)
+	{
+		int32 Walls = 0, Turrets = 0;
+		for (const AXeniaPiece* X : B->Pieces) if (X) { Walls += (X->Type == XeniaBase::P_Wall || X->Type == XeniaBase::P_Door); Turrets += X->Type == XeniaBase::P_Turret; }
+		if (Walls >= 4 && Turrets >= 1) { TutAdvance(); return; }
+	}
+	// the first Rattler night comes soon after the defenses are up (instead of the usual 7 minutes)
+	if (Tut == 4 && B->bClaimed && B->bAutoRaids && B->RaidState == 0)
+	{
+		const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+		const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+		if (B->NextRaidAt <= 0.f || B->NextRaidAt > Now + 120.f) B->NextRaidAt = Now + 120.f;
+	}
 }

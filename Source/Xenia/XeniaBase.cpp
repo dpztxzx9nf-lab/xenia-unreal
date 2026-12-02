@@ -996,6 +996,7 @@ void AXeniaBase::StartRaidWarning(float Seconds)
 	RaidState = 1; RaidAt = RaidNow(GetWorld()) + Seconds; RaidWave = 0; bRaidLost = false; Raiders.Reset();
 	const int32 H = FMath::Max(1, RaidHumans());
 	RaidWaves = CoreTier >= 3 || H >= 2 ? 3 : 2;
+	if (RaidNum == 0 && CoreTier < 3) RaidWaves = 2;   // the very first night is a gentle one
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>())
 	{
 		GS->Banner = TEXT("RATTLER NIGHT - a horde is coming for your base"); GS->BannerUntil = GS->GetServerWorldTimeSeconds() + 6.f;
@@ -1044,6 +1045,7 @@ void AXeniaBase::SpawnWave()
 	const bool bPair = H >= 2;
 	// scaled for 1 or 2 players: more of them for a pair (and the co-op toughness scale on top)
 	int32 N = FMath::RoundToInt((3.f + 1.5f * CoreTier + 0.5f * FMath::Min(RaidNum, 6) + RaidWave) * (bPair ? 1.6f : 1.f));
+	if (RaidNum <= 1) N = FMath::RoundToInt(N * 0.7f);   // first night: fewer of them (a fresh base has 4 walls and a turret)
 	N = FMath::Clamp(N, 3, 16);
 	const float Scale = GM->RattlerScale();
 	const float R0 = (XeniaBase::PlotHalf(CoreTier) + 9) * XeniaBase::Cell;
@@ -1091,7 +1093,7 @@ void AXeniaBase::EndRaid(bool bHeld)
 		const float M = (1.f + 0.25f * FMath::Min(RaidNum - 1, 4)) * (bPair ? 1.5f : 1.f);
 		const int32 Pay[4] = { FMath::RoundToInt((40 + 25 * CoreTier) * M), FMath::RoundToInt(10 * CoreTier * M), CoreTier >= 3 ? FMath::RoundToInt(6 * CoreTier * M) : 0, CoreTier >= 4 ? FMath::RoundToInt(3 * CoreTier * M) : 0 };
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
-			if (!It->bIsBot && It->IsPlayerControlled()) for (int32 t = 0; t < 4; ++t) It->GrantOre(t, Pay[t]);
+			if (!It->bIsBot && It->IsPlayerControlled()) { for (int32 t = 0; t < 4; ++t) It->GrantOre(t, Pay[t]); It->TutEvent(4); }
 		AXeniaLootDrop::DropFor(GetWorld(), Center + FVector(0, -300, 150), bPair ? 2 : 1, bPair ? 2 : 1, bPair ? 1.f : 0.6f, TEXT("raid"));
 		Res = FString::Printf(TEXT("RAID HELD!  +%s each%s"), *XeniaBase::CostText(Pay), bPair ? TEXT("  (pair bonus)") : TEXT(""));
 	}

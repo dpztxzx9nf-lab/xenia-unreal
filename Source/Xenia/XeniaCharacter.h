@@ -15,6 +15,7 @@ class XENIA_API AXeniaCharacter : public ACharacter
 public:
 	AXeniaCharacter();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Why) override;
 	virtual void Tick(float Dt) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* IC) override;
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
@@ -54,6 +55,13 @@ public:
 	void ClearBagMarker(class AXeniaBag* B);
 	void DropBag();
 	void TickDeposit(float Dt);
+	// first-session objectives (server drives, owner sees; saved in the player's own profile)
+	UPROPERTY(Replicated) uint8 Tut = 0;
+	UPROPERTY(Replicated) int32 TutMined = 0;
+	static constexpr int32 TutMineGoal = 40;
+	void TutEvent(int32 Step);   // camp cleared (1), raid held (4)
+	bool bHelpCard = false;      // H
+	void RestoreBag(const int32 In[4], const TArray<FXeniaGun>& Guns, const FVector& At, float Left);
 	float DepositT = 0.f;
 	UPROPERTY(Replicated) float EmberT = 0.f;                // Charged Rounds active (seconds left)
 
@@ -123,7 +131,10 @@ public:
 	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G, bool bCarry);
 	UFUNCTION(Client, Reliable) void ClientCarryOre(uint8 Tier, int32 N);
 	UFUNCTION(Client, Reliable) void ClientDeposit();
-	UFUNCTION(Client, Reliable) void ClientBagDropped(const FString& What);
+	UFUNCTION(Client, Reliable) void ClientBagDropped(const FString& What, int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns, FVector At);
+	UFUNCTION(Server, Reliable) void ServerRestoreBag(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns, FVector At, float Left);
+	UFUNCTION(Server, Reliable) void ServerSetTut(uint8 N);
+	UFUNCTION(Client, Reliable) void ClientTut(uint8 N, const FString& Msg);
 	UFUNCTION(Client, Reliable) void ClientRecoverBag(int32 A, int32 B, int32 C, int32 D, const TArray<FXeniaGun>& Guns);
 	UFUNCTION(Server, Reliable) void ServerSyncCarryGuns(const TArray<FXeniaGun>& Guns);
 	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
@@ -145,6 +156,8 @@ public:
 	void SetPreviewPose();
 
 private:
+	void TickTut(float Dt); void TutAdvance(); void TickLocal(float Dt); void ToggleHelp() { bHelpCard = !bHelpCard; }
+	float TutT = 0.f, BagSaveT = 0.f; bool bBagRestoreSent = false;
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
 	void Move(float F, float R); void LookX(float V); void LookY(float V);
 	void FireDown() { if (bBuild) { PlaceNow(); return; } bFiring = true; }

@@ -148,3 +148,29 @@ int32 OreValue(int32 T) { static const int32 V[NumOreTiers] = { 1, 3, 8, 20 }; r
 float OreNodeHealth(int32 T) { static const float V[NumOreTiers] = { 300.f, 420.f, 560.f, 750.f }; return V[FMath::Clamp(T, 0, NumOreTiers - 1)]; }
 int32 OreTierForDepth(float DepthCm) { return DepthCm < 400.f ? 0 : DepthCm < 1300.f ? 1 : DepthCm < 2300.f ? 2 : 3; }
 }
+
+const TArray<TPair<FString, FString>>& Xenia::Controls()
+{
+	static const TArray<TPair<FString, FString>> C = {
+		{ TEXT("WASD"), TEXT("move") }, { TEXT("Mouse"), TEXT("aim / look") }, { TEXT("Space"), TEXT("jump") }, { TEXT("Shift"), TEXT("sprint") },
+		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click / E"), TEXT("mining beam; repairs your base pieces") },
+		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your bag") }, { TEXT("Tab"), TEXT("scores") },
+		{ TEXT("B"), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), TEXT("pick a piece      R  rotate      X  remove") },
+		{ TEXT("F"), TEXT("base menu on your plot: upgrades, repair all, forge") },
+		{ TEXT("H"), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (invite cousin, loadout, quit)") },
+	};
+	return C;
+}
+
+FString Xenia::ObjectiveName(int32 Step)
+{
+	switch (Step)
+	{
+	case 0: return TEXT("Mine ore");
+	case 1: return TEXT("Clear a Rattler camp");
+	case 2: return TEXT("Claim a plot");
+	case 3: return TEXT("Build defenses");
+	case 4: return TEXT("Survive a Rattler night");
+	default: return TEXT("Done");
+	}
+}

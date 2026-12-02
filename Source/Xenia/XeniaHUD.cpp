@@ -202,20 +202,51 @@ void AXeniaHUD::DrawHUD()
 
 	if (PC && PC->bMapOpen) DrawMapOverlay(P, S);
 
-	// controls (top-left), fades after 20 s
-	if (HelpT < 22.f)
+	// first-session objective (top-left)
+	const AXeniaBase* OB = AXeniaBase::Get(GetWorld());
+	float OY = 18 * S;
+	if (!bDuel && OB && P->Tut < 5)
 	{
-		const float A = FMath::Clamp(22.f - HelpT, 0.f, 1.f);
-		const TCHAR* Lines[] = {
-			TEXT("XENIA"),
-			TEXT("WASD move   Mouse aim   Space jump   Shift sprint"),
-			TEXT("Left click  shoot (also mines ore)"),
-			TEXT("Right click / E  mining beam"),
-			TEXT("M  map     Esc  menu"),
-			TEXT("B  build your base     F  base menu (on your plot)"),
-		};
-		for (int32 i = 0; i < 6; ++i)
-			DrawText(Lines[i], FLinearColor(1, 1, 1, A), 24 * S, (18 + i * 30) * S, Med, S * (i == 0 ? 1.5f : 1.2f));
+		FString Line, Hint;
+		switch (P->Tut)
+		{
+		case 0: Line = FString::Printf(TEXT("Mine ore  %d / %d"), FMath::Min(P->TutMined, (int32)AXeniaCharacter::TutMineGoal), (int32)AXeniaCharacter::TutMineGoal); Hint = TEXT("Hold right click (or E) on glowing rocks"); break;
+		case 1: Line = TEXT("Clear a Rattler camp"); Hint = TEXT("Red diamonds on the map (M). Kill the pack and its Alpha"); break;
+		case 2: Line = TEXT("Claim a plot"); Hint = TEXT("Go to a green cross on the map (M), press B, then click"); break;
+		case 3:
+		{
+			int32 Walls = 0, Turrets = 0;
+			for (const AXeniaPiece* X : OB->Pieces) if (X) { Walls += (X->Type == XeniaBase::P_Wall || X->Type == XeniaBase::P_Door); Turrets += X->Type == XeniaBase::P_Turret; }
+			Line = FString::Printf(TEXT("Build defenses  walls %d/4  turret %d/1"), FMath::Min(Walls, 4), FMath::Min(Turrets, 1)); Hint = TEXT("B for build mode, mouse wheel picks a piece, click to place");
+			break;
+		}
+		default:
+			Line = TEXT("Survive a Rattler night");
+			Hint = OB->RaidState == 0 && OB->NextRaidAt > Now ? FString::Printf(TEXT("They come in %d:%02d - stay near your base, beam walls to repair"), FMath::FloorToInt(OB->NextRaidAt - Now) / 60, FMath::FloorToInt(OB->NextRaidAt - Now) % 60) : TEXT("Defend the core. Beam damaged walls to repair them");
+		}
+		DrawRect(FLinearColor(0, 0, 0, 0.45f), 14 * S, OY - 6 * S, 560 * S, 92 * S);
+		DrawText(FString::Printf(TEXT("OBJECTIVE %d/5"), P->Tut + 1), FLinearColor(1.f, 0.6f, 0.2f), 24 * S, OY, Med, S * 0.95f);
+		DrawText(Line, FLinearColor::White, 24 * S, OY + 22 * S, Med, S * 1.35f);
+		DrawText(Hint, FLinearColor(0.8f, 0.85f, 0.9f), 24 * S, OY + 56 * S, Med, S * 0.95f);
+		OY += 96 * S;
+	}
+	DrawText(TEXT("H  controls"), FLinearColor(1, 1, 1, 0.55f), 24 * S, OY, Med, S * 0.9f);
+
+	// controls card: H, and on its own for the first 15 s of a brand-new profile
+	if (P->bHelpCard || (HelpT < 15.f && P->Tut == 0 && !bDuel))
+	{
+		const TArray<TPair<FString, FString>>& C = Xenia::Controls();
+		const float CW = 760 * S, RowH = 34 * S, CH = (90 + C.Num() * 34) * S;
+		const float X0 = (W - CW) * 0.5f, Y0 = (H - CH) * 0.42f;
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.04f, 0.82f), X0, Y0, CW, CH);
+		DrawRect(FLinearColor(1.f, 0.55f, 0.15f, 0.9f), X0, Y0, CW, 4 * S);
+		DrawText(TEXT("CONTROLS"), FLinearColor(1.f, 0.6f, 0.2f), X0 + 28 * S, Y0 + 18 * S, Big, S * 1.1f);
+		for (int32 i = 0; i < C.Num(); ++i)
+		{
+			DrawText(C[i].Key, FLinearColor(0.4f, 0.9f, 1.f), X0 + 28 * S, Y0 + (66 * S) + i * RowH, Med, S * 1.15f);
+			DrawText(C[i].Value, FLinearColor::White, X0 + 250 * S, Y0 + (66 * S) + i * RowH, Med, S * 1.15f);
+		}
+		DrawText(P->bHelpCard ? TEXT("H to close") : TEXT("H any time to see this again"), FLinearColor(1, 1, 1, 0.6f), X0 + 28 * S, Y0 + CH - 26 * S, Med, S * 0.9f);
 	}
 }
 
