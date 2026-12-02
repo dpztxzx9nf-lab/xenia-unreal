@@ -1,13 +1,13 @@
-HOW TO PLAY XENIA  (version 0.7)
+HOW TO PLAY XENIA  (version 0.8)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
 There is nothing to host and nothing to set up.
 
 1. INSTALL (5 minutes)
-   - Download Xenia-v0.7.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
+   - Download Xenia-v0.8.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
    - Right-click it > Extract All... > pick a folder such as C:\Games > Extract.
-   - Open the Xenia-v0.7 folder and double-click Xenia.exe.
+   - Open the Xenia-v0.8 folder and double-click Xenia.exe.
    - You only do this once. From v0.7 on, Xenia UPDATES ITSELF: when a new
      version is out, the main menu says so, Xenia closes, installs it and
      opens again by itself (a minute or two). Your progress is never touched.
@@ -30,15 +30,30 @@ There is nothing to host and nothing to set up.
 3. IN THE GAME
    - H shows the controls. Esc is the menu.
    - Right click (or left trigger) aims. R (or X on a controller) reloads.
-     Rounds drop from Rattlers and camps; craft more at a Workbench (F menu).
+     Rounds drop from Rattlers and camps; craft more at a Gear Bench (F menu).
+   - NEW IN 0.8 - REAL ITEMS: what you carry is what you have.
+     1-6 or the mouse wheel pick a hotbar slot: guns, heals (Med Kit, Stim,
+     Shield Cell) and gadgets (Grenade, Deployable Cover). Click to use a
+     heal or gadget. Tab opens your inventory (backpack, Storage Crate,
+     Gear Bench and who's online).
+   - Slot 1 is INSURED: it never drops. Everything else you carry goes in your
+     LOOT CAPSULE (glowing cyan, marked on the map) when you go down.
+   - Build a STORAGE CRATE at base (B) to keep spare items safe. At the
+     GEAR BENCH you craft heals and gadgets, fit attachments (Extended Mag,
+     Grip, Scope), upgrade a gun's rarity, make your backpack bigger and save
+     your hotbar as a loadout blueprint (RESTOCK refills it from the crate,
+     or crafts what's missing).
+   - New players are PROTECTED from other players for their first hour of
+     play. Shooting at another player ends your protection early.
    - Follow the OBJECTIVE box (top left): mine ore, clear a Rattler camp,
      claim a plot, build walls and a turret, then survive a Rattler night.
    - Mined ore is carried until you walk back onto the base. If you die it
-     drops in a bag (orange light pillar): run back and grab it within 5:00.
+     goes in your loot capsule: run back and grab it within 5:00. If nobody
+     opens it in time it seals and goes home to your Storage Crate.
    - PvP IS ON outside the SAFE ZONE (32 m round the landing site; the top of
      the screen says which one you're in). Other players can shoot you out
-     there, and if one of them gets you, anyone can take the ore in your bag
-     (your guns always come back to you). Guns hit with their normal numbers
+     there, and if one of them gets you, whoever opens your loot capsule takes
+     what's in it. Guns hit with their normal numbers
      in PvP: loot rarity, Charged Rounds and plating don't count.
    - Switching guns doesn't refill the magazine: each gun keeps what's left
      in it, and a new gun reloads on the clock from your reserve.

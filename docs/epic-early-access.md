@@ -1,7 +1,7 @@
 # Xenia on the Epic Games Store: Early Access readiness
 
 Last checked against Epic's developer docs on 2 Dec 2026 (dev.epicgames.com/docs/epic-games-store).
-Status key: [x] done, [~] partly, [ ] left, [B] needs Brock (money, account, legal or a decision).
+Status key: [x] done, [~] partly, [ ] left, [B] needs the owner (money, account, legal or a decision).
 Epic changes these pages; re-read the linked page before each step.
 
 ## 1. Plain summary
@@ -19,24 +19,24 @@ Epic changes these pages; re-read the linked page before each step.
 ### A. Account and legal (all [B])
 | # | Requirement | Source | Status |
 |---|---|---|---|
-| A1 | Portal user is 18 or older (needed to use publishing tools and sign agreements) | Store requirements overview, Access Requirements | [B] Brock confirms |
-| A2 | Epic account + Developer Portal organization; type set to **Enterprise** (even for one person; the owner signs as legal signatory) | Manage Your Organization | [B] Brock creates |
+| A1 | Portal user is 18 or older (needed to use publishing tools and sign agreements) | Store requirements overview, Access Requirements | [B] Owner confirms |
+| A2 | Epic account + Developer Portal organization; type set to **Enterprise** (even for one person; the owner signs as legal signatory) | Manage Your Organization | [B] Owner creates |
 | A3 | Accept Epic Games Store Distribution Agreement (required); Email Sharing Rider and Achievements agreement (recommended) | Onboarding step | [B] |
-| A4 | Pay **$100 USD submission fee per product** (non-refundable; recouped from payouts only after the product earns $1,000 from Epic purchases, so a free game never recoups it) | Manage Your Organization > Submission Fee | [B] needs Brock's yes |
+| A4 | Pay **$100 USD submission fee per product** (non-refundable; recouped from payouts only after the product earns $1,000 from Epic purchases, so a free game never recoups it) | Manage Your Organization > Submission Fee | [B] needs the owner's yes |
 | A5 | Preliminary product questionnaire (non-binding) | Onboarding | [B] |
-| A6 | Trader verification, tax profile (W-9 for a US person, W-8BEN otherwise) and an activated payout account, even for a free game (up to 2 weeks; admin part up to 10 business days) | Onboarding, Part B | [B] bank + tax details are Brock's only |
+| A6 | Trader verification, tax profile (W-9 for a US person, W-8BEN otherwise) and an activated payout account, even for a free game (up to 2 weeks; admin part up to 10 business days) | Onboarding, Part B | [B] bank + tax details are The owner's only |
 | A7 | Product name chosen carefully: it becomes the store URL and reportedly cannot be changed (third-party report, verify in the portal) | Third-party guide | [B] decide "Xenia" is final and not taken |
 
 ### B. Store settings and ratings
 | # | Requirement | Status |
 |---|---|---|
-| B1 | Age rating: Epic does not require IARC but strongly recommends it (free questionnaire in the portal). A rating is required to sell in Australia, Brazil, Germany, Indonesia, Russia, Saudi Arabia, Taiwan; South Korea needs a GRAC rating (IARC route works for non-mature games) even for Early Access | [ ] fill in the IARC questionnaire (Brock or me with Brock's answers). Expect a Teen / PEGI 12 style result: cartoonish sci-fi shooting of alien creatures, no blood, no human enemies, no purchases |
+| B1 | Age rating: Epic does not require IARC but strongly recommends it (free questionnaire in the portal). A rating is required to sell in Australia, Brazil, Germany, Indonesia, Russia, Saudi Arabia, Taiwan; South Korea needs a GRAC rating (IARC route works for non-mature games) even for Early Access | [ ] fill in the IARC questionnaire (The owner or me with The owner's answers). Expect a Teen / PEGI 12 style result: cartoonish sci-fi shooting of alien creatures, no blood, no human enemies, no purchases |
 | B2 | Store content must not exceed the product's rating; product home page content must not exceed IARC 12 / ESRB Teen; main storefront (offer title + offer images) must be suitable for IARC 7 / E10+ | [ ] keep key art and thumbnails free of gore; screenshots from the build are fine |
 | B3 | Legal footer (required); privacy policy link (recommended). Epic suggests a page saying "not currently available" if there is none | [ ] [B] a one-page privacy note: Xenia collects nothing; network traffic is sign-in (email code) and the connection to the Xenia server. Draft in docs/store-page-draft.md |
 | B4 | EULA / Terms of Use link only if the game forces players to accept extra terms before playing | [x] none required, so no in-game EULA screen and no link needed (do not add one) |
 | B5 | Declare promotional content (paid ads) if any | [x] none: answer "No" |
 | B6 | Choose distribution regions (after ratings) | [ ] [B] |
-| B7 | Pricing: a Free offer (Brock's plan) | [B] set in Offers; check the portal shows Free as a price tier |
+| B7 | Pricing: a Free offer (the owner's plan) | [B] set in Offers; check the portal shows Free as a price tier |
 
 ### C. Early Access specifics (verified at Early Access Program Requirements)
 | # | Requirement | Status |
@@ -65,7 +65,7 @@ Epic changes these pages; re-read the linked page before each step.
 | E4 | Epic Games Store achievements: not needed (a game with fewer than 5 achievements elsewhere is exempt, and Early Access only needs EOS achievements) | [x] n/a, Xenia has none |
 | E5 | Content notes with each patch (optional for the first publish; required for major updates) | [ ] reuse GitHub release notes |
 | E6 | Optional: Epic Account Services login (brand review 2 to 3 days) and EOS sessions | [ ] see E7 |
-| E7 | **Real-world joining**: since v0.6 everybody joins the one always-on Xenia server (IP hosting and the firewall helper are gone). That is fine for friends, but strangers on the public store will expect "invite via Epic friends" or a session browser. Doing that means Epic Online Services (OnlineSubsystemEOS/EOS P2P), which needs the portal product ids (ProductId, SandboxId, DeploymentId, client id + secret) that only Brock can create | [B] recommended before launch; start after the portal product exists |
+| E7 | **Real-world joining**: since v0.6 everybody joins the one always-on Xenia server (IP hosting and the firewall helper are gone). That is fine for friends, but strangers on the public store will expect "invite via Epic friends" or a session browser. Doing that means Epic Online Services (OnlineSubsystemEOS/EOS P2P), which needs the portal product ids (ProductId, SandboxId, DeploymentId, client id + secret) that only The owner can create | [B] recommended before launch; start after the portal product exists |
 
 ### F. Build quality gates (ours)
 | # | Item | Status |
@@ -81,8 +81,8 @@ Epic changes these pages; re-read the linked page before each step.
 | F9 | Anti-cheat: not required by Epic; server-authoritative world | [x] n/a |
 
 ## 3. Suggested order
-1. Brock decides: go/no-go on the $100, product name, who signs as owner. (Nothing else costs money.)
-2. Brock creates the Developer Portal org (Enterprise), product and pays the fee; starts tax/payout (the 2-week clock).
+1. The owner decides: go/no-go on the $100, product name, who signs as owner. (Nothing else costs money.)
+2. The owner creates the Developer Portal org (Enterprise), product and pays the fee; starts tax/payout (the 2-week clock).
 3. While that runs: assets (D1 to D6), IARC rating, FAQ, privacy page, EOS joining (E7), packaged test pass (F4).
 4. Upload build with BPT, push to Stage, Submit for Review (multiplayer review at least 4 weeks ahead of the chosen date).
 5. Fix any "issues found", push to Live.
@@ -96,7 +96,7 @@ multiplayer test window.
   per account. The player's PC keeps only settings and the character's look.
 - Epic does not require anti-cheat. Aim assistance or speed hacks on the client are not checked yet.
 
-## 5. What Brock has to do (nothing here was done on his behalf)
+## 5. What the owner has to do (nothing here was done on his behalf)
 1. Say yes or no to the $100 fee.
 2. Create the Epic Developer Portal organization, set it to Enterprise, create the product, pay, accept agreements.
 3. Provide tax and payout details and finish trader verification (personal, only he can).

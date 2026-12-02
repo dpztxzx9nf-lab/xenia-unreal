@@ -40,6 +40,16 @@ private:
 	void WriteAllLedgers();
 	// restart with a warning: the deploy script drops <control dir>/restart-request (seconds, default 60)
 	void TickRestart(float Dt);
+	// v0.8 admin console: one command per line in <control dir>/admin-cmd (players, kick, ban, unban, give, remove,
+	// restore, announce); results go to <control dir>/admin-out and the log ("XeniaAdmin ...")
+	void TickAdmin(float Dt);
+public:
+	FString RunAdmin(const FString& Line);
+private:
+	class AXeniaCharacter* FindPlayer(const FString& Who) const;
+	void SealAllCapsules();
+	float AdminCheckT = 1.f;
+	FString ControlDir() const;
 	// v0.7 server health + idle: one XeniaHealth line a minute; the world ticks slower and drops roaming Rattlers while nobody is on
 	void TickHealth(float Dt);
 	void TickIdle(float Dt);

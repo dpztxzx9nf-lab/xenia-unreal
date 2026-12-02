@@ -53,6 +53,20 @@ struct FXeniaProfileClaim
 	UPROPERTY() FString Seal;              // hex, or "LEGACY" (v0.3 save, not sealed yet) or "TAMPERED"
 };
 
+// v0.8 real items: guns, heals, gadgets and gear are things you carry, stock up at base and can lose.
+USTRUCT()
+struct FXeniaItem
+{
+	GENERATED_BODY()
+	UPROPERTY() uint8 Kind = 0;      // Xenia::EItem (0 = empty slot)
+	UPROPERTY() int32 Count = 0;     // stack size (guns: 1)
+	UPROPERTY() FXeniaGun Gun;       // Kind == IT_Gun (Seed 0 + Rarity 0 = a plain stock gun)
+	UPROPERTY() int32 Mag = 0;       // rounds left in this gun's magazine
+	UPROPERTY() uint8 Attach = 0;    // Xenia::EAttach, fitted at a Gear Bench
+	UPROPERTY() int32 Uid = 0;       // server-issued id (item log, dupe rollback)
+	bool IsEmpty() const { return Kind == 0 || Count <= 0; }
+};
+
 // The always-on server's own record of one player, keyed by their Xenia account id. On the server this - not the
 // player's local save - is the only truth for their stockpile, carried ore, loot, gear, ammo and progress.
 USTRUCT()
@@ -71,6 +85,16 @@ struct FXeniaLedger
 	UPROPERTY() float BeamWear = -1.f;         // mining beam condition 0..100 (-1: new)
 	UPROPERTY() uint8 Tut = 0;
 	UPROPERTY() int64 LastSeenUnix = 0;
+	// v0.8 real items
+	UPROPERTY() bool bItemsInit = false;           // got the one-time starter kit
+	UPROPERTY() TArray<FXeniaItem> Inv;            // [0..5] hotbar (slot 1 is insured), then the backpack
+	UPROPERTY() TArray<FXeniaItem> Stash;          // the Storage Crate at base
+	UPROPERTY() TArray<FXeniaItem> Blueprint;      // saved loadout (hotbar template) the Gear Bench restocks
+	UPROPERTY() int32 PackSlots = 4;
+	UPROPERTY() TArray<FXeniaItem> InvAtLogin;     // admin restore points
+	UPROPERTY() TArray<FXeniaItem> InvBeforeDeath;
+	UPROPERTY() float PlaySeconds = 0.f;           // new-player protection runs out after an hour of play
+	UPROPERTY() bool bProtectOff = false;          // ended early (they attacked someone)
 };
 
 // One building on a claimed plot (grid cell + edge for walls/doors). Saved in the host's profile.
@@ -127,7 +151,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.7");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.8");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 3;
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
@@ -163,6 +187,34 @@ namespace Xenia
 	XENIA_API const TCHAR* AccentName(int32 I);
 	XENIA_API const FXeniaRegion& Region(int32 I);
 	XENIA_API FString ModeName(EXeniaMode M);
+
+	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, NumItemKinds };
+	enum EAttach : uint8 { AT_None, AT_ExtMag, AT_Grip, AT_Scope, NumAttach };
+	constexpr int32 HotSlots = 6;
+	constexpr int32 BasePack = 4;
+	constexpr int32 MaxPack = 10;
+	constexpr int32 MaxStash = 60;
+	constexpr int32 InsuredSlot = 0;          // hotbar slot 1 never drops
+	constexpr float ProtectSeconds = 3600.f;  // new players: first hour of play
+	constexpr float MaxShield = 50.f;
+	XENIA_API const TCHAR* ItemName(int32 Kind);
+	XENIA_API const TCHAR* ItemBlurb(int32 Kind);
+	XENIA_API int32 ItemStack(int32 Kind);
+	XENIA_API void ItemCost(int32 Kind, int32 Out[4]);
+	XENIA_API FString ItemLabel(const FXeniaItem& It);
+	XENIA_API FLinearColor ItemColor(const FXeniaItem& It);
+	XENIA_API const TCHAR* AttachName(int32 A);
+	XENIA_API const TCHAR* AttachBlurb(int32 A);
+	XENIA_API void AttachCost(int32 A, int32 Out[4]);
+	XENIA_API void RarityUpCost(int32 ToRarity, int32 Out[4]);
+	XENIA_API void PackCost(int32 Slots, int32 Out[4]);   // the next +2 backpack slots
+	XENIA_API FXeniaItem MakeItem(int32 Kind, int32 Count);
+	XENIA_API FXeniaItem MakeGunItem(const FXeniaGun& G);
+	XENIA_API FXeniaItem MakeStockGun(int32 Type);
+	inline bool IsStockGun(const FXeniaGun& G) { return G.Seed == 0 && G.Rarity == 0; }
+	XENIA_API void ApplyAttach(FXeniaWeapon& W, int32 A);
+	XENIA_API FString ItemLog(const FXeniaItem& It);   // compact text for the item log
 
 	// ---- loot
 	constexpr int32 NumMakers = 3;

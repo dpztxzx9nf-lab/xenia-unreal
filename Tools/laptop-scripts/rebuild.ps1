@@ -1,6 +1,6 @@
 param([string]$Zip)
 $ErrorActionPreference = "Continue"
-$u='C:\Users\Golf\engine-test\unreal'; $p="$u\Xenia"
+$u = if ($env:XENIA_WORK) { $env:XENIA_WORK } else { Split-Path (Split-Path (Split-Path $PSScriptRoot)) }; $p="$u\Xenia"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
 if ($Zip) {
   Remove-Item "$u\_in" -Recurse -Force -ErrorAction SilentlyContinue

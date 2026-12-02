@@ -12,6 +12,7 @@
 #include "XeniaCharacter.h"
 #include "XeniaAccount.h"
 #include "XeniaFeel.h"
+#include "GameFramework/PlayerState.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -145,6 +146,7 @@ void SXeniaMenu::Show(EScreen S)
 	case EScreen::Base: Root->SetContent(BuildBase()); break;
 	case EScreen::Settings: Root->SetContent(BuildSettings()); break;
 	case EScreen::Controls: Root->SetContent(BuildControls()); break;
+	case EScreen::Inventory: Root->SetContent(BuildInventory()); break;
 	case EScreen::Account: Root->SetContent(BuildAccount()); if (XeniaAccount::IsSignedIn() && !XeniaAccount::IsBusy() && XeniaAccount::Devices().Num() == 0) XeniaAccount::FetchDevices(); break;
 	default: Root->SetContent(BuildMain()); break;
 	}
@@ -153,7 +155,7 @@ void SXeniaMenu::Show(EScreen S)
 void SXeniaMenu::Back()
 {
 	if (Screen == EScreen::Account || Screen == EScreen::Controls) { Show(EScreen::Settings); return; }
-	if (bPause) { if (Screen == EScreen::Pause || Screen == EScreen::Base) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
+	if (bPause) { if (Screen == EScreen::Pause || Screen == EScreen::Base || Screen == EScreen::Inventory) { if (Owner.IsValid()) Owner->ClosePause(); } else Show(EScreen::Pause); return; }
 	if (Screen != EScreen::Main) Show(EScreen::Main);
 }
 
@@ -170,6 +172,7 @@ FReply SXeniaMenu::OnKeyDown(const FGeometry& G, const FKeyEvent& E)
 		return FReply::Handled();
 	}
 	if (E.GetKey() == EKeys::Escape) { Back(); return FReply::Handled(); }
+	if (E.GetKey() == EKeys::Tab && Screen == EScreen::Inventory) { if (Owner.IsValid()) Owner->ClosePause(); return FReply::Handled(); }
 	return FReply::Unhandled();
 }
 
@@ -187,7 +190,7 @@ TSharedRef<SWidget> SXeniaMenu::Panel(const FString& Title, TSharedRef<SWidget> 
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 22)[ Rule() ]
 					+ SVerticalBox::Slot().AutoHeight()[ Body ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 26, 0, 0).HAlign(HAlign_Left)
-					[ Button(bPause && (Screen == EScreen::Pause || Screen == EScreen::Base) ? TEXT("CLOSE  (Esc)") : TEXT("BACK  (Esc)"), [this]() { Back(); }, 190, 50) ]
+					[ Button(bPause && (Screen == EScreen::Pause || Screen == EScreen::Base || Screen == EScreen::Inventory) ? TEXT("CLOSE  (Esc)") : TEXT("BACK  (Esc)"), [this]() { Back(); }, 190, 50) ]
 				]
 			]
 		];
@@ -915,4 +918,192 @@ TSharedRef<SWidget> SXeniaMenu::BuildAccount()
 	}
 	Add(SNew(SBox).WidthOverride(640)[ Label(bBusy ? FString(TEXT("Working...")) : XA::Status(), 14, Cyan, true, true) ], 16);
 	return Panel(TEXT("ACCOUNT"), Body, 860.f);
+}
+
+// Tab in a match (v0.8): hotbar + backpack, the Storage Crate (at base) and the Gear Bench (at base), plus who's on.
+TSharedRef<SWidget> SXeniaMenu::BuildInventory()
+{
+	TWeakObjectPtr<AXeniaPlayerController> O = Owner;
+	AXeniaCharacter* P = O.IsValid() ? Cast<AXeniaCharacter>(O->GetPawn()) : nullptr;
+	if (!P) return Panel(TEXT("INVENTORY"), Label(TEXT("Not in a match."), 18, Dim));
+	TWeakObjectPtr<AXeniaCharacter> WP = P;
+	// players (the old Tab scoreboard)
+	TSharedRef<SVerticalBox> Players = SNew(SVerticalBox);
+	Players->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[ Label(TEXT("PLAYERS"), 16, Orange) ];
+	if (const AGameStateBase* GS = O->GetWorld()->GetGameState())
+		for (const APlayerState* PS : GS->PlayerArray)
+			if (PS && !PS->IsABot()) Players->AddSlot().AutoHeight().Padding(0, 2)[ Label(FString::Printf(TEXT("%s   %d ms"), *PS->GetPlayerName(), FMath::RoundToInt(PS->GetPingInMilliseconds())), 13, Txt, false) ];
+	if (!P->bItems)
+	{
+		TSharedRef<SVerticalBox> B = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("Real items (hotbar, backpack, heals, gadgets, loot capsules) are on the Xenia server. Join it from the main menu."), 16, Dim, false, true) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 20, 0, 0)[ Players ];
+		return Panel(TEXT("INVENTORY"), B, 900.f);
+	}
+	int32 Funds[4]; P->Funds(Funds);
+	auto Can = [&Funds](const int32 C[4]) { for (int32 t = 0; t < 4; ++t) if (Funds[t] < C[t]) return false; return true; };
+	const bool bCrate = P->NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange);
+	const bool bBench = P->NearPiece(XeniaBase::P_Workbench, XeniaBase::CraftRange);
+	if (InvPick >= P->Inv.Num()) InvPick = -1;
+
+	auto SlotButton = [this, WP, P](int32 i) -> TSharedRef<SWidget>
+	{
+		const FXeniaItem It = P->Inv.IsValidIndex(i) ? P->Inv[i] : FXeniaItem();
+		const bool bHot = i < Xenia::HotSlots;
+		const int32 Kind = InvPick == i ? 2 : ((bHot && i == P->HotSel) ? 1 : 0);
+		FString Top = bHot ? FString::Printf(TEXT("%d%s"), i + 1, i == Xenia::InsuredSlot ? TEXT("  INSURED") : TEXT("")) : FString(TEXT("pack"));
+		const FString Name = It.IsEmpty() ? FString(TEXT("-")) : Xenia::ItemLabel(It);
+		const FLinearColor Col = It.IsEmpty() ? Dim : Xenia::ItemColor(It);
+		return SNew(SBox).WidthOverride(200).HeightOverride(70)
+		[
+			SNew(SButton).ButtonStyle(&Style(Kind)).ContentPadding(FMargin(8, 4))
+			.OnClicked_Lambda([this, WP, i]()
+			{
+				if (!WP.IsValid()) return FReply::Handled();
+				if (InvPick < 0) { if (WP->Inv.IsValidIndex(i) && !WP->Inv[i].IsEmpty()) InvPick = i; }
+				else { if (InvPick != i) WP->DoMoveItem(InvPick, i); InvPick = -1; }
+				Refresh();
+				return FReply::Handled();
+			})
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ Label(Top, 10, i == Xenia::InsuredSlot ? Cyan : Dim) ]
+				+ SVerticalBox::Slot().AutoHeight()[ Label(Name, 13, Col, true, true) ]
+			]
+		];
+	};
+
+	// ---- column 1: hotbar and backpack
+	TSharedRef<SVerticalBox> Col1 = SNew(SVerticalBox);
+	Col1->AddSlot().AutoHeight()[ Label(TEXT("HOTBAR"), 18, Orange) ];
+	Col1->AddSlot().AutoHeight()[ Label(TEXT("1-6 or the mouse wheel switch. Slot 1 is insured: it never drops."), 12, Dim, false, true) ];
+	for (int32 r = 0; r < 2; ++r)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 c = 0; c < 3; ++c) Row->AddSlot().AutoWidth().Padding(0, 6, 6, 0)[ SlotButton(r * 3 + c) ];
+		Col1->AddSlot().AutoHeight()[ Row ];
+	}
+	Col1->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[ Label(FString::Printf(TEXT("BACKPACK  (%d slots)"), P->PackSlots), 18, Orange) ];
+	for (int32 i = Xenia::HotSlots; i < P->InvSize(); i += 3)
+	{
+		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		for (int32 c = 0; c < 3 && i + c < P->InvSize(); ++c) Row->AddSlot().AutoWidth().Padding(0, 6, 6, 0)[ SlotButton(i + c) ];
+		Col1->AddSlot().AutoHeight()[ Row ];
+	}
+	if (InvPick >= 0)
+	{
+		const int32 Pk = InvPick;
+		TSharedRef<SHorizontalBox> Acts = SNew(SHorizontalBox);
+		Acts->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[ Button(TEXT("DROP"), [this, WP, Pk]() { if (WP.IsValid()) WP->DoDropItem(Pk); InvPick = -1; Refresh(); }, 100, 34, 3, 13) ];
+		if (bCrate) Acts->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[ Button(TEXT("TO CRATE"), [this, WP, Pk]() { if (WP.IsValid()) WP->DoStore(Pk); InvPick = -1; Refresh(); }, 120, 34, 1, 13) ];
+		Acts->AddSlot().AutoWidth()[ Button(TEXT("CANCEL"), [this]() { InvPick = -1; Refresh(); }, 100, 34, 0, 13) ];
+		Col1->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ Label(TEXT("Click another slot to move it there."), 12, Cyan) ];
+		Col1->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Acts ];
+	}
+	else Col1->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ Label(TEXT("Click an item to move, drop or store it."), 12, Dim) ];
+
+	// ---- column 2: Storage Crate
+	TSharedRef<SVerticalBox> Col2 = SNew(SVerticalBox);
+	Col2->AddSlot().AutoHeight()[ Label(FString::Printf(TEXT("STORAGE CRATE  (%d/%d)"), P->Stash.Num(), Xenia::MaxStash), 18, Orange) ];
+	if (!bCrate) Col2->AddSlot().AutoHeight().Padding(0, 6)[ Label(TEXT("Stand at your Storage Crate (build one with B) to store and take items. Loot capsules that seal come home here."), 13, Dim, false, true) ];
+	{
+		TSharedRef<SScrollBox> SB = SNew(SScrollBox);
+		for (int32 s = 0; s < P->Stash.Num(); ++s)
+		{
+			const FXeniaItem& It = P->Stash[s];
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[ Label(Xenia::ItemLabel(It), 13, Xenia::ItemColor(It), true, true) ];
+			if (bCrate) Row->AddSlot().AutoWidth()[ Button(TEXT("TAKE"), [WP, s]() { if (WP.IsValid()) WP->DoTake(s); }, 80, 30, 0, 12) ];
+			SB->AddSlot().Padding(0, 3)[ Row ];
+		}
+		Col2->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ SNew(SBox).HeightOverride(420)[ SB ] ];
+	}
+	Col2->AddSlot().AutoHeight().Padding(0, 12, 0, 0)[ Players ];
+
+	// ---- column 3: Gear Bench
+	TSharedRef<SVerticalBox> Col3 = SNew(SVerticalBox);
+	Col3->AddSlot().AutoHeight()[ Label(TEXT("GEAR BENCH"), 18, Orange) ];
+	FString Ore = TEXT("ORE ");
+	for (int32 t = 0; t < 4; ++t) Ore += FString::Printf(TEXT("  %s %d"), Xenia::OreShort(t), Funds[t]);
+	Col3->AddSlot().AutoHeight().Padding(0, 2, 0, 6)[ Label(Ore, 13, Cyan) ];
+	if (!bBench) Col3->AddSlot().AutoHeight()[ Label(TEXT("Stand at your Gear Bench (the Workbench) to craft, upgrade and fit attachments. Guns are crafted from the base menu (F)."), 13, Dim, false, true) ];
+	else
+	{
+		for (int32 k = Xenia::IT_MedKit; k < Xenia::NumItemKinds; ++k)
+		{
+			int32 C[4]; Xenia::ItemCost(k, C);
+			Col3->AddSlot().AutoHeight().Padding(0, 3)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(FString::Printf(TEXT("CRAFT %s"), *FString(Xenia::ItemName(k)).ToUpper()), [WP, k]() { if (WP.IsValid()) WP->DoBench(0, (uint8)k, 0); }, 200, 32, 0, 12) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(XeniaBase::CostText(C), 12, Can(C) ? Cyan : Red) ]
+			];
+		}
+		const int32 Sel = InvPick >= 0 ? InvPick : P->HotSel;
+		const FXeniaItem* G = P->Inv.IsValidIndex(Sel) && P->Inv[Sel].Kind == Xenia::IT_Gun ? &P->Inv[Sel] : nullptr;
+		Col3->AddSlot().AutoHeight().Padding(0, 12, 0, 2)[ Label(G ? FString::Printf(TEXT("GUN: %s"), *Xenia::ItemLabel(*G)) : FString(TEXT("Select a gun (click it, or hold it) to upgrade it")), 13, G ? Xenia::ItemColor(*G) : Dim, true, true) ];
+		if (G)
+		{
+			const int32 To = G->Gun.Rarity + 1;
+			if (To < Xenia::NumRarities)
+			{
+				int32 C[4]; Xenia::RarityUpCost(To, C);
+				Col3->AddSlot().AutoHeight().Padding(0, 3)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[ Button(FString::Printf(TEXT("UPGRADE TO %s"), *FString(Xenia::RarityName(To)).ToUpper()), [this, WP, Sel]() { if (WP.IsValid()) WP->DoBench(1, (uint8)Sel, 0); }, 200, 32, 1, 12) ]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(XeniaBase::CostText(C), 12, Can(C) ? Cyan : Red) ]
+				];
+			}
+			for (int32 a = 1; a < Xenia::NumAttach; ++a)
+			{
+				int32 C[4]; Xenia::AttachCost(a, C);
+				const bool bOn = G->Attach == a;
+				Col3->AddSlot().AutoHeight().Padding(0, 3)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[ Button(bOn ? FString::Printf(TEXT("%s (FITTED)"), *FString(Xenia::AttachName(a)).ToUpper()) : FString::Printf(TEXT("FIT %s"), *FString(Xenia::AttachName(a)).ToUpper()), [WP, Sel, a]() { if (WP.IsValid()) WP->DoBench(2, (uint8)Sel, (uint8)a); }, 200, 32, bOn ? 2 : 0, 12) ]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(bOn ? FString(Xenia::AttachBlurb(a)) : XeniaBase::CostText(C), 12, bOn ? Dim : (Can(C) ? Cyan : Red)) ]
+				];
+			}
+		}
+		Col3->AddSlot().AutoHeight().Padding(0, 12, 0, 2)[ Label(TEXT("LOADOUT BLUEPRINT"), 15, Orange) ];
+		FString BP;
+		for (const FXeniaItem& It : P->Blueprint) if (!It.IsEmpty()) BP += (BP.IsEmpty() ? TEXT("") : TEXT(", ")) + Xenia::ItemLabel(It);
+		Col3->AddSlot().AutoHeight()[ Label(BP.IsEmpty() ? FString(TEXT("None saved yet.")) : BP, 12, Dim, false, true) ];
+		Col3->AddSlot().AutoHeight().Padding(0, 4)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)[ Button(TEXT("SAVE HOTBAR"), [WP]() { if (WP.IsValid()) WP->DoBench(3, 0, 0); }, 140, 32, 0, 12) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("RESTOCK"), [WP]() { if (WP.IsValid()) WP->DoBench(4, 0, 0); }, 120, 32, 1, 12) ]
+		];
+		if (P->PackSlots < Xenia::MaxPack)
+		{
+			int32 C[4]; Xenia::PackCost(P->PackSlots, C);
+			Col3->AddSlot().AutoHeight().Padding(0, 8, 0, 0)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("BACKPACK +2"), [WP]() { if (WP.IsValid()) WP->DoBench(5, 0, 0); }, 160, 32, 0, 12) ]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(XeniaBase::CostText(C), 12, Can(C) ? Cyan : Red) ]
+			];
+		}
+	}
+
+	FString Head;
+	if (P->IsProtected()) Head = FString::Printf(TEXT("NEW-PLAYER PROTECTION  %d:%02d left  (ends if you attack a player)"), int32(P->ProtectLeft) / 60, int32(P->ProtectLeft) % 60);
+	TSharedRef<SVerticalBox> Body = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ Label(Head, 14, Cyan) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[ Col1 ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Gap(26) ]
+			+ SHorizontalBox::Slot().FillWidth(1.f)[ Col2 ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Gap(26) ]
+			+ SHorizontalBox::Slot().FillWidth(1.f)[ Col3 ]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 12, 0, 0)
+		[ SNew(STextBlock).Font(Font(15)).Text_Lambda([WP]() { return FText::FromString(WP.IsValid() && WP->BaseMsgT > 0.f ? WP->BaseMsg : FString()); })
+			.ColorAndOpacity_Lambda([WP]() { return FSlateColor(WP.IsValid() && WP->bBaseMsgOk ? Cyan : Red); }) ];
+	return Panel(TEXT("INVENTORY  (Tab)"), Body, 1560.f);
 }

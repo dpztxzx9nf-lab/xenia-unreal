@@ -168,9 +168,10 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 	C = {
 		{ TEXT("WASD"), TEXT("move") }, { TEXT("Mouse"), TEXT("aim / look") }, { XS::KeyLabel(XS::Jump), TEXT("jump") }, { XS::KeyLabel(XS::Sprint), TEXT("sprint") },
 		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click"), XS::AdsToggle() ? TEXT("aim down sights (toggle)") : TEXT("aim down sights (hold)") },
-		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Workbench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces") },
-		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your bag") }, { TEXT("Tab"), TEXT("scores") },
-		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
+		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Gear Bench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces") },
+		{ TEXT("1-6 / Wheel"), TEXT("hotbar: pick a gun, heal or gadget (click uses heals and gadgets)") }, { TEXT("Tab"), TEXT("inventory: backpack, Storage Crate, Gear Bench, players") },
+		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your loot capsule") },
+		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("(build mode) pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
 		{ XS::KeyLabel(XS::Interact), TEXT("base menu on your plot: upgrades, repair all, forge") },
 		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (loadout, settings, main menu, quit)") },
 		{ TEXT("Controller"), TEXT("RT shoot, LT aim, X reload, RB beam, A jump, L3 sprint, Y interact, Start menu") },
@@ -225,4 +226,91 @@ FString Xenia::ServerAddress()
 	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaServerAddr="), A) && !A.IsEmpty()) return A;
 	if (GConfig && GConfig->GetString(TEXT("/Script/Xenia.Server"), TEXT("Address"), A, GGameIni) && !A.IsEmpty()) return A;
 	return TEXT("2.31.65.115:7777");
+}
+
+// ------------------------------------------------------------------ v0.8 real items
+const TCHAR* Xenia::ItemName(int32 K)
+{
+	static const TCHAR* N[] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover") };
+	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
+}
+
+const TCHAR* Xenia::ItemBlurb(int32 K)
+{
+	switch (K)
+	{
+	case IT_MedKit: return TEXT("Heals 60 over 3 s (hold still-ish). Stacks to 3.");
+	case IT_Stim: return TEXT("Instant +25 health and a burst of speed. Stacks to 5.");
+	case IT_Shield: return TEXT("+25 shield (max 50) over 1.5 s. Shields soak damage first. Stacks to 4.");
+	case IT_Grenade: return TEXT("Throw: explodes after 2 s, hurts Rattlers (and players outside the safe zone). Stacks to 4.");
+	case IT_Cover: return TEXT("Drops a 3 m wall in front of you for 90 s. Stops bullets and acid. Stacks to 2.");
+	case IT_Gun: return TEXT("A real gun: it drops if you go down (unless it's in slot 1).");
+	default: return TEXT("");
+	}
+}
+
+int32 Xenia::ItemStack(int32 K)
+{
+	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; default: return 1; }
+}
+
+void Xenia::ItemCost(int32 K, int32 Out[4])
+{
+	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0} };
+	const int32 i = FMath::Clamp(K, 0, NumItemKinds - 1);
+	for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
+}
+
+FString Xenia::ItemLabel(const FXeniaItem& It)
+{
+	if (It.IsEmpty()) return TEXT("");
+	if (It.Kind == IT_Gun)
+	{
+		FString N = IsStockGun(It.Gun) ? FString(Weapon(It.Gun.Type).Name) : FString::Printf(TEXT("%s %s"), RarityName(It.Gun.Rarity), *GunName(It.Gun));
+		if (It.Attach) N += FString::Printf(TEXT(" + %s"), AttachName(It.Attach));
+		return N;
+	}
+	return It.Count > 1 ? FString::Printf(TEXT("%s x%d"), ItemName(It.Kind), It.Count) : FString(ItemName(It.Kind));
+}
+
+FLinearColor Xenia::ItemColor(const FXeniaItem& It)
+{
+	switch (It.Kind)
+	{
+	case IT_Gun: return IsStockGun(It.Gun) ? FLinearColor(0.85f, 0.88f, 0.92f) : RarityColor(It.Gun.Rarity);
+	case IT_MedKit: return FLinearColor(0.35f, 1.f, 0.45f);
+	case IT_Stim: return FLinearColor(1.f, 0.85f, 0.25f);
+	case IT_Shield: return FLinearColor(0.3f, 0.65f, 1.f);
+	case IT_Grenade: return FLinearColor(1.f, 0.45f, 0.2f);
+	case IT_Cover: return FLinearColor(0.75f, 0.75f, 0.8f);
+	default: return FLinearColor(1, 1, 1, 0.3f);
+	}
+}
+
+const TCHAR* Xenia::AttachName(int32 A) { static const TCHAR* N[] = { TEXT("none"), TEXT("Extended Mag"), TEXT("Steady Grip"), TEXT("Long Scope") }; return N[FMath::Clamp(A, 0, NumAttach - 1)]; }
+const TCHAR* Xenia::AttachBlurb(int32 A) { static const TCHAR* N[] = { TEXT(""), TEXT("+50% magazine"), TEXT("-30% recoil and spread"), TEXT("2.2x zoom when aiming") }; return N[FMath::Clamp(A, 0, NumAttach - 1)]; }
+void Xenia::AttachCost(int32 A, int32 Out[4]) { static const int32 C[NumAttach][4] = { {0,0,0,0}, {30,10,0,0}, {25,12,0,0}, {20,8,4,0} }; const int32 i = FMath::Clamp(A, 0, NumAttach - 1); for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t]; }
+void Xenia::RarityUpCost(int32 To, int32 Out[4]) { static const int32 C[5][4] = { {0,0,0,0}, {30,8,0,0}, {40,25,6,0}, {0,50,25,5}, {0,80,60,25} }; const int32 i = FMath::Clamp(To, 1, 4); for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t]; }
+void Xenia::PackCost(int32 Slots, int32 Out[4]) { const int32 Step = FMath::Max(0, (Slots - BasePack) / 2); Out[0] = 40 + 30 * Step; Out[1] = 10 + 15 * Step; Out[2] = Step >= 2 ? 10 * (Step - 1) : 0; Out[3] = 0; }
+
+FXeniaItem Xenia::MakeItem(int32 Kind, int32 Count) { FXeniaItem It; It.Kind = (uint8)FMath::Clamp(Kind, 0, NumItemKinds - 1); It.Count = FMath::Clamp(Count, 0, ItemStack(Kind)); return It; }
+FXeniaItem Xenia::MakeGunItem(const FXeniaGun& G) { FXeniaItem It; It.Kind = IT_Gun; It.Count = 1; It.Gun = G; It.Mag = 0; return It; }
+FXeniaItem Xenia::MakeStockGun(int32 Type) { FXeniaGun G; G.Type = (uint8)FMath::Clamp(Type, 0, NumWeapons - 1); return MakeGunItem(G); }
+
+void Xenia::ApplyAttach(FXeniaWeapon& W, int32 A)
+{
+	switch (A)
+	{
+	case AT_ExtMag: W.Mag = FMath::CeilToInt(W.Mag * 1.5f); break;
+	case AT_Grip: W.Kick *= 0.7f; W.Spread *= 0.7f; break;
+	case AT_Scope: W.Zoom = FMath::Max(W.Zoom, 2.2f); break;
+	default: break;
+	}
+}
+
+FString Xenia::ItemLog(const FXeniaItem& It)
+{
+	if (It.IsEmpty()) return TEXT("-");
+	if (It.Kind == IT_Gun) return FString::Printf(TEXT("gun#%d(t%d r%d m%d s%d a%d mag%d)"), It.Uid, It.Gun.Type, It.Gun.Rarity, It.Gun.Maker, It.Gun.Seed, It.Attach, It.Mag);
+	return FString::Printf(TEXT("%s#%d x%d"), ItemName(It.Kind), It.Uid, It.Count);
 }

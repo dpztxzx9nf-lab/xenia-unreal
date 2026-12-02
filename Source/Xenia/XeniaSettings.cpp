@@ -115,8 +115,9 @@ uint32 KeysVersion() { return St().Ver; }
 bool CanBind(const FKey& K, FString& Why)
 {
 	if (!K.IsValid() || K.IsGamepadKey() || K.IsMouseButton() || K.IsAxis1D() || K.IsAxis2D()) { Why = TEXT("Pick a keyboard key."); return false; }
-	if (K == EKeys::Escape || K == EKeys::Tab || K == EKeys::M || K == EKeys::W || K == EKeys::A || K == EKeys::S || K == EKeys::D || K == EKeys::Q)
-	{ Why = FString::Printf(TEXT("%s is used by the game (menu, scores, map, movement, piece picker)."), *K.GetDisplayName().ToString()); return false; }
+	if (K == EKeys::Escape || K == EKeys::Tab || K == EKeys::M || K == EKeys::W || K == EKeys::A || K == EKeys::S || K == EKeys::D || K == EKeys::Q
+		|| K == EKeys::One || K == EKeys::Two || K == EKeys::Three || K == EKeys::Four || K == EKeys::Five || K == EKeys::Six)
+	{ Why = FString::Printf(TEXT("%s is used by the game (menu, inventory, map, movement, piece picker, hotbar)."), *K.GetDisplayName().ToString()); return false; }
 	return true;
 }
 

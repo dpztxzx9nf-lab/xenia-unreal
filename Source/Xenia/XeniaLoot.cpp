@@ -43,6 +43,8 @@ void AXeniaLootDrop::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaLootDrop, Gun);
 	DOREPLIFETIME(AXeniaLootDrop, For);
+	DOREPLIFETIME(AXeniaLootDrop, ItemKind);
+	DOREPLIFETIME(AXeniaLootDrop, ItemCount);
 }
 
 void AXeniaLootDrop::BeginPlay() { Super::BeginPlay(); Build(); }
@@ -53,11 +55,22 @@ void AXeniaLootDrop::Build()
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
 	if (!Hub || bBuilt) return;
 	bBuilt = true;
-	const FLinearColor C = Xenia::RarityColor(Gun.Rarity);
+	const FLinearColor C = ItemKind ? Xenia::ItemColor(Xenia::MakeItem(ItemKind, 1)) : Xenia::RarityColor(Gun.Rarity);
+	if (ItemKind)
+	{
+		// heals and gadgets: a small glowing canister
+		GunMesh->SetStaticMesh(ItemKind == Xenia::IT_Grenade ? Hub->Sphere.Get() : Hub->Cylinder.Get());
+		GunMesh->SetRelativeScale3D(ItemKind == Xenia::IT_Grenade ? FVector(0.35f) : FVector(0.28f, 0.28f, 0.45f));
+		GunMesh->SetRelativeLocation(FVector(0, 0, 55));
+		GunMesh->SetMaterial(0, AXeniaFX::Glow(this, C, 2.5f));
+	}
+	else
+	{
 	if (Hub->GunMesh) GunMesh->SetStaticMesh(Hub->GunMesh);
 	const FVector Scales[] = { FVector(1.6f), FVector(2.1f, 1.25f, 2.f), FVector(1.45f, 2.1f, 1.5f) };
 	GunMesh->SetRelativeScale3D(Scales[FMath::Clamp<int32>(Gun.Type, 0, 2)]);
 	GunMesh->SetRelativeLocation(FVector(0, 0, 70));
+	}
 	if (Hub->Cylinder)
 	{
 		Pillar->SetStaticMesh(Hub->Cylinder);
@@ -86,6 +99,17 @@ void AXeniaLootDrop::Tick(float Dt)
 		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
 		if (For && For != P) continue;
 		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
+		if (P->bItems)
+		{
+			// v0.8: a real item goes in your hotbar / backpack (and drops if you go down); a full backpack leaves it here
+			const FXeniaItem Got = !Full.IsEmpty() ? Full : (ItemKind ? Xenia::MakeItem(ItemKind, ItemCount) : Xenia::MakeGunItem(Gun));
+			if (!P->AddItem(Got, TEXT("pickup"))) { if (P->FullMsgT <= 0.f) { P->FullMsgT = 4.f; P->ClientBaseMsg(TEXT("Backpack full: store items in your Storage Crate or drop one (Tab)"), false); } continue; }
+			if (Got.Kind == Xenia::IT_Gun) P->NoteKnownGun(Got.Gun);
+			UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s by %s"), *Xenia::ItemLabel(Got), *P->DisplayName());
+			Destroy();
+			return;
+		}
+		if (ItemKind) continue;   // heals and gadgets only exist for players on real items
 		const bool bCarry = AXeniaBase::Get(GetWorld()) != nullptr;
 		if (bCarry) P->CarryGuns.Add(Gun);
 		P->NoteKnownGun(Gun);
@@ -136,5 +160,35 @@ void AXeniaLootDrop::DropFor(UWorld* W, const FVector& Loc, int32 MinRarity, int
 		}
 		D->FinishSpawning(FTransform(At));
 		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot drop why=%s rarity=%s gun=%s perk=%s for=%s"), Why, Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), *H->DisplayName());
+	}
+	// v0.8: a heal or gadget alongside (camps, Alphas, caches, raids)
+	DropItemFor(W, Loc + FVector(70, 0, 0), FMath::Min(1.f, 0.25f + Chance * 0.6f), Why);
+}
+
+void AXeniaLootDrop::DropItemFor(UWorld* W, const FVector& Loc, float Chance, const TCHAR* Why)
+{
+	if (!W) return;
+	static FRandomStream R(FPlatformTime::Cycles() ^ 0x5eed);
+	TArray<AXeniaCharacter*> Humans;
+	for (TActorIterator<AXeniaCharacter> It(W); It; ++It) if (!It->bIsBot && It->IsPlayerControlled() && It->bItems) Humans.Add(*It);
+	const bool bCoop = Humans.Num() > 1;
+	for (AXeniaCharacter* H : Humans)
+	{
+		if (R.FRand() > Chance) continue;
+		// weighted: shield cells and stims are common, med kits and grenades less, cover rare
+		const float Roll = R.FRand();
+		const uint8 K = Roll < 0.28f ? Xenia::IT_Shield : (Roll < 0.52f ? Xenia::IT_Stim : (Roll < 0.74f ? Xenia::IT_MedKit : (Roll < 0.92f ? Xenia::IT_Grenade : Xenia::IT_Cover)));
+		FVector At = Loc;
+		{
+			FHitResult GH; FCollisionQueryParams GQ(TEXT("LootGround"), false);
+			for (AXeniaCharacter* HH : Humans) GQ.AddIgnoredActor(HH);
+			if (W->LineTraceSingleByChannel(GH, At + FVector(0, 0, 300), At - FVector(0, 0, 3000), ECC_WorldStatic, GQ)) At = GH.ImpactPoint + FVector(0, 0, 30);
+		}
+		AXeniaLootDrop* D = W->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), FTransform(At));
+		if (!D) continue;
+		D->ItemKind = K; D->ItemCount = 1;
+		if (bCoop) { D->For = H; D->SetOwner(H->GetController()); D->bOnlyRelevantToOwner = true; }
+		D->FinishSpawning(FTransform(At));
+		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot item drop why=%s item=%s for=%s"), Why, Xenia::ItemName(K), *H->DisplayName());
 	}
 }

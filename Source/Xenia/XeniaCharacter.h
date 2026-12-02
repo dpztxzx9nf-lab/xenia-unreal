@@ -52,7 +52,7 @@ public:
 	UPROPERTY(Replicated) FString BagWhat;
 	TArray<FXeniaGun> CarryGuns;                            // server: looted since the last visit to the base
 	TWeakObjectPtr<class AXeniaBag> LastBag;
-	bool CarriesAnything() const { return CarryGuns.Num() > 0 || Carry[0] + Carry[1] + Carry[2] + Carry[3] > 0; }
+	bool CarriesAnything() const { return CarryGuns.Num() > 0 || Carry[0] + Carry[1] + Carry[2] + Carry[3] > 0 || CarriesItems(); }
 	void RecoverBag(const int32 In[4], const TArray<FXeniaGun>& Guns);
 	void ClearBagMarker(class AXeniaBag* B);
 	void DropBag();
@@ -96,9 +96,72 @@ public:
 	UFUNCTION(Client, Unreliable) void ClientRounds(int32 N, const FString& Why);
 	void StartReload();                            // any machine: asks the server (and predicts the bar)
 	bool StartReloadServer();
-	bool CanShootNow() const { return bIsBot || (!bReloading && LocalReloadT <= 0.f && ShownMag() > 0); }
+	bool CanShootNow() const { return bIsBot || (HoldingGun() && !bReloading && LocalReloadT <= 0.f && ShownMag() > 0); }
 	void TestRawFire();                            // automated test only: send a fire request whatever the local magazine says
 	void SaveAmmoLocal();                          // host / solo: keep rounds and beam condition in the profile
+
+
+	// --- v0.8 real items. The server owns the inventory; the owner's PC gets a copy for the hotbar and Tab screen.
+	UPROPERTY(Replicated) TArray<FXeniaItem> Inv;            // [0..5] hotbar (slot 1 = Inv[0] is insured), then the backpack (owner only)
+	UPROPERTY(Replicated) TArray<FXeniaItem> Stash;          // the Storage Crate at base (owner only)
+	UPROPERTY(Replicated) TArray<FXeniaItem> Blueprint;      // saved loadout the Gear Bench restocks (owner only)
+	UPROPERTY(Replicated) uint8 HotSel = 0;                  // selected hotbar slot
+	UPROPERTY(Replicated) bool bItems = false;               // this character plays with real items (the always-on world, -XeniaV08Test)
+	UPROPERTY(Replicated) bool bHoldingGun = true;           // everyone: hide the gun while a heal / gadget is in hand
+	UPROPERTY(Replicated) float Shield = 0.f;
+	UPROPERTY(Replicated) float ItemUseT = 0.f;              // channel time left (med kit, shield cell) (owner only)
+	UPROPERTY(Replicated) float ItemUseDur = 0.f;
+	UPROPERTY(Replicated) float StimT = 0.f;                 // stim speed burst
+	UPROPERTY(Replicated) float ProtectLeft = 0.f;           // new-player protection, seconds left
+	UPROPERTY(Replicated) int32 PackSlots = Xenia::BasePack;
+	float PlaySeconds = 0.f; bool bProtectOff = false;
+	TArray<FXeniaItem> InvAtLogin, InvBeforeDeath;           // admin restore points
+	uint8 UseKind = 0;                                       // what the channel will apply
+	int32 InvSize() const { return Xenia::HotSlots + PackSlots; }
+	const FXeniaItem* Held() const { return Inv.IsValidIndex(HotSel) && !Inv[HotSel].IsEmpty() ? &Inv[HotSel] : nullptr; }
+	bool HoldingGun() const { if (!bItems) return true; const FXeniaItem* H = Held(); return H && H->Kind == Xenia::IT_Gun; }
+	bool CarriesItems() const { for (int32 i = 1; i < Inv.Num(); ++i) if (!Inv[i].IsEmpty()) return true; return false; }
+	bool IsProtected() const { return ProtectLeft > 0.f; }
+	// server
+	void InitItems(const FXeniaLedger& E);
+	void StartTestItems();                                   // -XeniaV08Test: a fresh kit without an account
+	bool AddItem(FXeniaItem It, const TCHAR* Why);           // stacks, then the first free slot; false if there's no room
+	bool CanAdd(const FXeniaItem& It) const;
+	void EquipSlot(int32 Slot);
+	void SyncHeldMag();                                      // the live magazine back into the held gun item
+	void UseItemServer();
+	void FinishUse();
+	void TickItemsServer(float Dt);
+	bool StashAdd(FXeniaItem It);
+	bool NearPiece(uint8 Type, float Range) const;
+	void EndProtection(const TCHAR* Why);
+	FString BenchOp(uint8 Op, uint8 A, uint8 B, bool& bOk);  // Gear Bench actions (returns the message)
+	FString Restock(bool& bOk);
+	int32 RestoreInv(bool bDeath);
+	void MoveItemsToCapsule(class AXeniaBag* Bag);                           // admin: back to the login / pre-death inventory
+	// rate limit for reliable server calls (anti-spam): about 8 a second with bursts of 20
+	bool RpcGate(const TCHAR* What);
+	float RpcTokens = 20.f, RpcLastT = 0.f; int32 RpcDropped = 0;
+	float FullMsgT = 0.f;
+	UFUNCTION(Server, Reliable) void ServerSelectSlot(uint8 Slot);
+	UFUNCTION(Server, Reliable) void ServerUseItem();
+	UFUNCTION(Server, Reliable) void ServerMoveItem(uint8 From, uint8 To);
+	UFUNCTION(Server, Reliable) void ServerDropItem(uint8 Slot);
+	UFUNCTION(Server, Reliable) void ServerStoreItem(uint8 Slot);
+	UFUNCTION(Server, Reliable) void ServerTakeStash(uint8 Index);
+	UFUNCTION(Server, Reliable) void ServerBench(uint8 Op, uint8 A, uint8 B);
+	// any machine
+	void SelectSlot(int32 Slot);
+	void NextSlot(int32 Dir);
+	void UseHeld();
+	void DoMoveItem(int32 From, int32 To) { ServerMoveItem((uint8)From, (uint8)To); }
+	void DoDropItem(int32 Slot) { ServerDropItem((uint8)Slot); }
+	void DoStore(int32 Slot) { ServerStoreItem((uint8)Slot); }
+	void DoTake(int32 Index) { ServerTakeStash((uint8)Index); }
+	void DoBench(uint8 Op, uint8 A, uint8 B) { ServerBench(Op, A, B); }
+	UPROPERTY(ReplicatedUsing = OnRep_Attach) uint8 CurAttach = 0;   // attachment on the gun in hand
+	UFUNCTION() void OnRep_Attach() { RefreshWeapon(); }
+	float ItemCd = 0.f, ItemLocalNext = 0.f; int32 EquippedUid = 0; bool bProtectWarned = false;
 
 	// --- aim down sights (local; the server only hears it for movement speed)
 	bool bAds = false, bAdsHeld = false;
@@ -224,15 +287,15 @@ private:
 	float TutT = 0.f, BagSaveT = 0.f; bool bBagRestoreSent = false;
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
 	void Move(float F, float R); void LookX(float V); void LookY(float V);
-	void FireDown() { if (bBuild) { PlaceNow(); return; } bFiring = true; }
+	void FireDown() { if (bBuild) { PlaceNow(); return; } if (!HoldingGun()) { UseHeld(); return; } bFiring = true; }
 	void AdsDown() { if (XeniaSettings::AdsToggle()) SetAds(!bAds); else { bAdsHeld = true; SetAds(true); } }
 	void AdsUp() { if (!XeniaSettings::AdsToggle()) { bAdsHeld = false; SetAds(false); } }
 	void ReloadDown() { if (!bBuild) StartReload(); }
 	void PadMoveX(float V) { PadMove.X = V; } void PadMoveY(float V) { PadMove.Y = V; }
 	void PadLookX(float V) { PadLook.X = V; } void PadLookY(float V) { PadLook.Y = V; }
 	void PadInteract() { if (bBuild) RemoveDown(); else InteractDown(); }
-	void BuildNext() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + 1) % N; } }
-	void BuildPrev() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + N - 1) % N; } }
+	void BuildNext() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + 1) % N; } else NextSlot(1); }
+	void BuildPrev() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + N - 1) % N; } else NextSlot(-1); }
 	void BuildRotate() { if (bBuild) BuildRot = (BuildRot + 1) & 3; }
 	void RemoveDown();
 	void InteractDown();
@@ -271,7 +334,7 @@ private:
 	UFUNCTION(Server, Reliable) void ServerMoveState(bool bInSprint, bool bInAim, bool bInAds);
 	UFUNCTION() void OnRep_Dead();
 	UFUNCTION() void OnRep_Ore(int32 OldOre);
-	UFUNCTION() void OnRep_Loadout() { ApplyLook(); }
+	UFUNCTION() void OnRep_Loadout() { ApplyLook(); RefreshWeapon(); }
 
 	bool bFiring = false, bBeam = false, bSprint = false, bSentBeam = false;
 	float FireCooldown = 0.f, MuzzleTimer = 0.f, AimHold = 0.f, DeadTimer = 0.f, Regen = 0.f, BeamSendT = 0.f, BeamAccum = 0.f, SparkT = 0.f;

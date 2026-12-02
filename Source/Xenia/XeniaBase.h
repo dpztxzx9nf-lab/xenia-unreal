@@ -9,7 +9,7 @@ class AXeniaCharacter; class UStaticMeshComponent; class UPointLightComponent; c
 // Claims, base building, production and crafting rules. Pure data + helpers (shared by server, HUD and menu).
 namespace XeniaBase
 {
-	enum EPiece : uint8 { P_Core, P_Floor, P_Wall, P_Door, P_Turret, P_Workbench, P_Drill, P_Refinery, P_Tandem, NumPieces };
+	enum EPiece : uint8 { P_Core, P_Floor, P_Wall, P_Door, P_Turret, P_Workbench, P_Drill, P_Refinery, P_Tandem, P_Crate, NumPieces };
 	enum ELayer : uint8 { L_Object, L_Floor, L_Edge };
 	constexpr float Cell = 400.f;
 	constexpr int32 MaxTier = 5;

@@ -103,7 +103,49 @@ void AXeniaHUD::DrawHUD()
 	DrawText(FString::Printf(TEXT("%s  |  %s"), *P->WeaponLabel(), Xenia::PerkName(P->Loadout.Perk)), P->WeaponColor(), BX + 8 * S, BY + 30 * S, Med, S * 1.05f);
 	if (P->EmberT > 0.f) DrawText(FString::Printf(TEXT("CHARGED ROUNDS  %d:%02d"), int32(P->EmberT) / 60, int32(P->EmberT) % 60), FLinearColor(1.f, 0.6f, 0.2f), BX + 8 * S, BY - 58 * S, Med, S * 1.05f);
 
+	// v0.8: shield over the health bar, the hotbar (bottom centre), healing channel and new-player protection
+	if (P->bItems)
+	{
+		if (P->Shield > 0.f) DrawRect(FLinearColor(0.3f, 0.75f, 1.f, 0.95f), BX, BY - 9 * S, BW * FMath::Clamp(P->Shield / Xenia::MaxShield, 0.f, 1.f), 6 * S);
+		const float SW = 92 * S, SH = 64 * S, Gp = 8 * S;
+		const float HX = CX - (Xenia::HotSlots * SW + (Xenia::HotSlots - 1) * Gp) * 0.5f, HY = H - SH - 26 * S;
+		for (int32 i = 0; i < Xenia::HotSlots; ++i)
+		{
+			const float X = HX + i * (SW + Gp);
+			const bool bSel = i == P->HotSel;
+			const FXeniaItem It = P->Inv.IsValidIndex(i) ? P->Inv[i] : FXeniaItem();
+			const FLinearColor Edge = bSel ? FLinearColor(0.3f, 0.95f, 1.f, 1.f) : FLinearColor(1, 1, 1, 0.18f);
+			DrawRect(FLinearColor(0, 0, 0, bSel ? 0.7f : 0.5f), X, HY, SW, SH);
+			DrawRect(Edge, X, HY, SW, bSel ? 3 * S : 1.5f * S);
+			DrawRect(Edge, X, HY + SH - (bSel ? 3 : 1.5f) * S, SW, bSel ? 3 * S : 1.5f * S);
+			if (!It.IsEmpty())
+			{
+				const FLinearColor C = Xenia::ItemColor(It);
+				DrawRect(FLinearColor(C.R, C.G, C.B, 0.85f), X, HY + SH - 7 * S, SW, 4 * S);
+				FString N = It.Kind == Xenia::IT_Gun ? (Xenia::IsStockGun(It.Gun) ? FString(Xenia::Weapon(It.Gun.Type).Name) : Xenia::GunName(It.Gun)) : FString(Xenia::ItemName(It.Kind));
+				if (N.Len() > 11) N = N.Left(10) + TEXT(".");
+				DrawText(N, FLinearColor::White, X + 6 * S, HY + 20 * S, Med, S * 0.8f);
+				if (It.Count > 1) DrawText(FString::Printf(TEXT("x%d"), It.Count), FLinearColor(1.f, 0.85f, 0.35f), X + SW - 30 * S, HY + 40 * S, Med, S * 0.85f);
+			}
+			DrawText(FString::Printf(TEXT("%d"), i + 1), i == Xenia::InsuredSlot ? FLinearColor(0.3f, 0.95f, 1.f) : FLinearColor(1, 1, 1, 0.6f), X + 5 * S, HY + 2 * S, Med, S * 0.75f);
+		}
+		DrawCentered(TEXT("Tab  INVENTORY"), HY - 22 * S, Med, S * 0.75f, FLinearColor(1, 1, 1, 0.45f));
+		if (P->ItemUseT > 0.f && P->ItemUseDur > 0.f)
+		{
+			const float F2 = 1.f - P->ItemUseT / P->ItemUseDur;
+			DrawRect(FLinearColor(0, 0, 0, 0.55f), CX - 90 * S, CY + 70 * S, 180 * S, 9 * S);
+			DrawRect(FLinearColor(0.35f, 1.f, 0.6f, 0.95f), CX - 90 * S, CY + 70 * S, 180 * S * FMath::Clamp(F2, 0.f, 1.f), 9 * S);
+			DrawCentered(P->UseKind == Xenia::IT_Shield || (P->Held() && P->Held()->Kind == Xenia::IT_Shield) ? TEXT("CHARGING SHIELD") : TEXT("HEALING"), CY + 84 * S, Med, S * 0.9f, FLinearColor(0.35f, 1.f, 0.6f));
+		}
+		else if (!P->HoldingGun() && P->Held() && !P->bBuild)
+			DrawCentered(FString::Printf(TEXT("Click to use: %s"), Xenia::ItemBlurb(P->Held()->Kind)), CY + 46 * S, Med, S * 0.85f, FLinearColor(0.35f, 1.f, 0.6f, 0.9f));
+		if (P->IsProtected())
+			DrawText(FString::Printf(TEXT("NEW-PLAYER PROTECTION  %d:%02d"), int32(P->ProtectLeft) / 60, int32(P->ProtectLeft) % 60), FLinearColor(0.3f, 0.95f, 1.f), BX + 8 * S, BY - (P->EmberT > 0.f ? 86 : 58) * S, Med, S * 1.0f);
+		if (P->StimT > 0.f) DrawText(FString::Printf(TEXT("STIM  %.0f"), P->StimT), FLinearColor(1.f, 0.85f, 0.3f), BX + 220 * S, BY - 30 * S, Med, S * 1.0f);
+	}
+
 	// ammo: magazine / reserve, right of the health bar
+	if (P->HoldingGun())
 	{
 		const int32 MagNow = P->ShownMag(), MagMax = P->MagSize();
 		const bool bInf = P->InfiniteRounds();

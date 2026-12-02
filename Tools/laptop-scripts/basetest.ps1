@@ -1,7 +1,7 @@
 # automated base run (no synthetic input): the -XeniaBaseTest autopilot claims a plot, builds, crafts, upgrades, collects.
 # Uses the test save slot only. -Keep reuses the test save (second run = offline production check, e.g. -Args2 "-XeniaOfflineSim=1800").
 param([int]$Seconds=150, [string]$Tag='base', [string]$Args2='', [switch]$Keep, [string]$Shots="10,25,40,55,70,85,100,115,130,145")
-$u='C:\Users\Golf\engine-test\unreal'; . "$u\fastiter\paths.ps1"
+$u = if ($env:XENIA_WORK) { $env:XENIA_WORK } else { Split-Path (Split-Path (Split-Path $PSScriptRoot)) }; . "$u\fastiter\paths.ps1"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
 . "$u\verify_idle.ps1"
 Wait-Idle

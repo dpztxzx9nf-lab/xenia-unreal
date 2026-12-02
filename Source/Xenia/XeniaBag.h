@@ -4,9 +4,10 @@
 #include "XeniaTypes.h"
 #include "XeniaBag.generated.h"
 
-// What you were carrying when you went down: ore you hadn't banked at your base yet and guns looted since.
-// Lies where you fell under a light pillar for BagSeconds; walk over it to get everything back.
-// The banked base stockpile is never at risk.
+// The loot capsule (v0.8; the v0.7 "bag"): what you were carrying when you went down - unbanked ore, and on real items
+// everything outside the insured slot 1. Glows where you fell for BagSeconds (marked on your map); walk over it to get
+// it back. Killed by another player: whoever opens it takes it. Nobody comes: it seals and goes home to your
+// Storage Crate. The banked base stockpile is never at risk.
 UCLASS()
 class XENIA_API AXeniaBag : public AActor
 {
@@ -23,10 +24,15 @@ public:
 	UPROPERTY(Replicated) FString OwnerName;
 	UPROPERTY(Replicated) float ExpireAt = 0.f;   // server world time
 	TArray<FXeniaGun> Guns;                        // server
+	TArray<FXeniaItem> Items;                      // server: real items (v0.8)
+	UPROPERTY(Replicated) int32 NumItems = 0;
+	FString OwnerAccount;                          // server: where it goes home to when it seals
 	TWeakObjectPtr<class AXeniaCharacter> Owner;   // server
 	UPROPERTY(Replicated) bool bPvPDrop = false;   // the owner was killed by another player: anyone can take the ore (guns still go home)
 
 	int32 Value() const;
+	void SealAndReturn();   // nobody opened it in time: back to the owner's Storage Crate (online or not)
+	void GiveItems(class AXeniaCharacter* To);
 	FString Contents() const;
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Pivot;

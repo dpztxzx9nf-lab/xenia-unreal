@@ -1,9 +1,0 @@
-[Unit]
-Description=Off-site copy of the Xenia world save to R2
-Wants=network-online.target
-After=network-online.target
-[Service]
-Type=oneshot
-ExecStart=/opt/xenia/ops/xenia-backup.sh
-Nice=10
-IOSchedulingClass=idle

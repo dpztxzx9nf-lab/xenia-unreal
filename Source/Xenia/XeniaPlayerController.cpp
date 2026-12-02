@@ -2,6 +2,7 @@
 #include "XeniaTelemetry.h"
 #include "XeniaUpdate.h"
 #include "XeniaV07Test.h"
+#include "XeniaV08Test.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
@@ -99,7 +100,8 @@ void AXeniaPlayerController::BeginPlay()
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
 	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
-	AXeniaV07Test::MaybeStart(this);   // -XeniaV07Test: PvP, magazines on gun swaps, updater, telemetry, frame cap
+	AXeniaV07Test::MaybeStart(this);
+	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)
@@ -154,8 +156,7 @@ void AXeniaPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Gamepad_Special_Right, IE_Pressed, this, &AXeniaPlayerController::TogglePause).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::Gamepad_Special_Left, IE_Pressed, this, &AXeniaPlayerController::ToggleMap);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AXeniaPlayerController::ToggleMap);
-	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AXeniaPlayerController::ScoresDown);
-	InputComponent->BindKey(EKeys::Tab, IE_Released, this, &AXeniaPlayerController::ScoresUp);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AXeniaPlayerController::ToggleInventory);   // v0.8: Tab = inventory (players list inside)
 }
 
 void AXeniaPlayerController::OpenMenu(bool bPause)
@@ -339,6 +340,36 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 		BaseMenuT -= Dt;
 		if (C && (C->bBaseDirty || BaseMenuT <= 0.f)) { C->bBaseDirty = false; BaseMenuT = 2.f; Menu->Refresh(); }
 	}
+	// the inventory follows the server's copy of your items (re-lay out only when something changed)
+	if (Menu.IsValid() && Menu->Current() == SXeniaMenu::EScreen::Inventory)
+	{
+		if (AXeniaCharacter* C = Cast<AXeniaCharacter>(GetPawn()))
+		{
+			uint32 H = HashCombine(GetTypeHash(C->HotSel), GetTypeHash(C->PackSlots));
+			for (const FXeniaItem& It : C->Inv) H = HashCombine(H, HashCombine(GetTypeHash(It.Kind), HashCombine(GetTypeHash(It.Count), HashCombine(GetTypeHash(It.Uid), GetTypeHash(It.Attach + It.Gun.Rarity * 8)))));
+			for (const FXeniaItem& It : C->Stash) H = HashCombine(H, HashCombine(GetTypeHash(It.Uid), GetTypeHash(It.Count)));
+			for (int32 t = 0; t < 4; ++t) H = HashCombine(H, GetTypeHash(C->Bank[t] + C->Carry[t]));
+			H = HashCombine(H, GetTypeHash(C->Blueprint.Num()));
+			InvMenuT -= Dt;
+			if (H != InvSeen || InvMenuT <= 0.f) { InvSeen = H; InvMenuT = 3.f; Menu->Refresh(); }
+		}
+	}
+}
+
+void AXeniaPlayerController::ToggleInventory()
+{
+	if (CurrentMode() == EXeniaMode::Menu) return;
+	if (Menu.IsValid()) { if (Menu->Current() == SXeniaMenu::EScreen::Inventory) ClosePause(); return; }
+	OpenInventory();
+}
+
+void AXeniaPlayerController::OpenInventory()
+{
+	if (Menu.IsValid()) return;
+	if (AXeniaCharacter* C = Cast<AXeniaCharacter>(GetPawn())) { C->SetFiring(false); C->SetBeam(false); C->bBuild = false; }
+	OpenMenu(true);
+	if (Menu.IsValid()) Menu->Show(SXeniaMenu::EScreen::Inventory);
+	InvSeen = 0; InvMenuT = 0.f;
 }
 
 void AXeniaPlayerController::OpenBaseMenu()

@@ -18,10 +18,15 @@ public:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Gun) FXeniaGun Gun;
 	UPROPERTY(Replicated) TObjectPtr<class AXeniaCharacter> For;   // null = anyone
+	UPROPERTY(ReplicatedUsing = OnRep_Gun) uint8 ItemKind = 0;      // v0.8: 0 = the gun above, else a Xenia::EItem (heal / gadget)
+	UPROPERTY(Replicated) int32 ItemCount = 1;
+	FXeniaItem Full;   // server: a player-dropped item keeps everything (gun roll, attachment, magazine, uid)
 
 	// server: spawn one drop per living human (each with its own roll)
 	static void DropFor(UWorld* W, const FVector& Loc, int32 MinRarity, int32 Luck, float Chance, const TCHAR* Why);
 	static int32 LiveCount(UWorld* W);
+	// v0.8: heals and gadgets drop too (only for players on real items). Chance per player.
+	static void DropItemFor(UWorld* W, const FVector& Loc, float Chance, const TCHAR* Why);
 private:
 	UFUNCTION() void OnRep_Gun();
 	void Build();

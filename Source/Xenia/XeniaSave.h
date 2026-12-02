@@ -35,6 +35,7 @@ public:
 	UPROPERTY() FString Seal;
 	// on the always-on server itself: every player's record, keyed by account id
 	UPROPERTY() TMap<FString, FXeniaLedger> Ledger;
+	UPROPERTY() TMap<FString, FString> Bans;   // server: banned account id -> reason (v0.8 admin "ban")
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
 	FString CurrentSeal() const;                    // sent along with the claim

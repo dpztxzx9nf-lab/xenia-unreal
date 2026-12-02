@@ -1,7 +1,7 @@
 # Xenia Unreal slice (2026-12-02)
-Laptop project: C:\Users\Golf\engine-test\unreal\Xenia (UE 5.8.4). Pre-slice Source/Config backups: ..\Source-lagtest-backup, ..\Config-lagtest-backup
-Brock's build: C:\Projects\Xenia\Xenia.exe (Shipping), Start Menu shortcut "Xenia". Never install or write to the Desktop.
-Pipeline (laptop, C:\Users\Golf\engine-test\unreal): rebuild.ps1 [-Zip src.zip] -> slice_package.ps1 -Config Development|Shipping [-Out dir] -> play_test.ps1 -Args2 -XeniaDemo (screenshots in shots\) -> measure_slice.ps1 (slice_results.json)
+Laptop project: <work dir>\Xenia (UE 5.8.4). Pre-slice Source/Config backups: ..\Source-lagtest-backup, ..\Config-lagtest-backup
+The owner's build: <install dir>\Xenia.exe (Shipping), Start Menu shortcut "Xenia". Never install or write to the Desktop.
+Pipeline (laptop, <work dir>): rebuild.ps1 [-Zip src.zip] -> slice_package.ps1 -Config Development|Shipping [-Out dir] -> play_test.ps1 -Args2 -XeniaDemo (screenshots in shots\) -> measure_slice.ps1 (slice_results.json)
 Flags: -XeniaDemo (scripted bot), -XeniaLagTest (100-sample injected-W lag test)
 Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fps avg (2.95 ms), 1% low 234 fps, input lag 4.19 ms avg (3.54-5.20). Shipping size 618 MB, Development 969 MB.
 
@@ -9,7 +9,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Menu = C++ Slate (SXeniaMenu), not Common UI: Common UI needs editor-authored widget blueprints + input action data assets;
   Slate in code keeps everything diffable and buildable headless. Same look/flow either way.
 - Networking = listen server over IpNetDriver, direct connect IP:7777 (LAN, port forward, or Tailscale/ZeroTier/Radmin).
-  EOS invites/lobbies need a free Epic Dev Portal product (ProductId/SandboxId/DeploymentId/ClientId+Secret) that only Brock can create.
+  EOS invites/lobbies need a free Epic Dev Portal product (ProductId/SandboxId/DeploymentId/ClientId+Secret) that only the owner can create.
 - Modes via URL option ?mode=menu|solo|coop|duel (or -XeniaMode=). Default map load = Menu (showcase camera + preview character).
 - Scaling: Rattlers 6 + 4 per extra human, health/damage x(1+0.35 per extra human). Duel: first to 5, KESTREL bot fills empty seat.
 - Verification without real input:
@@ -19,7 +19,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   - XeniaFeed / XeniaBanner lines are logged by the server
 - Gotchas: don't pass -log to the net pair (console window covers screenshots); FireTrace used to start
   ArmLength+40 in front of the camera, so a Rattler hugging the player was un-hittable -> start at camera, ignore self.
-- Public IP hidden on screen by default (Brock streams); SHOW / HIDE toggles it.
+- Public IP hidden on screen by default (the owner streams); SHOW / HIDE toggles it.
 
 ## Rattler camps + loot release (Dec 2, 2026)
 - AI: AXeniaRattlerAI runs a real UBehaviorTree + UBlackboardData + 3 UEnvQuery assets, all built in C++ at startup
@@ -50,7 +50,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Ember Warren plug (AXeniaDigPlug, 700 HP, reseals after 240 s when nobody is near) and updraft vent (jump in ->
   launch 2350 up, then drift out over the lip; the old version zeroed Z speed too early and dropped you back).
 - Duels: looted guns forced off on server and client (standard weapons only).
-- Test profile: -XeniaProfile=Name -> save slot XeniaProfile_Name; all laptop test scripts use it (Brock's save untouched).
+- Test profile: -XeniaProfile=Name -> save slot XeniaProfile_Name; all laptop test scripts use it (the owner's save untouched).
 - Test hook: -XeniaCaveTest autopilot walks the tunnel waypoints of each cave, fights the nest, mines, digs the plug,
   rides the updraft (logs XeniaCaveTest/XeniaCaveDiag/XeniaHurt). cavetest.ps1 on the laptop.
 - Shipping has no logs, so Invoke-PlayGame's ready-token wait runs its full 90 s before the first screenshot; packaged shot
@@ -99,7 +99,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Bag saved on quit: owner's save keeps BagOre/BagGuns/BagLoc/BagLeft (updated every 2 s); restored by TickLocal once the base actor exists; server destroys a departed client's bag (it's on their PC).
 - Balance: first raid x0.7 raiders and 2 waves below tier 3. Burst core sphere capped at 45 cm (all "pink/flat disc" artifacts: spitter acid, rattler death, ore crack).
 - Join: ProjectVersion 0.3.0 (Config/DefaultGame.ini) -> mismatched builds fail with a clear message; IpNetDriver InitialConnectTimeout=20; plain-English errors (OnNetFail); join box accepts a pasted invite message; Tailscale (100.64/10) address shown; firewall rule "Xenia game" check (netsh show) + ALLOW XENIA (elevated .bat); hosting banner with addresses while alone.
-- Handoff: ship5.ps1 builds the C:\Projects\Xenia install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.
+- Handoff: ship5.ps1 builds the <install dir> install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.
 
 ## v0.4 work (Dec 2, 2026, written on the box, NOT yet compiled)
 - Crash-safe save (XeniaSave.cpp): memory -> .tmp -> keep .bak -> move over; Get() recovers from .bak.
@@ -149,6 +149,18 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   conns). XeniaIdle: empty for 60 s -> t.MaxFPS 10 and roaming Rattlers removed; first login -> 30. Quieter LogCmds in
   run-server.sh.
 - Settings: FRAME RATE LIMIT (UGameUserSettings frame rate limit; [/Script/Xenia.XeniaSettings] FpsCap index, default 240).
-- Off-site saves: Tools/server/ops/xenia-backup.sh (+ .timer every 15 min) -> r2:hetzner-backups/xenia/ (the box's
+- Off-site saves: (private server repo) ops/xenia-backup.sh (+ .timer every 15 min) -> r2:<backup bucket>/xenia/ (the box's
   nightly-backup rclone config), 14 days; xenia-restore.sh list|fetch|apply. Restore tested 2 Dec.
 - Tests: -XeniaV07Test (22 checks) via v07test.ps1; V06 tests updated (gun_change_no_free_refill).
+
+## v0.8 (Dec 2, 2026)
+
+- Real items (server world and -XeniaV08Test only; solo/co-op unchanged): AXeniaCharacter::Inv = 6 hotbar slots + backpack (4, Gear Bench grows it to 10). Guns, Med Kit, Stim, Shield Cell, Grenade, Deployable Cover; rarities Common..Legendary; gun attachments (scope, ext mag, grip, suppressor).
+- Keys 1-6 / wheel pick a slot; click uses heals and gadgets; Tab opens the inventory screen (backpack, Storage Crate, Gear Bench, players).
+- Death: carried items drop in the loot capsule (AXeniaBag). Slot 1 is insured. Unclaimed capsules seal and go home to the owner's Storage Crate (also before a server restart).
+- Storage Crate (P_Crate) and Gear Bench (renamed Workbench) are physical base pieces. Gear Bench: craft items, rarity up, attachments, save hotbar as a blueprint, restock, backpack +2.
+- New-player protection: first 60 min of play, ends if they attack. Pre-v0.8 accounts start without it.
+- Every item create/move/drop is logged with a uid to Saved/ItemLog/items.log. Admin console (server): players, kick, ban/unban/bans (account id, saved in the world save), give, remove, restore login|death, announce. Reliable RPCs are rate-limited.
+- Updater only accepts files from this repo's official release URLs; -XeniaUpdateFeed is dev-build only; XeniaUpdate.ps1 needs -DevLocal for local files.
+- Server scripts moved to a private repo (Tools/server/README.md explains).
+- Tests: -XeniaV08Test 40/40, -XeniaV07Test 22/22, -XeniaV06Test 26/26. Not yet covered: a networked two-client item test; rarity-up with a real placed base.

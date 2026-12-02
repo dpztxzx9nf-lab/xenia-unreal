@@ -36,14 +36,15 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 | Mouse | Aim / look |
 | Space | Jump |
 | Left Shift | Sprint |
-| Left click | Shoot (also chips ore) |
+| Left click | Shoot (also chips ore); uses a heal or gadget when you hold one |
 | Right click | Aim down sights (hold) |
-| R | Reload (loot rounds from Rattlers, or craft them at a Workbench) |
+| 1–6 / Mouse wheel | Hotbar: pick a gun, heal or gadget |
+| Tab | Inventory: backpack, Storage Crate, Gear Bench, players |
+| R | Reload (loot rounds from Rattlers, or craft them at a Gear Bench) |
 | E | Mining beam; also repairs your base |
-| M | Map (camps, caves, claim sites, your bag) |
-| Tab | Scores |
+| M | Map (camps, caves, claim sites, your loot capsule) |
 | B | Build mode (first click claims a plot) |
-| Mouse wheel / Q | Pick a build piece |
+| Mouse wheel / Q (in build mode) | Pick a build piece |
 | R (in build mode) | Rotate a piece |
 | X | Remove a piece you’re aiming at |
 | F | Base menu on your plot (upgrades, repair, forge) |
@@ -53,13 +54,13 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.7**. Highlights:
+The current playable build is **v0.8**. Highlights:
 
-- **Automatic updates.** When a new version is out, Xenia installs it and reopens by itself.
-- **Open PvP** everywhere except the safe zone (about 32 m around the landing site). The top of the screen always says which side you’re on.
-- **Switching guns is no longer a free reload** — each gun keeps what’s left in its magazine.
-- **Frame rate limit** in Settings (60, 120, 144, 165, 240, or unlimited; 240 to start).
-- A **steadier server** when nobody’s online, plus a small local log of load times and frame rate on your PC only.
+- **A real hotbar.** Six slots for guns, med kits, stims, shield cells, grenades and deployable cover. Switch with 1–6 or the mouse wheel; **Tab** opens your inventory and backpack.
+- **Real items with rarities** (common to legendary). What you carry drops in a **loot capsule** when you go down. If nobody takes it, it seals itself and goes back to your Storage Crate.
+- **Gear Bench and Storage Crate.** Build them on your plot to craft items, add attachments, upgrade rarity and save your hotbar as a loadout you can restock.
+- **New-player protection** for your first hour of play (it ends early if you attack someone), and **slot 1 is insured**: you keep it when you go down.
+- **Safer updates.** Xenia only installs updates from this repository’s official releases.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 
@@ -72,7 +73,7 @@ Download Xenia only from [this repository’s releases](https://github.com/dpztx
 
 This is an Unreal Engine 5.8 C++ project. You don’t need the engine to play — use the Download button above.
 
-Building from source needs Unreal Engine 5.8 and a Windows machine. Store-page and Early Access notes are in [`docs/`](docs/). Server scripts are in [`Tools/server/`](Tools/server/README.md).
+Building from source needs Unreal Engine 5.8 and a Windows machine. Store-page and Early Access notes are in [`docs/`](docs/). The scripts that run the live server are kept private (see [`Tools/server/`](Tools/server/README.md)).
 
 If you find a security issue, please report it privately — see [SECURITY.md](SECURITY.md).
 

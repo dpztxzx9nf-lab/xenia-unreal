@@ -1,7 +1,7 @@
 # automated cave run (no synthetic input): the -XeniaCaveTest autopilot walks each cave, mines, digs, rides the updraft.
-# Uses the test save slot. Waits (max 3 min) for Brock to be idle 2 min first.
+# Uses the test save slot. Waits (max 3 min) for the player to be idle 2 min first.
 param([int]$Seconds=300, [string]$Tag='cave', [string]$Args2='', [int[]]$Shots=@(12, 30, 50, 75, 100, 130, 160, 190, 220, 250, 280))
-$u='C:\Users\Golf\engine-test\unreal'; . "$u\fastiter\paths.ps1"
+$u = if ($env:XENIA_WORK) { $env:XENIA_WORK } else { Split-Path (Split-Path (Split-Path $PSScriptRoot)) }; . "$u\fastiter\paths.ps1"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs' }) { "ABORT gaming"; exit 2 }
 . "$u\verify_idle.ps1"
 Wait-Idle

@@ -22,6 +22,9 @@ namespace
 	FString UpdTag, UpdZip, UpdSha, UpdWhy;
 	float UpdCountdown = 0.f;
 	bool UpdStarted = false;
+	double UpdLastCheck = -1e9;
+	// v0.8: a release is only ever installed from the official repo's download links
+	const TCHAR* UpdOfficialPrefix = TEXT("https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/");
 
 	bool UpdDisabled()
 	{
@@ -91,9 +94,15 @@ FString BuildCommandLine(const FString& Tag, const FString& ZipUrl, const FStrin
 
 void StartCheck()
 {
+	// back on the menu after a while (a long session): look again, so a release that came out mid-session still lands
+	if ((UpdState == EState::UpToDate || UpdState == EState::Failed) && !UpdDisabled() && FPlatformTime::Seconds() - UpdLastCheck > 300.0) UpdState = EState::Idle;
 	if (UpdState != EState::Idle) return;
 	if (UpdDisabled()) { UpdState = EState::UpToDate; return; }
-	FString Feed = UpdDefaultFeed; FParse::Value(FCommandLine::Get(), TEXT("XeniaUpdateFeed="), Feed);
+	UpdLastCheck = FPlatformTime::Seconds();
+	FString Feed = UpdDefaultFeed;
+#if !UE_BUILD_SHIPPING
+	FParse::Value(FCommandLine::Get(), TEXT("XeniaUpdateFeed="), Feed);   // dev builds only: a shipped game always asks the official repo
+#endif
 	UpdState = EState::Checking;
 	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate checking %s (this build %s)"), *Feed, Xenia::Version);
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
@@ -117,6 +126,14 @@ void StartCheck()
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate latest release %s has no Xenia-*.zip + .sha256 pair"), *Tag);
 			return;
 		}
+#if UE_BUILD_SHIPPING
+		if (!Zip.StartsWith(UpdOfficialPrefix) || !Sha.StartsWith(UpdOfficialPrefix))
+		{
+			UpdState = EState::UpToDate;
+			UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate ignored %s: its files aren't on the official Xenia releases page"), *Tag);
+			return;
+		}
+#endif
 		const int32 Cmp = CompareVersions(Xenia::Version, Tag);
 		XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), Cmp < 0 ? TEXT("newer") : TEXT("current") }, { TEXT("latest"), Tag } });
 		if (Cmp >= 0) { UpdState = EState::UpToDate; UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate up to date (latest %s)"), *Tag); return; }
