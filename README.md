@@ -1,58 +1,79 @@
-# Xenia
+<p align="center">
+  <img src=".github/assets/banner.png" alt="Xenia — one living world" width="800">
+</p>
 
-**Loot. Build. Raid. Conquer a planet.**
+<p align="center"><strong>Loot. Build. Raid. Everybody plays in one always-on world.</strong></p>
 
-A third-person frontier shooter. Mine ore, hunt Rattlers, loot guns, claim a plot and hold your base against night raids. Everybody plays together in one always-on world.
+<p align="center">
+  <a href="https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest"><img src="https://img.shields.io/github/v/release/dpztxzx9nf-lab/xenia-unreal?style=flat-square&label=release&color=c9a44a" alt="Latest release"></a>
+  <a href="https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest"><img src="https://img.shields.io/github/downloads/dpztxzx9nf-lab/xenia-unreal/total?style=flat-square&label=downloads&color=2a4a7a" alt="Downloads"></a>
+  <a href="https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest"><img src="https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square" alt="Windows"></a>
+</p>
 
-This page is for playing the game. The download below is the current playable build (v0.7, Windows).
-
-## Download Xenia v0.7
-
-**[Download Xenia-v0.7.zip](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/v0.7/Xenia-v0.7.zip)** (Windows 10 or 11, 64-bit)
-
-Or open the [latest release page](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest) for the notes and checksum.
-
-1. Download the zip and right-click it → **Extract All…** → pick a folder (for example `C:\Games`) → Extract.
-2. Open the `Xenia-v0.7` folder and double-click **Xenia.exe**.
-3. If Windows says “Windows protected your PC”, click **More info**, then **Run anyway**. The game isn’t signed by a big studio yet, so Windows doesn’t know it.
-
-You need a gaming graphics card. Keyboard and mouse, or an Xbox-style controller.
+<p align="center">
+  <a href="https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest"><img src="https://img.shields.io/badge/Download-Xenia-c9a44a?style=for-the-badge" alt="Download Xenia"></a>
+</p>
 
 ## How to play
 
-Everybody plays on the Xenia server, in the same world. There’s nothing to host and nothing to set up.
+1. Click **Download Xenia** above and get the zip (Windows 10 or 11, 64-bit).
+2. Right-click the zip → **Extract All…** and unzip it anywhere you like.
+3. Open the folder and double-click **Xenia.exe**.
+4. If Windows says “Windows protected your PC”, click **More info**, then **Run anyway**. The game isn’t signed by a big studio yet, so Windows doesn’t know it.
+5. Sign in with your email (a 6-digit code is sent to you — there’s no password), then click **Join Xenia**. You’re in the same world as everyone else.
 
-1. Open Xenia.
-2. Click **JOIN XENIA** (the big button on the main menu).
-3. The first time, it asks you to sign in: type your email, click **SEND CODE**, then type the 6-digit code from the email (it comes from noreply@thinkcore.io) and pick a player name. There’s no password, and your PC stays signed in after that.
+From v0.7 on, **Xenia updates itself**. When a new version is out, the main menu says so; Xenia closes, installs it and opens again on its own (a minute or two). You only download the zip once. If you’re still on v0.6 or older, download the latest release above one last time.
 
-After that it’s one click. Playing with a friend? You both click **JOIN XENIA** and you’re in the same world.
+You need a gaming graphics card. Keyboard and mouse, or an Xbox-style controller, both work.
 
-The world is always on: your base keeps producing ore while you’re away, and the Rattler horde keeps raiding it, so build walls and turrets before you log off. The server keeps your stockpile, gear, rounds and progress on your account, so they follow you to any PC.
+## Controls
 
-To change your name or email, see your signed-in PCs, or sign out everywhere: **SETTINGS** → **ACCOUNT**.
+Press **H** in the game to see this list (you can rebind keys in Settings → Controls).
 
-When the server gets an update, players online see a short countdown (60 seconds) and the world saves before it restarts. Just join again a minute later.
+| Key | Action |
+| --- | --- |
+| WASD | Move |
+| Mouse | Aim / look |
+| Space | Jump |
+| Left Shift | Sprint |
+| Left click | Shoot (also chips ore) |
+| Right click | Aim down sights (hold) |
+| R | Reload (loot rounds from Rattlers, or craft them at a Workbench) |
+| E | Mining beam; also repairs your base |
+| M | Map (camps, caves, claim sites, your bag) |
+| Tab | Scores |
+| B | Build mode (first click claims a plot) |
+| Mouse wheel / Q | Pick a build piece |
+| R (in build mode) | Rotate a piece |
+| X | Remove a piece you’re aiming at |
+| F | Base menu on your plot (upgrades, repair, forge) |
+| H | Controls card |
+| Esc | Menu (loadout, settings, main menu, quit) |
+| Controller | RT shoot, LT aim, X reload, RB beam, A jump, L3 sprint, Y interact, Start menu |
 
-**Xenia updates itself.** From v0.7 on, when a new version is out the main menu says so, Xenia closes, installs it and opens again on its own (a minute or two). You only download the zip once. If you're still on v0.6 or older, download v0.7 above one last time.
+## What’s new in the latest release
 
-### If it doesn’t connect
+The current playable build is **v0.7**. Highlights:
 
-- Try again in a minute (the server restarts itself after an update).
-- Check that you have the newest version (restart Xenia: it updates itself from the main menu).
+- **Automatic updates.** When a new version is out, Xenia installs it and reopens by itself.
+- **Open PvP** everywhere except the safe zone (about 32 m around the landing site). The top of the screen always says which side you’re on.
+- **Switching guns is no longer a free reload** — each gun keeps what’s left in its magazine.
+- **Frame rate limit** in Settings (60, 120, 144, 165, 240, or unlimited; 240 to start).
+- A **steadier server** when nobody’s online, plus a small local log of load times and frame rate on your PC only.
 
-## In the game
+[Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 
-- **H** shows the controls. **Esc** opens the menu.
-- Follow the **OBJECTIVE** box (top left): mine ore, clear a Rattler camp, claim a plot, build walls and a turret, then survive a Rattler night together.
-- **PvP is on outside the safe zone** (about 32 m around the landing site; the top of the screen always says which side you're on). Other players can shoot you out there. If one of them gets you, anyone can take the ore in your bag, but your guns always come back to you. Fights are fair: guns hit with their normal numbers in PvP, whatever loot rarity, Charged Rounds or plating anyone has.
-- Mined ore is carried until you walk back onto the base. If you go down it drops in a bag (an orange light pillar): run back and grab it within 5 minutes. Quitting is safe — the bag waits for you next time.
-- **Right click** (or the left trigger) aims down sights; **R** (or **X** on a controller) reloads. Each gun keeps what's left in its magazine when you switch, so switching guns is never a free reload. The mag and reserve counter sits next to your health bar. Rattlers and cleared camps drop rounds, and the Workbench (**F** at your base) crafts more and repairs your mining beam.
-- **SETTINGS** → **CONTROLS** has separate look / aim / scope sensitivity, controller curves and deadzones, look acceleration, invert Y and raw mouse. **SETTINGS** also has a **FRAME RATE LIMIT** (60 to 240, or unlimited; 240 by default) for smoother, steadier frames. **RANGE** on the main menu is a small offline target range for trying them out.
-- Controllers work too (Xbox layout): see **H** in the game.
+## Stay safe
 
-## For developers
+Download Xenia only from [this repository’s releases](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest). Never share the sign-in code from your email.
 
-This repository is an Unreal Engine 5.8 C++ project. Playing does not require the engine: use the [v0.7 zip](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/v0.7/Xenia-v0.7.zip) above.
+<details>
+<summary>For developers</summary>
 
-Building from source needs Unreal Engine 5.8 and a Windows machine. Store-page and Early Access notes live in [`docs/`](docs/). The always-on server is described in [`Tools/server/`](Tools/server/README.md).
+This is an Unreal Engine 5.8 C++ project. You don’t need the engine to play — use the Download button above.
+
+Building from source needs Unreal Engine 5.8 and a Windows machine. Store-page and Early Access notes are in [`docs/`](docs/). Server scripts are in [`Tools/server/`](Tools/server/README.md).
+
+If you find a security issue, please report it privately — see [SECURITY.md](SECURITY.md).
+
+</details>

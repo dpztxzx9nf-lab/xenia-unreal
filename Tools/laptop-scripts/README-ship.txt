@@ -2,7 +2,7 @@ XENIA v0.7 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
-Launch: Xenia.exe in this folder (or C:\Projects\Xenia on Brock's PC).
+Launch: Xenia.exe in this folder.
 You land on the main menu. Everything is mouse-driven (or use a controller); Esc goes back.
 Everybody plays on the same always-on Xenia server: there is no offline or
 hosted game any more.
