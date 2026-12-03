@@ -57,7 +57,17 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.17: life in the sea**. Highlights:
+The current playable build is **v0.18: hand-designed places**. Highlights:
+
+- **Three places you can see from far away, walk into and loot.** Each one is built by hand, not generated, and each is on the whole-world map.
+  - **The Marigold**, a wrecked ship on the southern sea, with a lantern on its leaning mast. Swim or boat out to it, or walk the long pier out to its stern and in through the captain's cabin: a chest with a good gun, a part, cargo and supplies.
+  - **Gilder's Rest**, a frontier town in the Ash Dunes: a clinic, a garage, a diner, the marshal's office with the best loot, a fire in the plaza and a water tower you can climb. Its beacon shows from afar.
+  - **The Echo Spire**, a black tower by the landing with a pulsing cyan beacon. Climb its ramps to the top for the view and the best loot nearby.
+- **Lived in.** You get a message the first time you find a place. Fires flicker and smoke, beacons pulse, and a place's loot comes back about nine minutes after it has all been taken.
+- **Fix:** loot in Vaults and Ruins no longer vanishes after 2.5 minutes.
+
+### Before that: v0.17, life in the sea
+
 
 - **The sea is alive.** Silver **Glintfin** schools skim away from your boat, big glowing **Lanternrays** glide off, and the **Reefjaw** is a shark: a dark fin in the water that hunts swimmers and anyone in a boat. Shoot or ram them and press **E** to harvest what floats, even from your boat: Raw Meat, Hide and Glass Shards.
 - **The Sea Dart.** A sleek, fast boat (about 133 km/h, against the skiff's 76). Several are moored out across the southern sea (red squares on the world map), one a few hundred metres from the landing. A shark can't catch it.

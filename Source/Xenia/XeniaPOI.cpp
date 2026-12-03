@@ -194,6 +194,7 @@ void AXeniaVault::SpawnLoot()
 		if (G) D->Gun = *G;
 		else { D->Full = It; D->ItemKind = It.Kind; D->ItemCount = It.Count; }
 		D->FinishSpawning(TT);
+		D->SetLifeSpan(0.f);   // v0.18: the vault's loot used to time out after 150 s like a dropped item; it now stays until taken (and restocks)
 		Loot.Add(D);
 	};
 	// the core: the best loot on the map
@@ -256,6 +257,7 @@ void AXeniaRuinKit::BeginPlay()
 		{
 			D->Full = It; D->ItemKind = It.Kind; D->ItemCount = It.Count;
 			D->FinishSpawning(TT);
+			D->SetLifeSpan(0.f);   // v0.18: a ruin's loot used to vanish after 150 s; it now waits for whoever finds it
 		}
 	}
 	UE_LOG(LogXeniaPOI, Log, TEXT("XeniaPOI ruin kind=%s at=%s"), KindName(Kind), *GetActorLocation().ToCompactString());

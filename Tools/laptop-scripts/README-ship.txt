@@ -1,4 +1,4 @@
-XENIA v0.17 - Unreal Engine 5.8 build
+XENIA v0.18 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,6 +28,16 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.18: HAND-DESIGNED PLACES
+  THE MARIGOLD: a wrecked ship on the southern sea with a lantern on its mast,
+  a long pier out of its stern and a captain's cabin with a chest. THE ECHO
+  SPIRE: a black tower near the landing with a cyan beacon and ramps to the top.
+  GILDER'S REST: a frontier town in the Ash Dunes (clinic, garage, diner,
+  marshal's office, water tower). Each has its own loot, shown on the world map.
+  A message tells you when you discover one. A place's loot comes back about
+  nine minutes after it was all taken. FIX: Vault and Ruin loot no longer
+  disappears after 2.5 minutes.
 
 NEW IN v0.17: LIFE IN THE SEA
   THE SEA IS ALIVE: silver Glintfin schools skim away from boats, big glowing
