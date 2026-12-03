@@ -2,6 +2,11 @@
 #include "CoreMinimal.h"
 #include "XeniaTypes.generated.h"
 
+// v0.15: test results also go to a plain file (-XeniaTestLog=<path>), because a Shipping build compiles UE_LOG out
+namespace Xenia { XENIA_API void TestFileLog(const FString& Line); }
+#define XENIA_TLOG(Cat, Verb, Fmt, ...) do { UE_LOG(Cat, Verb, Fmt, ##__VA_ARGS__); Xenia::TestFileLog(FString::Printf(Fmt, ##__VA_ARGS__)); } while (0)
+
+
 UENUM()
 enum class EXeniaMode : uint8 { Menu, Solo, Coop };   // Solo: offline test range / automated tests only; Coop: the shared server world
 
@@ -163,7 +168,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.14");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.15");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 6;
 	// v0.10 ammo: physical item types carried in the ammo pouch (drops on death, lootable, craftable)
 	enum EAmmo : uint8 { AM_Light, AM_Heavy, AM_Shells, AM_Cells, AM_Rockets, NumAmmo };
@@ -209,11 +214,15 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, NumItemKinds };
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, NumItemKinds };   // v0.15: wildlife harvest at the end (saves keep their numbers)
 	inline bool IsAmmoItem(int32 K) { return K >= IT_AmmoLight && K <= IT_AmmoRockets; }
 	inline int32 AmmoOfItem(int32 K) { return IsAmmoItem(K) ? K - IT_AmmoLight : -1; }
 	inline int32 ItemOfAmmo(int32 A) { return IT_AmmoLight + FMath::Clamp(A, 0, (int32)NumAmmo - 1); }
-	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && K != IT_Part && !(K >= IT_Ferrite && K <= IT_Voidstone); }
+	inline bool IsWildItem(int32 K) { return K >= IT_Meat && K <= IT_Horn; }
+	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && K != IT_Part && !(K >= IT_Ferrite && K <= IT_Voidstone) && !IsWildItem(K); }
+	// v0.15: hides, shards and horns are trade goods: they bank at your plot (and ride a rocket) as ore
+	inline int32 WildBankTier(int32 K) { return K == IT_Hide ? 0 : (K == IT_Shard ? 1 : (K == IT_Horn ? 2 : -1)); }
+	inline int32 WildBankMult(int32 K) { return K == IT_Hide ? 3 : 2; }
 	XENIA_API const TCHAR* AmmoName(int32 A);
 	XENIA_API int32 PouchCap(int32 A);
 	XENIA_API int32 AmmoCraftCount(int32 A);   // rounds per craft

@@ -30,6 +30,8 @@ namespace XeniaHaul
 }
 
 // Smoke from a smoke grenade: a thick cloud nobody (turrets included) can see through. Every machine builds the puffs.
+namespace Xenia { FString TrapOwnerKey(const class AXeniaCharacter* C); }
+
 UCLASS()
 class XENIA_API AXeniaSmoke : public AActor
 {
@@ -60,6 +62,9 @@ public:
 	virtual void Tick(float Dt) override;
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
 	TWeakObjectPtr<AXeniaCharacter> Placer;
+	FString PlacerKey;   // v0.15: who placed it, by account (or name offline), so it still knows its owner after a respawn or rejoin
+	void SetPlacer(AXeniaCharacter* C);
+	AXeniaCharacter* PlacerNow() const;   // the placer's current body, if they're in the world
 	static constexpr float Trigger = 250.f;
 	static constexpr float Blast = 420.f;
 	static constexpr float Damage = 85.f;
@@ -85,6 +90,9 @@ public:
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	TWeakObjectPtr<AXeniaCharacter> Placer;
+	FString PlacerKey;   // v0.15: who placed it, by account (or name offline), so it still knows its owner after a respawn or rejoin
+	void SetPlacer(AXeniaCharacter* C);
+	AXeniaCharacter* PlacerNow() const;   // the placer's current body, if they're in the world
 	UPROPERTY(Replicated) float AimYaw = 0.f;
 	float HP = 150.f, T = 0.f, ShotT = 0.f;
 	int32 Shots = 0;

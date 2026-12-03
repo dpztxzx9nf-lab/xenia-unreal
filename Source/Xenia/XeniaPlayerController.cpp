@@ -9,6 +9,7 @@
 #include "XeniaV12Test.h"
 #include "XeniaV13Test.h"
 #include "XeniaV14Test.h"
+#include "XeniaV15Test.h"
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
 #include "XeniaRange.h"
@@ -151,6 +152,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
 	AXeniaV10Test::MaybeStart(this);
 	AXeniaV14Test::MaybeStart(this);   // -XeniaV14Test: world map, white salt, Dune Buggies
+	AXeniaV15Test::MaybeStart(this);   // -XeniaV15Test: trap owners, wildlife
 	AXeniaV13Test::MaybeStart(this);   // -XeniaV13Test: the art pass (materials, grade, base parts; -XeniaShots for screenshots)
 	AXeniaV12Test::MaybeStart(this);   // -XeniaV12Test: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
 	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places
@@ -191,6 +193,7 @@ void AXeniaPlayerController::BeginPlay()
 
 void AXeniaPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Xenia::TestFileLog(FString::Printf(TEXT("XeniaPC EndPlay reason=%d netmode=%d"), (int32)Reason, (int32)GetNetMode()));
 	CloseMenu();
 	UXeniaSave::FlushIfDirty(1000.f);
 	Super::EndPlay(Reason);

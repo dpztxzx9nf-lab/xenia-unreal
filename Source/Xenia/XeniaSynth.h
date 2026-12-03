@@ -8,7 +8,8 @@ class USoundBase; class UAudioComponent; class USoundAttenuation; class AActor;
 namespace XeniaSynth
 {
 	enum ESfx : uint8 { Ding, ShieldCrack, KillThump, Rattle, BootBeep, Liftoff, PortalOpen, TrapClick, TurretShot, SmokePop,
-		ShotCrack, ShotTail, ShotMech, HitStone, HitMetal, HitDirt, HitWater, HitFlesh, NumSfx };   // v0.12 gun feel: shot layers + surface impacts
+		ShotCrack, ShotTail, ShotMech, HitStone, HitMetal, HitDirt, HitWater, HitFlesh,
+		GrazerCall, Growl, Yelp, NumSfx };   // v0.15 wildlife   // v0.12 gun feel: shot layers + surface impacts
 	enum ELoop : uint8 { EngineRoar, PortalHum, NumLoops };
 
 	XENIA_API const TArray<int16>& Pcm(int32 Sfx);          // rendered once (22050 Hz mono)

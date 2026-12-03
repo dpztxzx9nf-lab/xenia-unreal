@@ -57,14 +57,14 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.14: wheels and a new look**. Highlights:
+The current playable build is **v0.15: life on the planet**. Highlights:
 
-- **Dune Buggies.** Twelve buggies are parked around the world: four next to the landing site and one at every region's ruin. Walk up, press E and drive. WASD to drive, Space for the handbrake, E to get out. They climb dunes, jump crests, float across the sea (slowly) and flatten Rattlers you run into. Anyone can drive any buggy, one driver at a time.
-- **A new look.** Clean, simple shapes and flat colours with bold black comic outlines, a warm orange and red desert, glowing cyan crystals, a bright teal sea and a blue sky full of big puffy clouds. Players and Rattlers keep their outlines far away, so they're easy to spot.
-- **The whole-world map.** Press M once for the area around you, again for the whole world: every region, its ruin, rich ore, the buggies, your base and you.
-- **The Salt Flats are white** now, like salt.
-- **Fair-play logging.** The server now writes down what hits a player and where, so "I went down for no reason" reports can be tracked down.
-- Earlier: the 64 km world and eight regions (v0.13), Sleeping Bag respawns (v0.12) and the loot run (v0.11). See [docs/loot-run.md](docs/loot-run.md).
+- **Animals everywhere.** About a hundred animals in herds across the world, and two herds within a couple of hundred metres of the landing. Each region has its own kind: orange **Dunehorns** in the dunes, badlands and steppe, pale **Glassbacks** with crystal backs on the salt, the highlands and the glass, and long-legged **Fen Striders** in the fen and on the Bone Isles.
+- **They react to you.** Herds graze and wander, look up when you come close and bolt together when you get too near, drive at them or fire a shot.
+- **The Stalkhorn hunts.** A dark red predator with a big horn prowls the wilder regions (and the hills past the landing). It runs down grazers, eats its kill, goes for players outside the safe zone and comes for whoever shoots it. You'll hear it growl before you see it.
+- **Hunt and harvest.** Shoot or ram an animal, walk up to it and press **E** to harvest **Raw Meat** (use it to heal 20), **Hide**, **Glass Shards** and **Stalkhorn Horns**. Hide, shards and horns are trade goods: they bank at your plot as ore, so they count on the loot run too.
+- **Fix: your own traps know you.** Mines and turrets you place no longer treat you as an enemy after you respawn or rejoin.
+- Earlier: Dune Buggies and the new comic look (v0.14), the 64 km world and eight regions (v0.13), Sleeping Bag respawns (v0.12) and the loot run (v0.11). See [docs/loot-run.md](docs/loot-run.md).
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

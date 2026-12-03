@@ -6,6 +6,17 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "CoreGlobals.h"
+#include "Misc/FileHelper.h"
+#include "Misc/DateTime.h"
+#include "HAL/FileManager.h"
+
+void Xenia::TestFileLog(const FString& Line)
+{
+	static FString Path; static bool bInit = false;
+	if (!bInit) { bInit = true; FParse::Value(FCommandLine::Get(), TEXT("XeniaTestLog="), Path); }
+	if (Path.IsEmpty()) return;
+	FFileHelper::SaveStringToFile(FDateTime::Now().ToString(TEXT("%H:%M:%S ")) + Line + LINE_TERMINATOR, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+}
 
 namespace Xenia
 {
@@ -178,7 +189,7 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 	C = {
 		{ TEXT("WASD"), TEXT("move") }, { TEXT("Mouse"), TEXT("aim / look") }, { XS::KeyLabel(XS::Jump), TEXT("jump") }, { XS::KeyLabel(XS::Sprint), TEXT("sprint") },
 		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click"), XS::AdsToggle() ? TEXT("aim down sights (toggle)") : TEXT("aim down sights (hold)") },
-		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Gear Bench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces") },
+		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Gear Bench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces; harvests an animal you shot") },
 		{ TEXT("1-6 / Wheel"), TEXT("hotbar: pick a gun, heal or gadget (click uses heals and gadgets)") }, { TEXT("Tab"), TEXT("inventory: backpack, Storage Crate, Gear Bench, players") },
 		{ TEXT("M"), TEXT("map: camps, caves, your loot capsule (press again for the whole world)") },
 		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("(build mode) pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
@@ -249,7 +260,7 @@ FString Xenia::ServerAddressFallback()
 const TCHAR* Xenia::ItemName(int32 K)
 {
 	static const TCHAR* N[NumItemKinds] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover"), TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone"),
-		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag") };
+		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag"), TEXT("Raw Meat"), TEXT("Hide"), TEXT("Glass Shard"), TEXT("Stalkhorn Horn") };
 	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
 }
 
@@ -275,20 +286,24 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_Turret: return TEXT("Place it: a sentry that shoots anyone else in sight within 25 m for 75 s. Loud and easy to spot. Stacks to 1.");
 	case IT_Part: return TEXT("A weapon part. Fit it to a gun at the Weapon bench; every part is a trade.");
 	case IT_Bedroll: return TEXT("Place it out in the world: when you go down you can come back here instead of at your base. One per player; others can shoot it to pieces.");
+	case IT_Meat: return TEXT("From a hunted animal. Eat it (click) for +20 health. Stacks to 5.");
+	case IT_Hide: return TEXT("A tough animal hide. Banks at your plot as 3 Ferrite each (or ride a rocket home). Stacks to 10.");
+	case IT_Shard: return TEXT("A crystal shard off a Glassback's back. Banks at your plot as 2 Cobaltine each. Stacks to 10.");
+	case IT_Horn: return TEXT("A Stalkhorn's horn: proof you hunted the hunter. Banks at your plot as 2 Emberite each. Stacks to 5.");
 	default: return TEXT("");
 	}
 }
 
 int32 Xenia::ItemStack(int32 K)
 {
-	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Bedroll: return 1; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
+	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Bedroll: return 1; case IT_Meat: return 5; case IT_Hide: return 10; case IT_Shard: return 10; case IT_Horn: return 5; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
 	case IT_AmmoLight: return 120; case IT_AmmoHeavy: return 30; case IT_AmmoShells: return 32; case IT_AmmoCells: return 12; case IT_AmmoRockets: return 6; default: return 1; }
 }
 
 void Xenia::ItemCost(int32 K, int32 Out[4])
 {
 	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0},
-		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0}, {30,8,0,0} };
+		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0}, {30,8,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0} };
 	const int32 i = FMath::Clamp(K, 0, NumItemKinds - 1);
 	for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
 }
@@ -351,6 +366,10 @@ FLinearColor Xenia::ItemColor(const FXeniaItem& It)
 	case IT_Turret: return FLinearColor(0.95f, 0.75f, 0.3f);
 	case IT_Part: return FLinearColor(0.55f, 0.9f, 1.f);
 	case IT_Bedroll: return FLinearColor(0.6f, 0.75f, 0.45f);
+	case IT_Meat: return FLinearColor(1.f, 0.42f, 0.38f);
+	case IT_Hide: return FLinearColor(0.85f, 0.62f, 0.38f);
+	case IT_Shard: return FLinearColor(0.35f, 0.95f, 1.f);
+	case IT_Horn: return FLinearColor(0.95f, 0.88f, 0.7f);
 	default: return FLinearColor(1, 1, 1, 0.3f);
 	}
 }

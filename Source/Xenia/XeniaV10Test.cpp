@@ -26,13 +26,13 @@ AXeniaV10Test::AXeniaV10Test() { PrimaryActorTick.bCanEverTick = true; }
 void AXeniaV10Test::MaybeStart(APlayerController* PC)
 {
 	if (!PC || !PC->IsLocalController() || !FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test"))) return;
-	if (PC->GetWorld()->SpawnActor<AXeniaV10Test>()) UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test start netmode=%d"), (int32)PC->GetNetMode());
+	if (PC->GetWorld()->SpawnActor<AXeniaV10Test>()) XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test start netmode=%d"), (int32)PC->GetNetMode());
 }
 
 void AXeniaV10Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 {
 	if (bOk) ++Pass; else ++Fail;
-	UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+	XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
 void AXeniaV10Test::Tick(float Dt)
@@ -45,7 +45,7 @@ void AXeniaV10Test::Tick(float Dt)
 	if (Step < 1000 && (!P || P->bDead || T < 3.f || Wait > 0.f)) return;
 	if (Step == 1000)
 	{
-		UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test DONE pass=%d fail=%d"), Pass, Fail);
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test DONE pass=%d fail=%d"), Pass, Fail);
 		Step = 2000;
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
 		return;
@@ -143,21 +143,21 @@ void AXeniaV10Test::Tick(float Dt)
 			}
 		Check(TEXT("wading_shore_near"), BestD < 9000.f, FString::Printf(TEXT("dist=%.0f m at=%s"), BestD / 100.f, *Beach.ToCompactString()));
 		const bool bTp = P->TeleportTo(Beach + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true);
-		UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test beach tp=%d to=%s at=%s"), bTp, *Beach.ToCompactString(), *P->GetActorLocation().ToCompactString());
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test beach tp=%d to=%s at=%s"), bTp, *Beach.ToCompactString(), *P->GetActorLocation().ToCompactString());
 		Wait = 0.4f;
 		Step = 1;
 		break;
 	}
 	case 1:
 	{
-		UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test wade_at %s"), *P->GetActorLocation().ToCompactString());
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test wade_at %s"), *P->GetActorLocation().ToCompactString());
 		{
 			FHitResult H; FCollisionQueryParams Q; Q.AddIgnoredActor(P);
 			const FVector L = P->GetActorLocation();
 			if (GetWorld()->LineTraceSingleByChannel(H, L + FVector(0, 0, 400), L - FVector(0, 0, 900), ECC_Visibility, Q))
 			{
 				const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(H.GetComponent());
-				UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test wade_floor actor=%s mesh=%s z=%.1f landz=%.1f bounds=%s"), *GetNameSafe(H.GetActor()), SMC ? *GetNameSafe(SMC->GetStaticMesh()) : TEXT("-"), H.ImpactPoint.Z, Planet ? Planet->LandZ(L.X, L.Y) : 0.f, H.GetComponent() ? *H.GetComponent()->Bounds.GetBox().ToString() : TEXT("-"));
+				XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test wade_floor actor=%s mesh=%s z=%.1f landz=%.1f bounds=%s"), *GetNameSafe(H.GetActor()), SMC ? *GetNameSafe(SMC->GetStaticMesh()) : TEXT("-"), H.ImpactPoint.Z, Planet ? Planet->LandZ(L.X, L.Y) : 0.f, H.GetComponent() ? *H.GetComponent()->Bounds.GetBox().ToString() : TEXT("-"));
 			}
 		}
 		Check(TEXT("wading"), P->bWading || (!P->bSwimming && Planet && Planet->WaterDepthAt(P->GetActorLocation() - FVector(0, 0, 90)) > 1.f),
@@ -165,7 +165,7 @@ void AXeniaV10Test::Tick(float Dt)
 				Planet ? Planet->WaterDepthAt(P->GetActorLocation() - FVector(0, 0, 90)) : -1.f, (int32)P->GetCharacterMovement()->MovementMode));
 		const FVector Deep = Planet->RuinLootAt() + FVector(0, 0, 80.f);
 		const bool bTp = P->TeleportTo(Deep, FRotator::ZeroRotator, false, true);
-		UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test deep tp=%d to=%s at=%s"), bTp, *Deep.ToCompactString(), *P->GetActorLocation().ToCompactString());
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test deep tp=%d to=%s at=%s"), bTp, *Deep.ToCompactString(), *P->GetActorLocation().ToCompactString());
 		Wait = 0.5f;
 		Step = 2;
 		break;
@@ -174,7 +174,7 @@ void AXeniaV10Test::Tick(float Dt)
 	{
 		const UCharacterMovementComponent* M = P->GetCharacterMovement();
 		const FRotator R = P->GetActorRotation();
-		UE_LOG(LogXeniaTest10, Log, TEXT("XeniaV10Test swim_at %s"), *P->GetActorLocation().ToCompactString());
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaV10Test swim_at %s"), *P->GetActorLocation().ToCompactString());
 		Check(TEXT("swimming"), P->bSwimming || (M && M->MovementMode == MOVE_Swimming),
 			FString::Printf(TEXT("swim=%d mode=%d depth=%.1f"), P->bSwimming ? 1 : 0, M ? (int32)M->MovementMode : -1,
 				Planet ? Planet->WaterDepthAt(P->GetActorLocation() - FVector(0, 0, 90)) : -1.f));

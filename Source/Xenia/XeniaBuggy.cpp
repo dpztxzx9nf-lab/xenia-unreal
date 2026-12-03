@@ -1,6 +1,7 @@
 #include "XeniaBuggy.h"
 #include "XeniaCharacter.h"
 #include "XeniaRattler.h"
+#include "XeniaWildlife.h"
 #include "XeniaPlanet.h"
 #include "XeniaWorld.h"
 #include "XeniaAssetHub.h"
@@ -202,9 +203,12 @@ void AXeniaBuggy::ServerSync_Implementation(FVector_NetQuantize10 Loc, float Yaw
 	Vel = FVector(V).GetClampedToMaxSize(MaxSpeed * 1.3f);
 }
 
-void AXeniaBuggy::ServerRam_Implementation(AXeniaRattler* R, float Speed)
+void AXeniaBuggy::ServerRam_Implementation(AActor* R, float Speed)
 {
-	if (!R || !Driver || R->Health <= 0.f) return;
+	if (!R || !Driver) return;
+	if (const AXeniaRattler* Ra = Cast<AXeniaRattler>(R)) { if (Ra->Health <= 0.f) return; }
+	else if (const AXeniaCreature* C = Cast<AXeniaCreature>(R)) { if (C->bDead) return; }
+	else return;
 	if (FVector::Dist(R->GetActorLocation(), GetActorLocation()) > 700.f) return;
 	const float Dmg = FMath::Clamp(FMath::Min(Speed, MaxSpeed) / 18.f, 30.f, 140.f);
 	UGameplayStatics::ApplyDamage(R, Dmg, Driver->GetController(), Driver, nullptr);
@@ -284,7 +288,8 @@ void AXeniaBuggy::Simulate(float Dt)
 	const FQuat Qr = FRotator(0, Yaw, 0).Quaternion();
 	if (H.SizeSquared2D() > 1.f && W->SweepSingleByObjectType(Hit, L + FVector(0, 0, 40.f), NewL + FVector(0, 0, 40.f), Qr, OQ, FCollisionShape::MakeBox(FVector(175.f, 85.f, 25.f)), Q) && !Hit.bStartPenetrating)
 	{
-		AXeniaRattler* R = Cast<AXeniaRattler>(Hit.GetActor());
+		AActor* R = Cast<AXeniaRattler>(Hit.GetActor());
+		if (const AXeniaCreature* C = Cast<AXeniaCreature>(Hit.GetActor()); C && !C->bDead) R = Hit.GetActor();   // v0.15: animals too
 		const float Sp = H.Size2D();
 		if (R && RamCd <= 0.f && Sp > 600.f && LocallyDriven()) { RamCd = 0.4f; if (HasAuthority()) ServerRam_Implementation(R, Sp); else ServerRam(R, Sp); }
 		if (!R || Sp < 600.f)

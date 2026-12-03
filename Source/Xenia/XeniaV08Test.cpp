@@ -27,13 +27,13 @@ void AXeniaV08Test::MaybeStart(APlayerController* PC)
 	if (!PC || !PC->IsLocalController() || !FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test"))) return;
 	const AXeniaGameMode* GM = PC->GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (!GM || GM->Mode == EXeniaMode::Menu) return;
-	if (PC->GetWorld()->SpawnActor<AXeniaV08Test>()) UE_LOG(LogXeniaTest8, Log, TEXT("XeniaV08Test start netmode=%d"), (int32)PC->GetNetMode());
+	if (PC->GetWorld()->SpawnActor<AXeniaV08Test>()) XENIA_TLOG(LogXeniaTest8, Log, TEXT("XeniaV08Test start netmode=%d"), (int32)PC->GetNetMode());
 }
 
 void AXeniaV08Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 {
 	(bOk ? Pass : Fail)++;
-	UE_LOG(LogXeniaTest8, Log, TEXT("XeniaV08Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+	XENIA_TLOG(LogXeniaTest8, Log, TEXT("XeniaV08Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
 bool AXeniaV08Test::Place(AActor* A, const FVector2D& XY)
@@ -76,7 +76,7 @@ void AXeniaV08Test::Tick(float Dt)
 	if (Step < 1000 && (!P || P->bDead || T < 3.f || Wait > 0.f)) return;
 	if (Step == 1000)
 	{
-		UE_LOG(LogXeniaTest8, Log, TEXT("XeniaV08Test DONE pass=%d fail=%d"), Pass, Fail);
+		XENIA_TLOG(LogXeniaTest8, Log, TEXT("XeniaV08Test DONE pass=%d fail=%d"), Pass, Fail);
 		Step = 2000;
 		if (Dummy.IsValid()) Dummy->Destroy();
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);

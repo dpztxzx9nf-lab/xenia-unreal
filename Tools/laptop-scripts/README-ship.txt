@@ -1,4 +1,4 @@
-XENIA v0.14 - Unreal Engine 5.8 build
+XENIA v0.15 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,6 +28,21 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.15: LIFE ON THE PLANET
+  ANIMALS: about a hundred, in herds all over the world. Two herds graze a
+  couple of hundred metres from the landing. Each region has its own kind:
+  orange Dunehorns (dunes, badlands, steppe), pale Glassbacks with crystal
+  backs (salt, highlands, glass) and long-legged Fen Striders (fen, isles).
+  Herds look up when you come close and bolt when you get too near, drive at
+  them or shoot. THE STALKHORN is a dark red predator with a big horn: it
+  hunts grazers, goes for players outside the safe zone and comes for whoever
+  shoots it. Listen for the growl.
+  HARVEST: shoot or ram an animal, walk up and press E. Raw Meat heals 20
+  (select it and use it like a med kit). Hide, Glass Shards and Stalkhorn
+  Horns are trade goods: they bank at your plot as ore.
+  FIX: your own mines and turrets no longer shoot you after a respawn or
+  rejoin.
 
 NEW IN v0.14: WHEELS AND A NEW LOOK
   DUNE BUGGIES: twelve are parked around the world, four next to the landing

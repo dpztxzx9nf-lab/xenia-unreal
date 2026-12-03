@@ -277,6 +277,53 @@ def item_bedroll():
     finish(img, "item_bedroll")
 
 
+def item_meat():
+    # v0.15 raw meat: a drumstick-like cut with a bone end
+    img = canvas(); d = ImageDraw.Draw(img)
+    ell(d, 40, 60, 176, 190, fill=(214, 82, 74, 255))
+    ell(d, 70, 88, 140, 150, fill=(240, 150, 140, 255), w=0)
+    poly(d, [(150, 150), (200, 196), (188, 208), (140, 164)], fill=(236, 228, 208, 255))
+    ell(d, 184, 188, 214, 218, fill=(236, 228, 208, 255))
+    finish(img, "item_meat")
+
+
+def item_hide():
+    # v0.15 hide: a stretched, ragged pelt
+    img = canvas(); d = ImageDraw.Draw(img)
+    poly(d, [(60, 44), (128, 64), (196, 44), (214, 110), (200, 200), (128, 222), (56, 200), (42, 110)], fill=(196, 140, 86, 255))
+    poly(d, [(92, 96), (128, 104), (164, 96), (170, 160), (128, 182), (86, 160)], fill=(160, 104, 60, 255), w=0)
+    finish(img, "item_hide")
+
+
+def item_shard():
+    # v0.15 glass shard: a cyan crystal cluster
+    img = canvas(); d = ImageDraw.Draw(img)
+    poly(d, [(84, 210), (96, 96), (122, 40), (138, 210)], fill=(80, 220, 240, 255))
+    poly(d, [(130, 210), (150, 110), (184, 74), (190, 210)], fill=(150, 240, 255, 255))
+    poly(d, [(60, 210), (66, 150), (88, 130), (96, 210)], fill=(40, 170, 210, 255))
+    rect(d, 48, 204, 208, 216, fill=MID, r=4)
+    finish(img, "item_shard")
+
+
+def item_horn():
+    # v0.15 stalkhorn horn: a long curved ivory horn
+    img = canvas(); d = ImageDraw.Draw(img)
+    pts = []
+    for k in range(13):
+        t = k / 12.0
+        a = math.pi * (1.05 - 0.75 * t)
+        r = 90
+        pts.append((140 + r * math.cos(a), 170 - r * math.sin(a) * 0.9))
+    outer = pts
+    inner = [(140 + (90 - 26 * (1 - k / 12.0)) * math.cos(math.pi * (1.05 - 0.75 * k / 12.0)) * 0.78 + 20,
+              170 - (90 - 26 * (1 - k / 12.0)) * math.sin(math.pi * (1.05 - 0.75 * k / 12.0)) * 0.7) for k in range(13)]
+    poly(d, outer + list(reversed(inner)), fill=(240, 228, 196, 255))
+    for k in range(3, 11, 2):
+        x, y = outer[k]; xi, yi = inner[k]
+        d.line([S(x), S(y), S(xi), S(yi)], fill=DARK, width=S(3))
+    finish(img, "item_horn")
+
+
 def ore(name, col):
     img = canvas(); d = ImageDraw.Draw(img)
     c = tuple(col) + (255,)
@@ -292,7 +339,8 @@ def main():
     for f in (gun_rifle, gun_scatter, gun_longshot, gun_wasp, gun_arc, gun_thumper,
               ammo_light, ammo_heavy, ammo_shells, ammo_cells, ammo_rockets,
               item_medkit, item_stim, item_shield, item_grenade, item_cover,
-              item_smoke, item_mine, item_turret, item_part, item_bedroll):
+              item_smoke, item_mine, item_turret, item_part, item_bedroll,
+              item_meat, item_hide, item_shard, item_horn):
         f()
     ore("ore_ferrite", (150, 150, 160))
     ore("ore_cobaltine", (60, 120, 230))
