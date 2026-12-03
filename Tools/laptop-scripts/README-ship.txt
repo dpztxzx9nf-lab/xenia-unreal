@@ -1,4 +1,4 @@
-XENIA v0.20 - Unreal Engine 5.8 build
+XENIA v0.21 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,8 +26,19 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
-  RANGE           a small offline test range with targets at 10/25/50/80 m, to
-                  try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.21: THE REAL WORLD
+  Rocks, bluffs, plants, trees, glass reeds and the walls of ruins and places
+  are real objects now. Aim at one: the HUD names it and shows its health.
+  Hold the beam to mine it for ore, or shoot or blast it to break it. Hard
+  things break into chunks that tumble, settle and float; walk over a chunk
+  to pick it up. Everything grows back after a while, but never while you are
+  standing next to it. The server keeps every change across restarts.
+  Buggies and boats are real physics bodies: springs on each wheel, hulls
+  that float and rock on the sea, and a beach really stops a boat. Loot
+  drops fall, settle on the ground, and float on water.
+  Swimming is real: you float up to the surface and can't get stuck under
+  the sunken ruin any more. The Test Range is gone.
 
 NEW IN v0.20: WORKSHOPS AND STORAGE
   A tin workshop at the landing (inside the safe zone) and another in Gilder's
@@ -220,7 +231,7 @@ AIMING, AMMO AND CONTROLS (from v0.6)
   aiming and scopes (drag the slider or type a number), controller response
   curve (Linear / Exponential / Dynamic), inner and outer deadzones for each
   stick, look acceleration and its strength, invert Y, raw mouse input, and
-  RESET CONTROLS. TEST RANGE opens the range from there too.
+  RESET CONTROLS.
 
 RATTLER CAMPS AND LOOT
   Three camps: Burrow, Shelf and Dune. They are the red diamonds on the MAP
