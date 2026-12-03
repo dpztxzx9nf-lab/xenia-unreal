@@ -32,6 +32,7 @@ public:
 	virtual void Tick(float Dt) override;
 	FVector Vel = FVector::ZeroVector;
 	TWeakObjectPtr<class AXeniaCharacter> Thrower;
+	bool bSmoke = false;   // v0.11 smoke grenade: pops a smoke cloud instead of a blast
 	static constexpr float Fuse = 2.f;
 	static constexpr float Radius = 520.f;
 	static constexpr float Damage = 110.f;

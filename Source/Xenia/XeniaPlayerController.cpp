@@ -5,6 +5,7 @@
 #include "XeniaV08Test.h"
 #include "XeniaV09Test.h"
 #include "XeniaV10Test.h"
+#include "XeniaV11Test.h"
 #include "XeniaPlanet.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
@@ -144,7 +145,8 @@ void AXeniaPlayerController::BeginPlay()
 	}
 	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
 	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
-	AXeniaV10Test::MaybeStart(this);   // -XeniaV10Test: planet, ocean, first-hour places
+	AXeniaV10Test::MaybeStart(this);
+	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)
@@ -430,7 +432,7 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 			{
 				AActor* SA = StationActor.Get();
 				const bool bGone = !SA || SA->IsPendingKillPending();
-				const bool bFar = SA && FVector::Dist(SA->GetActorLocation(), C->GetActorLocation()) > 480.f;
+				const bool bFar = SA && FVector::Dist(SA->GetActorLocation(), C->GetActorLocation()) > (StationType == 101 ? 1200.f : 480.f);   // v0.11 rocket pads are big
 				const bool bHurt = C->LastHurtT > StationOpenedT;
 				if (bGone || bFar || bHurt || C->bDead)
 				{

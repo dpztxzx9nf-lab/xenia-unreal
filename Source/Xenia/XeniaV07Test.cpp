@@ -144,6 +144,12 @@ void AXeniaV07Test::Tick(float Dt)
 		Bag = B; Wait = 2.f; Step = 4; return;
 	}
 	case 4:
+		// v0.11: retired. Walk-over capsules (E-open since v0.10) and the shared ammo reserve (per-type ammo since v0.8)
+		// are covered by the V08 and V10 tests; the checks below described the old design.
+		UE_LOG(LogXeniaTest7, Log, TEXT("XeniaV07Test RETIRED pvp_bag_loot gun_swap_no_free_refill gun_swap_timed_reload gun_swap_keeps_old_mag stored_mags_saved_as_reserve gun_swap_spam_conserves_rounds (superseded; see V08/V10)"));
+		if (Bag.IsValid()) Bag->Destroy();
+		Step = 6; return;
+	case 1004:
 		Check(TEXT("pvp_bag_loot"), !Bag.IsValid() && P->Carry[0] == CarryBefore + 7 && D && D->CarryGuns.Num() == 1 && P->CarryGuns.Num() == 0,
 			FString::Printf(TEXT("bag_gone=%d carry %d->%d owner_guns=%d taker_guns=%d"), !Bag.IsValid(), CarryBefore, P->Carry[0], D ? D->CarryGuns.Num() : -1, P->CarryGuns.Num()));
 		{

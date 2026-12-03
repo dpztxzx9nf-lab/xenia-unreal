@@ -220,6 +220,53 @@ def item_cover():
     finish(img, "item_cover")
 
 
+def item_smoke():
+    # v0.11 smoke grenade: a canister with a cloud
+    img = canvas(); d = ImageDraw.Draw(img)
+    for (x, y, r) in ((150, 84, 40), (186, 108, 32), (120, 66, 28), (172, 60, 26)):
+        ell(d, x - r, y - r, x + r, y + r, fill=(150, 156, 166, 220), outline=(150, 156, 166, 0), w=1)
+    rect(d, 78, 108, 138, 214, fill=(96, 104, 116, 255), r=8)
+    rect(d, 88, 92, 128, 112, fill=MID, r=3)
+    d.line([S(80), S(150), S(136), S(150)], fill=DARK, width=S(3))
+    finish(img, "item_smoke")
+
+
+def item_mine():
+    # v0.11 tripwire mine: a low disc with a red eye and the wire
+    img = canvas(); d = ImageDraw.Draw(img)
+    d.line([S(20), S(170), S(236), S(150)], fill=(200, 60, 50, 255), width=S(3))
+    ell(d, 56, 120, 200, 196, fill=(84, 92, 80, 255))
+    ell(d, 76, 112, 180, 172, fill=MID)
+    ell(d, 116, 128, 140, 150, fill=(240, 60, 40, 255), outline=(240, 60, 40, 255))
+    finish(img, "item_mine")
+
+
+def item_turret():
+    # v0.11 sentry turret: tripod, head and barrel
+    img = canvas(); d = ImageDraw.Draw(img)
+    for x in (70, 128, 186):
+        d.line([S(128), S(150), S(x), S(222)], fill=DARK, width=S(9))
+    rect(d, 84, 96, 172, 156, r=10)
+    rect(d, 168, 114, 232, 132, fill=MID)
+    ell(d, 100, 112, 124, 136, fill=(255, 150, 60, 255), outline=DARK)
+    finish(img, "item_turret")
+
+
+def item_part():
+    # v0.11 weapon part: a machined gear with a barrel stub
+    img = canvas(); d = ImageDraw.Draw(img)
+    cx, cy = 128, 132
+    pts = []
+    for k in range(16):
+        r = 86 if k % 2 == 0 else 66
+        a = k * math.pi / 8
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    poly(d, pts, fill=MID)
+    ell(d, cx - 34, cy - 34, cx + 34, cy + 34, fill=BODY)
+    ell(d, cx - 12, cy - 12, cx + 12, cy + 12, fill=DARK)
+    finish(img, "item_part")
+
+
 def ore(name, col):
     img = canvas(); d = ImageDraw.Draw(img)
     c = tuple(col) + (255,)
@@ -234,7 +281,8 @@ def ore(name, col):
 def main():
     for f in (gun_rifle, gun_scatter, gun_longshot, gun_wasp, gun_arc, gun_thumper,
               ammo_light, ammo_heavy, ammo_shells, ammo_cells, ammo_rockets,
-              item_medkit, item_stim, item_shield, item_grenade, item_cover):
+              item_medkit, item_stim, item_shield, item_grenade, item_cover,
+              item_smoke, item_mine, item_turret, item_part):
         f()
     ore("ore_ferrite", (150, 150, 160))
     ore("ore_cobaltine", (60, 120, 230))

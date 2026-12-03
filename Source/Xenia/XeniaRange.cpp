@@ -61,7 +61,7 @@ float AXeniaTarget::TakeDamage(float Amount, FDamageEvent const& Ev, AController
 	++Hits; Flash = 0.25f; Swing = 1.f;
 	bool bCrit = false; FVector At = GetActorLocation();
 	if (Ev.IsOfType(FPointDamageEvent::ClassID)) { At = static_cast<const FPointDamageEvent&>(Ev).HitInfo.ImpactPoint; bCrit = At.Z > Head->GetComponentLocation().Z - 20.f; }
-	if (AXeniaCharacter* P = Cast<AXeniaCharacter>(Causer)) if (P->IsPlayerControlled()) P->ClientHitConfirmed(bCrit, false, At, this);
+	if (AXeniaCharacter* P = Cast<AXeniaCharacter>(Causer)) if (P->IsPlayerControlled()) P->ClientHitConfirmed(bCrit, false, At, this, Amount, 0);
 	return Amount;
 }
 

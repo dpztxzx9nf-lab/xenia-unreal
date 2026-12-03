@@ -1,4 +1,5 @@
 #include "XeniaHUD.h"
+#include "XeniaExtract.h"
 #include "XeniaIcons.h"
 #include "Engine/Texture2D.h"
 #include "XeniaTelemetry.h"
@@ -89,11 +90,39 @@ void AXeniaHUD::DrawHUD()
 	}
 	if (P->HitMarker > 0.f || P->KillMarker > 0.f)
 	{
-		const FLinearColor HC = P->KillMarker > 0.f ? FLinearColor(1, 0.15f, 0.1f) : (P->CritMarker > 0.f ? FLinearColor(1, 0.85f, 0.1f) : FLinearColor(1, 1, 1));
-		const float A = (P->KillMarker > 0.f ? 16.f : 11.f) * S, B = 5.f * S, T = (P->KillMarker > 0.f ? 3.f : 2.f) * S;
+		// v0.11: your colour and size (Settings > Hit markers); a kill is always red, a headshot always yellow
+		const float HS = XeniaSettings::HitSize();
+		const FLinearColor HC = P->KillMarker > 0.f ? FLinearColor(1, 0.15f, 0.1f) : (P->CritMarker > 0.f ? FLinearColor(1, 0.85f, 0.1f) : XeniaSettings::HitColorValue(XeniaSettings::HitColor()));
+		const float A = (P->KillMarker > 0.f ? 16.f : 11.f) * S * HS, B = 5.f * S * HS, T = (P->KillMarker > 0.f ? 3.f : 2.f) * S * FMath::Max(1.f, HS);
 		DrawLine(CX - A, CY - A, CX - B, CY - B, HC, T); DrawLine(CX + A, CY - A, CX + B, CY - B, HC, T);
 		DrawLine(CX - A, CY + A, CX - B, CY + B, HC, T); DrawLine(CX + A, CY + A, CX + B, CY + B, HC, T);
 	}
+	if (P->ShieldBreakT > 0.f)
+	{
+		// shield broke: a quick blue ring cracks open round the crosshair
+		const float K = 1.f - P->ShieldBreakT / 0.45f, R = (14.f + 22.f * K) * S * XeniaSettings::HitSize();
+		const FLinearColor SC(0.35f, 0.8f, 1.f, 1.f - K);
+		for (int32 i = 0; i < 10; ++i)
+		{
+			if (i % 3 == 1) continue;   // the gaps are the crack
+			const float A0 = i * PI / 5.f, A1 = A0 + PI / 5.f;
+			DrawLine(CX + R * FMath::Cos(A0), CY + R * FMath::Sin(A0), CX + R * FMath::Cos(A1), CY + R * FMath::Sin(A1), SC, 2.5f * S);
+		}
+	}
+	if (XeniaSettings::HitNumbers())
+		for (const AXeniaCharacter::FHitNum& N : P->HitNums)
+		{
+			const FVector Sp = Project(N.At + FVector(0, 0, 60.f * N.T));
+			if (Sp.Z <= 0.f) continue;
+			const bool bKill = N.Flags & 8, bHead = N.Flags & 4, bSh = N.Flags & 1;
+			const FLinearColor NC = bKill ? FLinearColor(1, 0.2f, 0.15f) : (bHead ? FLinearColor(1, 0.85f, 0.1f) : (bSh ? FLinearColor(0.4f, 0.8f, 1.f) : XeniaSettings::HitColorValue(XeniaSettings::HitColor())));
+			const float Sc = S * XeniaSettings::HitSize() * (bHead || bKill ? 1.35f : 1.05f);
+			const FString T = FString::Printf(TEXT("%d"), FMath::Max(1, FMath::RoundToInt(N.Dmg)));
+			float TW2, TH2; GetTextSize(T, TW2, TH2, Med, Sc);
+			const float Al = FMath::Clamp(1.4f - N.T * 1.6f, 0.f, 1.f);
+			DrawText(T, FLinearColor(0, 0, 0, 0.6f * Al), Sp.X - TW2 * 0.5f + 1.5f, Sp.Y - TH2 + 1.5f, Med, Sc);
+			DrawText(T, FLinearColor(NC.R, NC.G, NC.B, Al), Sp.X - TW2 * 0.5f, Sp.Y - TH2, Med, Sc);
+		}
 	DrawLine(CX - G - L, CY, CX - G, CY, CC, 2 * S); DrawLine(CX + G, CY, CX + G + L, CY, CC, 2 * S);
 	DrawLine(CX, CY - G - L, CX, CY - G, CC, 2 * S); DrawLine(CX, CY + G, CX, CY + G + L, CC, 2 * S);
 	DrawRect(CC, CX - 1.5f * S, CY - 1.5f * S, 3 * S, 3 * S);
@@ -328,8 +357,40 @@ void AXeniaHUD::DrawHUD()
 
 	DrawBase(P, S);
 
-	if (P->bDead)
+	if (P->bDead && P->DeathCamT >= 0.f)
+	{
+		// v0.11 death screen: the "wasted" beat, then who got you, with what, and what they had left
+		const float T = P->DeathCamT;
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, FMath::Min(0.35f, T * 0.7f)), 0, 0, W, H);
+		if (T < AXeniaCharacter::WastedTime + 0.3f)
+		{
+			const float Pop = FMath::Clamp(T / 0.25f, 0.f, 1.f), Fade = FMath::Clamp((AXeniaCharacter::WastedTime + 0.3f - T) / 0.3f, 0.f, 1.f);
+			DrawCentered(TEXT("WASTED"), CY - 60 * S, Big, S * (4.2f - 1.2f * Pop), FLinearColor(0.85f, 0.08f, 0.06f, Pop * Fade));
+		}
+		else
+		{
+			const float A = FMath::Clamp((T - AXeniaCharacter::WastedTime - 0.3f) / 0.3f, 0.f, 1.f);
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f * A), 0, H - 190 * S, W, 120 * S);
+			DrawCentered(FString::Printf(TEXT("KILLED BY %s%s"), *P->KillerName.ToUpper(), P->bKillerHead ? TEXT("  -  HEADSHOT") : TEXT("")), H - 180 * S, Big, S * 1.5f, FLinearColor(1.f, 0.35f, 0.3f, A));
+			if (!P->KillerGun.IsEmpty() || P->KillerHP > 0.f)
+				DrawCentered(FString::Printf(TEXT("%s%sHP %d   SHIELD %d"), *P->KillerGun, P->KillerGun.IsEmpty() ? TEXT("") : TEXT("   |   "), FMath::CeilToInt(P->KillerHP), FMath::CeilToInt(P->KillerShield)), H - 128 * S, Med, S * 1.3f, FLinearColor(1, 1, 1, 0.9f * A));
+		}
+	}
+	else if (P->bDead)
 		DrawCentered(TEXT("DOWNED - respawning..."), CY - 120 * S, Big, S * 2.f, FLinearColor(1, 0.4f, 0.3f));
+	// v0.11 rocket pads: a booting rocket is news to the whole planet
+	{
+		float PY = 64 * S;
+		for (TActorIterator<AXeniaRocketPad> It(GetWorld()); It; ++It)
+		{
+			if (It->Phase != EPadPhase::Booting && It->Phase != EPadPhase::Liftoff && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) > 2500.f) continue;
+			const FLinearColor PCol = It->Phase == EPadPhase::Booting ? FLinearColor(1.f, 0.55f, 0.2f) : FLinearColor(0.7f, 0.85f, 1.f);
+			DrawCentered(FString::Printf(TEXT("%s: %s"), AXeniaRocketPad::PadName(It->PadIndex), *It->StatusText()), PY, Med, S * 1.1f, PCol);
+			PY += 26 * S;
+		}
+	}
+	if (!P->bDead && !P->bLampOn && (P->DarkT > 0.7f || P->CaveT > 0.6f))
+		DrawCentered(FString::Printf(TEXT("Dark. %s for your lamp (others will see it)"), *XeniaSettings::KeyLabel(XeniaSettings::Lamp)), H - 160 * S, Med, S, FLinearColor(1, 1, 1, 0.55f));
 
 	if (PC && PC->bMapOpen) DrawMapOverlay(P, S);
 
@@ -381,6 +442,16 @@ void AXeniaHUD::DrawHUD()
 	}
 }
 
+bool AXeniaHUD::TagVisible(const UWorld* W, const FVector& CamLoc, const AXeniaCharacter* Viewer, const AXeniaCharacter* Other)
+{
+	if (!W || !Other || Other == Viewer || Other->bDead) return false;
+	const FVector Wp = Other->GetActorLocation() + FVector(0, 0, 125);
+	if (FVector::Dist(CamLoc, Wp) > 3000.f) return false;
+	FHitResult LH; FCollisionQueryParams LQ(TEXT("XeniaTagLOS"), false, Viewer); LQ.AddIgnoredActor(Other);
+	if (W->LineTraceSingleByChannel(LH, CamLoc, Wp - FVector(0, 0, 40), ECC_Visibility, LQ)) return false;
+	return !AXeniaSmoke::BlocksSight(W, CamLoc, Wp);
+}
+
 void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S)
 {
 	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
@@ -388,6 +459,10 @@ void AXeniaHUD::DrawNameTags(AXeniaCharacter* P, float S)
 	{
 		if (*It == P || It->bDead) continue;
 		const FVector Wp = It->GetActorLocation() + FVector(0, 0, 125);
+		// v0.11: no wallhacks. A tag only for someone you can actually see, within 30 m, not through smoke
+		FVector CamLoc; FRotator CamRot;
+		if (PlayerOwner) PlayerOwner->GetPlayerViewPoint(CamLoc, CamRot); else CamLoc = P->GetActorLocation();
+		if (!TagVisible(GetWorld(), CamLoc, P, *It)) continue;
 		const FVector Sp = Project(Wp);
 		if (Sp.Z <= 0.f) continue;
 		const FString N = It->DisplayName();
@@ -515,8 +590,17 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		GetTextSize(N, TW, TH, Med, S);
 		DrawText(N, R.bLocked ? FLinearColor(0.75f, 0.75f, 0.8f, 0.85f) : FLinearColor::White, M.X - TW * 0.5f, M.Y - TH * 0.5f, Med, S);
 	}
+	for (TActorIterator<AXeniaRocketPad> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const FLinearColor C = It->Phase == EPadPhase::Booting ? FLinearColor(1.f, 0.5f, 0.15f) : FLinearColor(0.75f, 0.85f, 1.f);
+		DrawLine(M.X, M.Y - 12 * S, M.X - 7 * S, M.Y + 8 * S, C, 2.5f * S); DrawLine(M.X, M.Y - 12 * S, M.X + 7 * S, M.Y + 8 * S, C, 2.5f * S); DrawLine(M.X - 7 * S, M.Y + 8 * S, M.X + 7 * S, M.Y + 8 * S, C, 2.5f * S);
+		DrawText(AXeniaRocketPad::PadName(It->PadIndex), C, M.X + 10 * S, M.Y - 8 * S, Med, S);
+	}
+	// v0.11: no other players on the map. You find people by sound, smoke and light.
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 	{
+		if (!ShowOnMap(P, *It)) continue;
 		const FVector2D M = ToScreen(It->GetActorLocation());
 		const bool bMe = *It == P;
 		const FLinearColor C = bMe ? FLinearColor(1, 0.6f, 0.1f) : FLinearColor(0.35f, 1, 0.9f);

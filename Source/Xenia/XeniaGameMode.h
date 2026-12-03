@@ -69,6 +69,7 @@ private:
 	void SpawnCaves();
 	void SpawnVoxelField();
 	void SpawnPlanet();
+	void SpawnLootRun();   // v0.11: rocket pads, the Ashfall Vault (portal inside) and the small ruins
 	void TickDeferredSpawn();
 	int32 CampSpawnI = -1;
 	int32 RattlerLeft = 0, RattlerPair = 0;

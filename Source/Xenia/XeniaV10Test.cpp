@@ -85,7 +85,7 @@ void AXeniaV10Test::Tick(float Dt)
 				&& FMath::IsNearlyEqual(XS::VolSfx(), 1.f) && FMath::IsNearlyEqual(XS::VolVoice(), 1.f),
 				FString::Printf(TEXT("fov=%.0f shake=%d sub=%d"), XS::FOV(), XS::MotionAndShake() ? 1 : 0, XS::Subtitles() ? 1 : 0));
 		}
-		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.10")) == 0, Xenia::Version);
+		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.10")) >= 0, Xenia::Version);
 		Check(TEXT("planet_spawned"), Planet != nullptr, TEXT(""));
 		if (!Planet) { Step = 1000; break; }
 		Check(TEXT("radius_16km"), FMath::IsNearlyEqual(AXeniaPlanet::RadiusCm, 1600000.f), FString::Printf(TEXT("%.0f"), AXeniaPlanet::RadiusCm));

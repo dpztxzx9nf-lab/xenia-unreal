@@ -1,4 +1,4 @@
-XENIA v0.10 - Unreal Engine 5.8 build
+XENIA v0.11 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,6 +27,25 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.11: THE LOOT RUN
+  YOUR HAUL ONLY COUNTS AT HOME: ore you carry and your backpack. Get it out
+  on a ROCKET PAD (Spire Pad, Hive Pad; on the map M): E at the pad, LOAD
+  HAUL & LAUNCH. The engines boot 60-120 s, loud, with smoke seen from far
+  away. Stay within 15 m. Whoever holds the pad at liftoff gets the rocket.
+  FAKE LAUNCH makes the same noise with an empty rocket: bait.
+  THE ASHFALL VAULT (where Glass Flats was): two floors, front and back doors,
+  a crawl duct, a floor hatch. The core has the best loot and a hidden PORTAL
+  home (hold E 6 s). Four small ruins around the world have loot too.
+  SMOKE GRENADES (nobody sees through them, turrets included), TRIPWIRE
+  MINES and SENTRY TURRETS. Gunshots carry and you can hear the direction.
+  DARK NIGHTS AND CAVES: L is your lamp; it helps you see and shows you to
+  others. The map shows only you. Name tags show only in plain sight.
+  WEAPON PARTS at the Weapon bench: each one a trade (green good, red cost).
+  HIT MARKERS: SETTINGS > HIT MARKERS (colour, size, damage numbers).
+  Going down shows WASTED, then who got you, their gun and what they had left.
+  Clearer picture: motion blur, grain, colour fringing and depth of field off.
+  The updater now runs from %TEMP% and retries if the folder is busy.
 
 NEW IN v0.10
   A CURVED HOME WORLD: from the landing site you can see a real horizon. The

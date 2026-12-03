@@ -63,6 +63,7 @@ struct FXeniaItem
 	UPROPERTY() FXeniaGun Gun;       // Kind == IT_Gun (Seed 0 + Rarity 0 = a plain stock gun)
 	UPROPERTY() int32 Mag = 0;       // rounds left in this gun's magazine
 	UPROPERTY() uint8 Attach = 0;    // Xenia::EAttach, fitted at a Gear Bench
+	UPROPERTY() uint8 Parts = 0;     // v0.11 weapon parts on a gun: 2 bits per slot (barrel, sight, mag, core), 0 = none, 1 or 2 = variant
 	UPROPERTY() int32 Uid = 0;       // server-issued id (item log, dupe rollback)
 	bool IsEmpty() const { return Kind == 0 || Count <= 0; }
 };
@@ -148,6 +149,7 @@ struct FXeniaWeapon
 	float Vol = 0.5f;      // shot sound volume
 	FLinearColor Tracer = FLinearColor(0.25f, 0.95f, 1.0f);
 	const TCHAR* Role = TEXT("");
+	float AdsSpeed = 1.f;  // v0.11: aim-down-sights speed multiplier (weapon parts); last, so the positional tables stay valid
 };
 
 struct FXeniaRegion
@@ -161,7 +163,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.10");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.11");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 6;
 	// v0.10 ammo: physical item types carried in the ammo pouch (drops on death, lootable, craftable)
 	enum EAmmo : uint8 { AM_Light, AM_Heavy, AM_Shells, AM_Cells, AM_Rockets, NumAmmo };
@@ -171,6 +173,7 @@ namespace Xenia
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
 	constexpr int32 NumRegions = 6;
+	constexpr int32 XeniaVaultRegion = 3;   // v0.11: Ashfall Vault (was the locked Glass Flats)
 	constexpr int32 Port = 7777;
 	// the always-on world: a headless server (true dedicated build, or the game run with -XeniaServer -nullrhi)
 	XENIA_API bool IsServerProcess();
@@ -206,11 +209,11 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, NumItemKinds };
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, NumItemKinds };
 	inline bool IsAmmoItem(int32 K) { return K >= IT_AmmoLight && K <= IT_AmmoRockets; }
 	inline int32 AmmoOfItem(int32 K) { return IsAmmoItem(K) ? K - IT_AmmoLight : -1; }
 	inline int32 ItemOfAmmo(int32 A) { return IT_AmmoLight + FMath::Clamp(A, 0, (int32)NumAmmo - 1); }
-	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && !(K >= IT_Ferrite && K <= IT_Voidstone); }
+	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && K != IT_Part && !(K >= IT_Ferrite && K <= IT_Voidstone); }
 	XENIA_API const TCHAR* AmmoName(int32 A);
 	XENIA_API int32 PouchCap(int32 A);
 	XENIA_API int32 AmmoCraftCount(int32 A);   // rounds per craft
@@ -246,6 +249,20 @@ namespace Xenia
 	inline bool IsStockGun(const FXeniaGun& G) { return G.Seed == 0 && G.Rarity == 0; }
 	XENIA_API void ApplyAttach(FXeniaWeapon& W, int32 A);
 	XENIA_API FString ItemLog(const FXeniaItem& It);   // compact text for the item log
+
+	// ---- v0.11 weapon parts: four slots, two variants each, every one a trade (see docs/loot-run.md)
+	enum EPartSlot : uint8 { PS_Barrel, PS_Sight, PS_Mag, PS_Core, NumPartSlots };
+	constexpr int32 NumPartCodes = NumPartSlots * 2;   // code = slot * 2 + (variant - 1)
+	inline int32 PartOf(uint8 Parts, int32 Slot) { return (Parts >> (Slot * 2)) & 3; }
+	inline uint8 WithPart(uint8 Parts, int32 Slot, int32 Variant) { return (uint8)((Parts & ~(3 << (Slot * 2))) | ((Variant & 3) << (Slot * 2))); }
+	XENIA_API const TCHAR* PartSlotName(int32 Slot);
+	XENIA_API const TCHAR* PartName(int32 Code);
+	XENIA_API FString PartTradeoff(int32 Code);       // "+25% range  -15% handling"
+	XENIA_API void PartCost(int32 Code, int32 Out[4]);
+	XENIA_API void ApplyPart(FXeniaWeapon& W, int32 Code);
+	XENIA_API void ApplyParts(FXeniaWeapon& W, uint8 Parts);
+	XENIA_API FXeniaItem MakePart(int32 Code);
+	inline int32 PartCodeOf(const FXeniaItem& It) { return It.Kind == IT_Part ? FMath::Clamp((int32)It.Gun.Type, 0, NumPartCodes - 1) : -1; }
 
 	// ---- loot
 	constexpr int32 NumMakers = 3;

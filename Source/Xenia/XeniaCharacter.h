@@ -188,6 +188,30 @@ public:
 	bool TryUse();                                 // E pressed: open what you're looking at (false = nothing there)
 	FString UsePrompt() const;
 	UPROPERTY(ReplicatedUsing = OnRep_Attach) uint8 CurAttach = 0;   // attachment on the gun in hand
+	UPROPERTY(ReplicatedUsing = OnRep_Attach) uint8 CurParts = 0;    // v0.11 weapon parts on the gun in hand
+	// --- v0.11 the loot run: rocket pads and the portal (implemented in XeniaExtract.cpp)
+	UFUNCTION(Server, Reliable) void ServerPadOp(class AXeniaRocketPad* Pad, uint8 Which);
+	UFUNCTION(Server, Reliable) void ServerPortal(class AXeniaPortal* Portal);
+	// --- v0.11 lamp: you choose to light up (and be seen). Everyone sees a lit lamp from far away.
+	UPROPERTY(Replicated) bool bLampOn = false;
+	bool bLampUserOff = false, bLampAutoDone = false; float LampSendT = 0.f;
+	UFUNCTION(Server, Reliable) void ServerSetLamp(bool bOn);
+	void LampDown();
+	float DarkT = 0.f;                             // local: 0 day .. 1 full night
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> LampLens;
+	// --- v0.11 hit feedback: damage numbers that float off the target
+	struct FHitNum { FVector At; float Dmg; float T; uint8 Flags; };
+	TArray<FHitNum> HitNums;
+	float ShieldBreakT = 0.f, HeadT = 0.f;
+	// --- v0.11 death screen: a short kill cam from the killer's side
+	UFUNCTION(Client, Reliable) void ClientKilledBy(AActor* Killer, const FString& Name, const FString& GunName, float KHP, float KShield, bool bHead);
+	TWeakObjectPtr<AActor> KillerActor;
+	FString KillerName, KillerGun; float KillerHP = 0.f, KillerShield = 0.f; bool bKillerHead = false;
+	float DeathCamT = -1.f;                        // local: seconds since death (-1 = off)
+	bool LastHitWasHead = false;                   // server: the killing blow was a headshot
+	void TickDeathCam(float Dt);
+	static constexpr float WastedTime = 1.4f;
+	static constexpr float KillCamTime = 3.6f;
 	UFUNCTION() void OnRep_Attach() { RefreshWeapon(); }
 	float ItemCd = 0.f, ItemLocalNext = 0.f; int32 EquippedUid = 0; bool bProtectWarned = false;
 
@@ -250,6 +274,7 @@ public:
 	FLinearColor WeaponColor() const { return Loadout.bLootGun ? Xenia::RarityColor(Loadout.Gun.Rarity) : FLinearColor(1, 0.7f, 0.35f); }
 	void RefreshWeapon();
 	FString DisplayName() const { return Loadout.Name.IsEmpty() ? TEXT("Prospector") : Loadout.Name; }
+	FString HeldName() const { return (Inv.IsValidIndex(HotSel) && Inv[HotSel].Kind == Xenia::IT_Gun) ? Xenia::GunName(Inv[HotSel].Gun) : FString(Xenia::Weapon(WeaponType()).Name); }
 
 	// server-side helpers
 	void AddOre(int32 N, int32 Tier = 0);
@@ -267,7 +292,7 @@ public:
 	// local cosmetic preview (menu)
 	void ApplyLook();
 
-	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill, FVector_NetQuantize At, AActor* Victim);
+	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill, FVector_NetQuantize At, AActor* Victim, float Dmg, uint8 Flags);   // Flags: 1 shield hit, 2 shield broke
 	UFUNCTION(Client, Unreliable) void ClientHurt(float Amount, FVector_NetQuantize From);
 	UFUNCTION(Client, Reliable) void ClientGetLoot(FXeniaGun G, bool bCarry);
 	UFUNCTION(Client, Reliable) void ClientCarryOre(uint8 Tier, int32 N);

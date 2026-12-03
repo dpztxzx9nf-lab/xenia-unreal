@@ -19,7 +19,8 @@ namespace
 		int32 Curve = XeniaSettings::Exponential;
 		float Inner[2] = { 0.12f, 0.10f }, Outer[2] = { 0.95f, 0.95f };
 		bool bAccel = true, bInvert = false, bInvertPad = false, bRaw = true, bAdsToggle = false;
-		bool bSprintToggle = false, bCrouchToggle = false, bMotionShake = false, bSubtitles = true;
+		bool bSprintToggle = false, bCrouchToggle = false, bMotionShake = false, bSubtitles = true, bHitNums = true;
+		int32 HitCol = 0; float HitSz = 1.f;
 		float Accel = 0.5f, PadLook = 1.f, Fov = 90.f;
 		FKey Keys[XeniaSettings::NumActions];
 		uint32 Ver = 1;
@@ -64,6 +65,9 @@ namespace
 				if (GConfig->GetBool(Sec, TEXT("CrouchToggle"), B, GGameUserSettingsIni)) S.bCrouchToggle = B;
 				if (GConfig->GetBool(Sec, TEXT("MotionAndShake"), B, GGameUserSettingsIni)) S.bMotionShake = B;
 				if (GConfig->GetBool(Sec, TEXT("Subtitles"), B, GGameUserSettingsIni)) S.bSubtitles = B;
+				if (GConfig->GetBool(Sec, TEXT("HitNumbers"), B, GGameUserSettingsIni)) S.bHitNums = B;
+				if (GConfig->GetInt(Sec, TEXT("HitColor"), I, GGameUserSettingsIni)) S.HitCol = FMath::Clamp(I, 0, 4);
+				if (GConfig->GetFloat(Sec, TEXT("HitSize"), F, GGameUserSettingsIni)) S.HitSz = FMath::Clamp(F, 0.6f, 1.6f);
 				if (GConfig->GetFloat(Sec, TEXT("VolMusic"), F, GGameUserSettingsIni)) S.VolMusic = FMath::Clamp(F, 0.f, 1.f);
 				if (GConfig->GetFloat(Sec, TEXT("VolSfx"), F, GGameUserSettingsIni)) S.VolSfx = FMath::Clamp(F, 0.f, 1.f);
 				if (GConfig->GetFloat(Sec, TEXT("VolVoice"), F, GGameUserSettingsIni)) S.VolVoice = FMath::Clamp(F, 0.f, 1.f);
@@ -100,7 +104,7 @@ namespace XeniaSettings
 {
 const TCHAR* ActionName(int32 A)
 {
-	static const TCHAR* N[NumActions] = { TEXT("Jump"), TEXT("Sprint"), TEXT("Mining beam"), TEXT("Build mode"), TEXT("Base menu / interact"), TEXT("Rotate piece"), TEXT("Remove piece"), TEXT("Controls card"), TEXT("Reload"), TEXT("Melee"), TEXT("Crouch") };
+	static const TCHAR* N[NumActions] = { TEXT("Jump"), TEXT("Sprint"), TEXT("Mining beam"), TEXT("Build mode"), TEXT("Base menu / interact"), TEXT("Rotate piece"), TEXT("Remove piece"), TEXT("Controls card"), TEXT("Reload"), TEXT("Melee"), TEXT("Crouch"), TEXT("Lamp") };
 	return N[FMath::Clamp(A, 0, (int32)NumActions - 1)];
 }
 
@@ -118,6 +122,7 @@ FKey DefaultKey(int32 A)
 	case Reload: return EKeys::R;
 	case Melee: return EKeys::V;
 	case Crouch: return EKeys::LeftControl;
+	case Lamp: return EKeys::L;
 	default: return EKeys::H;
 	}
 }
@@ -220,6 +225,15 @@ void SetVolSfx(float V) { St().VolSfx = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("Vo
 void SetVolVoice(float V) { St().VolVoice = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("VolVoice"), St().VolVoice); }
 bool Subtitles() { return St().bSubtitles; }
 void SetSubtitles(bool b) { St().bSubtitles = b; PutB(TEXT("Subtitles"), b); }
+int32 NumHitColors() { return 5; }
+const TCHAR* HitColorName(int32 I) { static const TCHAR* N[5] = { TEXT("White"), TEXT("Yellow"), TEXT("Cyan"), TEXT("Magenta"), TEXT("Green") }; return N[FMath::Clamp(I, 0, 4)]; }
+FLinearColor HitColorValue(int32 I) { static const FLinearColor C[5] = { FLinearColor(1, 1, 1), FLinearColor(1.f, 0.9f, 0.15f), FLinearColor(0.2f, 0.95f, 1.f), FLinearColor(1.f, 0.3f, 0.95f), FLinearColor(0.35f, 1.f, 0.4f) }; return C[FMath::Clamp(I, 0, 4)]; }
+int32 HitColor() { return St().HitCol; }
+void SetHitColor(int32 I) { St().HitCol = FMath::Clamp(I, 0, 4); PutI(TEXT("HitColor"), St().HitCol); }
+float HitSize() { return St().HitSz; }
+void SetHitSize(float V) { St().HitSz = FMath::Clamp(V, 0.6f, 1.6f); PutF(TEXT("HitSize"), St().HitSz); }
+bool HitNumbers() { return St().bHitNums; }
+void SetHitNumbers(bool b) { St().bHitNums = b; PutB(TEXT("HitNumbers"), b); }
 
 void ResetControls()
 {

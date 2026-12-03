@@ -20,7 +20,11 @@ namespace XeniaCaves
 	// spawn the local (non-replicated) crystal lights and updrafts once per world
 	XENIA_API void SpawnDecor(UWorld* W);
 	// local player only: dim the sky light and fog as you go underground (B = 0 outside .. 1 in a cave)
-	XENIA_API void ApplyAmbience(UWorld* W, float B, float Night = 0.f);   // B: underground blend, Night: Rattler night (raids)
+	XENIA_API void ApplyAmbience(UWorld* W, float B, float Night = 0.f, float Dark = 0.f);   // B: underground blend, Night: Rattler night (raids), Dark: real night
+	// v0.11 day and night: 0 day .. 1 full night (a 48-minute day with 14 minutes of night)
+	XENIA_API float DarkOf(const UWorld* W);
+	extern XENIA_API float ForceDark;   // tests: >= 0 forces the darkness
+	constexpr float DayLength = 2880.f, NightLength = 840.f;
 }
 
 // Local-only dressing for one cave: glowing crystal clusters with lights along the tunnels and in the chambers,

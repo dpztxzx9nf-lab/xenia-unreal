@@ -42,6 +42,43 @@ function Fetch($url, $out) {
 }
 
 $InstallDir = $InstallDir.TrimEnd('\')
+# v0.11: never run from inside the install folder, and never sit in it. If this copy lives in the game folder
+# (an older game started it, or someone ran it by hand), copy it to %TEMP%\XeniaUpdater and run that copy instead.
+$runDir = Join-Path $env:TEMP 'XeniaUpdater'
+New-Item -ItemType Directory -Force $runDir | Out-Null
+Set-Location -LiteralPath $runDir
+[Environment]::CurrentDirectory = $runDir
+$me = $PSCommandPath
+if ($me -and $me.StartsWith($InstallDir + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+  $copy = Join-Path $runDir ("XeniaUpdate-{0}.ps1" -f $PID)
+  Copy-Item -LiteralPath $me -Destination $copy -Force
+  $pass = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $copy))
+  foreach ($k in $PSBoundParameters.Keys) {
+    $v = $PSBoundParameters[$k]
+    if ($v -is [System.Management.Automation.SwitchParameter]) { if ($v) { $pass += "-$k" } }
+    else { $pass += "-$k"; $pass += ('"{0}"' -f $v) }
+  }
+  Say "moving the updater out of the game folder to $copy"
+  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $pass -WorkingDirectory $runDir -WindowStyle Hidden -PassThru
+  $p.WaitForExit()
+  exit $p.ExitCode
+}
+# old runner copies from earlier updates
+Get-ChildItem $runDir -Filter 'XeniaUpdate-*.ps1' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-2) } | Remove-Item -Force -ErrorAction SilentlyContinue
+
+# rename with retries and backoff: antivirus, the indexer or a closing game can hold the folder for a few seconds
+function Rename-Retry([string]$Path, [string]$NewName) {
+  $delay = 1
+  for ($i = 1; $i -le 8; $i++) {
+    try { Rename-Item -LiteralPath $Path -NewName $NewName -ErrorAction Stop; return }
+    catch {
+      if ($i -eq 8) { throw }
+      Say ("folder busy ({0}); retry {1} in {2}s" -f $_.Exception.Message, $i, $delay)
+      Start-Sleep -Seconds $delay
+      $delay = [Math]::Min($delay * 2, 8)
+    }
+  }
+}
 $safeTag = ($Tag -replace '[^0-9A-Za-z.\-]', '_')
 $updRoot = Join-Path $SavedDir 'Update'
 $stage = Join-Path $updRoot "stage-$safeTag"      # holds x\ (the unpacked release) and ready.ok once it is downloaded and verified
@@ -97,11 +134,11 @@ function Install-Swap {
     Copy-Item (Join-Path $InstallDir 'Saved') (Join-Path $next 'Saved') -Recurse -ErrorAction SilentlyContinue
   }
   if (Test-Path $prev) { Remove-Item $prev -Recurse -Force -ErrorAction SilentlyContinue }
-  Rename-Item -LiteralPath $InstallDir -NewName (Split-Path $prev -Leaf)
+  Rename-Retry $InstallDir (Split-Path $prev -Leaf)
   try {
-    Rename-Item -LiteralPath $next -NewName (Split-Path $InstallDir -Leaf)
+    Rename-Retry $next (Split-Path $InstallDir -Leaf)
   } catch {
-    try { Rename-Item -LiteralPath $prev -NewName (Split-Path $InstallDir -Leaf) } catch {}
+    try { Rename-Retry $prev (Split-Path $InstallDir -Leaf) } catch {}
     throw "could not swap in the new build: $($_.Exception.Message)"
   }
   Remove-Item $prev -Recurse -Force -ErrorAction SilentlyContinue
@@ -142,8 +179,11 @@ try {
   if ($Mode -eq 'Prefetch') { Say "prefetch done"; exit 0 }
   $src = (Get-ChildItem (Join-Path $stage 'x') -Recurse -Depth 2 -Filter 'Xenia.exe' | Select-Object -First 1).Directory.FullName
   if ($WaitPid -gt 0) { try { Wait-Process -Id $WaitPid -Timeout 90 -ErrorAction SilentlyContinue } catch {} }
+  # wait for every process from the install folder (the game and its launcher) to be gone, then a moment for handles
+  for ($i = 0; $i -lt 30 -and @(Get-XeniaInstallProcesses).Count -gt 0; $i++) { Start-Sleep 1 }
   # the game usually closes itself; if it is still running, this script closes it (graceful, then forced)
   Stop-XeniaInstall
+  Start-Sleep -Seconds 2
   Install-Swap -Src $src
   Say "installed $Tag"
   $ok = $true

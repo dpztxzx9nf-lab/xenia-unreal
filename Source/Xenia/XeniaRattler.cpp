@@ -234,7 +234,7 @@ float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 	if (Shooter && Amount > 3.f && Shooter->IsPlayerControlled())
 	{
 		const FVector HitAt = Ev.IsOfType(FPointDamageEvent::ClassID) ? FVector(static_cast<const FPointDamageEvent&>(Ev).HitInfo.ImpactPoint) : GetActorLocation();
-		Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, HitAt, this);
+		Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, HitAt, this, Amount, 0);
 	}
 	if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(GetController())) AI->OnHurt(Shooter);
 	if (Camp.IsValid()) Camp->OnMemberHurt(this, Shooter);
