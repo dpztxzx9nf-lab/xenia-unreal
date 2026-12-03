@@ -20,7 +20,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaVox, Log, All);
 AXeniaVoxelField* AXeniaVoxelField::Get(const UWorld* W)
 {
 	if (!W) return nullptr;
-	for (TActorIterator<AXeniaVoxelField> It(W); It; ++It) return *It;
+	if (TActorIterator<AXeniaVoxelField> It(W); It) return *It;
 	return nullptr;
 }
 
