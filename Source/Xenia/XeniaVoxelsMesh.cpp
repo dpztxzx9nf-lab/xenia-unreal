@@ -656,9 +656,13 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 			ToLoad.Add(TPair<float, int32>(D, C));
 		}
 	ToLoad.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
-	const int32 Budget = bAll ? ToLoad.Num() : 3;
-	for (int32 i = 0; i < ToLoad.Num() && i < Budget; ++i) LoadColumn(ToLoad[i].Value);
-	if (ToLoad.Num() > Budget) StreamT = 0.f;
+	// v0.23 perf: a frame-time budget, not just a count (driving into new land ran at 5 fps)
+	const double TS0 = FPlatformTime::Seconds();
+	const double BudgetS = bAll ? 1e9 : 0.004;
+	int32 Loaded = 0;
+	for (int32 i = 0; i < ToLoad.Num() && i < (bAll ? ToLoad.Num() : 3); ++i) { LoadColumn(ToLoad[i].Value); ++Loaded; if (FPlatformTime::Seconds() - TS0 > BudgetS) break; }
+	if (ToLoad.Num() > Loaded) StreamT = 0.f;
+	const double TS1 = FPlatformTime::Seconds();
 	// the 3.2 m surface: tiles near the view, near players, and (server) near every creature
 	const float TW = Tile * W;
 	TSet<int32> Fine;
@@ -689,12 +693,19 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 			SuperDirty[sx + NS * sy] = 1;
 		}
 	}
-	int32 TB = bAll ? 1 << 30 : 4;
-	for (int32 T = 0; T < TileDirty.Num() && TB > 0; ++T) if (TileDirty[T]) { RebuildTile(T); --TB; }
+	int32 TB = bAll ? 1 << 30 : 4, NTiles = 0;
+	for (int32 T = 0; T < TileDirty.Num() && TB > 0; ++T) if (TileDirty[T]) { RebuildTile(T); --TB; ++NTiles; if (!bAll && FPlatformTime::Seconds() - TS0 > BudgetS * 2.0) { TB = 0; break; } }
 	if (TB <= 0) StreamT = 0.f;
-	int32 SB = bAll ? 1 << 30 : 1;
-	for (int32 S = 0; S < SuperDirty.Num() && SB > 0; ++S) if (SuperDirty[S]) { RebuildSuper(S); --SB; }
+	const double TS2 = FPlatformTime::Seconds();
+	int32 SB = bAll ? 1 << 30 : 1, NSup = 0;
+	if (bAll || TS2 - TS0 < BudgetS * 2.0)   // the far surface waits for a quiet frame
+		for (int32 S = 0; S < SuperDirty.Num() && SB > 0; ++S) if (SuperDirty[S]) { RebuildSuper(S); --SB; ++NSup; }
+	else StreamT = 0.f;
 	TrimCache();
+	const double TS3 = FPlatformTime::Seconds();
+	if (!bAll && TS3 - TS0 > 0.02)
+		UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxStream slow total_ms=%.1f cols=%d (%.1f ms) tiles=%d (%.1f ms) super=%d (%.1f ms) backlog=%d"),
+			(TS3 - TS0) * 1000.0, Loaded, (TS1 - TS0) * 1000.0, NTiles, (TS2 - TS1) * 1000.0, NSup, (TS3 - TS2) * 1000.0, ToLoad.Num() - Loaded);
 }
 
 void AXeniaVoxelField::LoadColumn(int32 C)
