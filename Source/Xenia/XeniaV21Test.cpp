@@ -386,9 +386,13 @@ void AXeniaV21Test::Tick(float Dt)
 		Check(TEXT("settled_loot_stops_tick"), A && A->IsTickAsleep() && A->IsSettled(), FString::Printf(TEXT("tick=%d settled=%d"), A && A->IsActorTickEnabled() ? 1 : 0, A && A->IsSettled() ? 1 : 0));
 		if (A && P)
 		{
-			A->ItemKind = Xenia::IT_Stim;
-			A->ItemCount = 1;
-			P->TeleportTo(A->GetActorLocation() + FVector(0, 0, 90.f), P->GetActorRotation(), false, true);
+			A->ItemKind = 0;
+			FRandomStream Rng(7); A->Gun = Xenia::RollGun(Rng, 0, 0);
+			const FVector At = A->GetActorLocation() + FVector(0, 0, 90.f);
+			P->SetActorLocation(At, false, nullptr, ETeleportType::TeleportPhysics);
+			if (UPrimitiveComponent* Cap = P->GetCapsuleComponent()) Cap->UpdateOverlaps();
+			if (UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(A->GetRootComponent())) Root->UpdateOverlaps();
+			A->ScanOverlaps();
 		}
 		Step = 36; Wait = 1.5f; return;
 	}

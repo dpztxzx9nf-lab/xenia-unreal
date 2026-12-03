@@ -185,6 +185,9 @@ void AXeniaLootDrop::Tick(float Dt)
 	// v0.22: once it has settled on dry ground, stop Ticking; pickup is overlap-driven, not a world scan
 	if (HasAuthority() && !bAwake && PickT <= 0.f && Body && (!Body->IsSimulatingPhysics() || !Body->RigidBodyIsAwake()))
 	{
+		Body->UpdateOverlaps();
+		ScanOverlaps();
+		if (!IsValid(this)) return;
 		SetActorTickEnabled(false);
 	}
 }
