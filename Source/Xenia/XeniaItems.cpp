@@ -1,4 +1,5 @@
 #include "XeniaItems.h"
+#include "XeniaVoxels.h"
 #include "XeniaObjects.h"
 #include "XeniaExtract.h"
 #include "XeniaCharacter.h"
@@ -64,6 +65,7 @@ void AXeniaGrenade::Tick(float Dt)
 	if (AActor* Th = Thrower.Get()) Q.AddIgnoredActor(Th);
 	if (GetWorld()->SweepSingleByChannel(H, From, To, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(12.f), Q))
 	{
+		if (bWater) { SetActorLocation(H.Location); Explode(); return; }   // a flask breaks where it lands
 		// bounce, losing most of the speed
 		Vel = FMath::GetReflectionVector(Vel, H.ImpactNormal) * 0.35f;
 		SetActorLocation(H.Location + H.ImpactNormal * 2.f);
@@ -84,6 +86,13 @@ void AXeniaGrenade::Explode()
 		Destroy();
 		return;
 	}
+	if (bWater)
+	{
+		const int32 Out = Splash(GetWorld(), At);
+		UE_LOG(LogXeniaItems, Log, TEXT("XeniaItem water splash by=%s at=%s doused=%d"), By ? *By->DisplayName() : TEXT("-"), *At.ToCompactString(), Out);
+		Destroy();
+		return;
+	}
 	AController* Inst = By ? By->GetController() : nullptr;
 	int32 Hits = 0;
 	auto Blast = [&](AActor* A, const FVector& P)
@@ -99,12 +108,22 @@ void AXeniaGrenade::Explode()
 		++Hits;
 	};
 	XeniaObj::Radial(GetWorld(), At, Radius, Damage, By);   // v0.21: blasts break the world too
+	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld())) V->IgniteAt(At, 260.f);   // v0.22: a blast sets brush and wood alight
 	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) Blast(*It, It->GetActorLocation());
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bDead) Blast(*It, It->GetActorLocation());
 	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->ReportNoise(At, 3200.f, By);
 	UE_LOG(LogXeniaItems, Log, TEXT("XeniaItem grenade boom by=%s at=%s hits=%d"), By ? *By->DisplayName() : TEXT("-"), *At.ToCompactString(), Hits);
 	MulticastBoom(At);
 	Destroy();
+}
+
+int32 AXeniaGrenade::Splash(UWorld* W, const FVector& At)
+{
+	if (!W) return 0;
+	int32 N = 0;
+	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) N = V->DouseAt(At, SplashRadius);   // cells, world objects and base pieces
+	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) V->MulticastSplash(At);
+	return N;
 }
 
 void AXeniaGrenade::MulticastBoom_Implementation(FVector_NetQuantize At)
@@ -162,7 +181,7 @@ FString LogPath() { return FPaths::ProjectSavedDir() / TEXT("ItemLog") / TEXT("i
 
 void LogText(const FString& Line)
 {
-	if (!Xenia::IsServerProcess() && !FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test"))) return;
+	if (!Xenia::IsServerProcess() && !FParse::Param(FCommandLine::Get(), TEXT("XeniaItemsTest"))) return;
 	const FString P = LogPath();
 	static bool bChecked = false;
 	if (!bChecked)

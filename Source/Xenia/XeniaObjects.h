@@ -107,6 +107,7 @@ public:
 	int32 IgniteAt(const FVector& At, float Radius);
 	int32 DouseAt(const FVector& At, float Radius);
 	int32 NumBurning() const;
+	void BurningPoints(TArray<FVector>& Out) const;
 	void TickFire(float Dt);
 	static void GiveMatter(class AXeniaCharacter* Who, uint8 Kind, int32 N);
 

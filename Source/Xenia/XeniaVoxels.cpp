@@ -67,6 +67,7 @@ void AXeniaVoxelField::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(AXeniaVoxelField, SeedRep);
 	DOREPLIFETIME(AXeniaVoxelField, OriginRep);
 	DOREPLIFETIME(AXeniaVoxelField, Edits);
+	DOREPLIFETIME(AXeniaVoxelField, FirePts);
 }
 
 void AXeniaVoxelField::BeginPlay()
@@ -90,7 +91,10 @@ void AXeniaVoxelField::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!bHidGround && bGenerated) { HideFakeGround(); bHidGround = true; }
+	if (bGenerated && !bAsyncCook) { bAsyncCook = true; for (UProceduralMeshComponent* M : ChunkMeshes) if (M) M->bUseAsyncCooking = true; }
 	TickFire(Dt);
+	if (HasAuthority()) GatherFire(Dt);
+	TickFireVisual(Dt);
 	if (PersistT > 0.f && (PersistT -= Dt) <= 0.f && HasAuthority())
 	{
 		if (UXeniaSave* S = UXeniaSave::Get()) { WriteSave(S->VoxelWorld); UXeniaSave::MarkDirty(); }
@@ -166,6 +170,7 @@ void AXeniaVoxelField::OnRep_Placed()
 	Generate();
 	ApplyEditsFrom(0);
 	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
+	RemeshDirty(999);
 }
 
 void AXeniaVoxelField::OnRep_Edits()
@@ -240,51 +245,6 @@ int32 AXeniaVoxelField::CountMat(uint8 M) const
 	return N;
 }
 
-void AXeniaVoxelField::Generate()
-{
-	Cells.SetNumZeroed(SX * SY * SZ);
-	CellHP.Reset();
-	Burning.Reset();
-	AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
-	FRandomStream R(SeedRep);
-	auto Hash = [&](int32 X, int32 Y, int32 Z, int32 S) -> uint32
-	{
-		uint32 H = (uint32)(X * 73856093) ^ (uint32)(Y * 19349663) ^ (uint32)(Z * 83492791) ^ (uint32)(S * 39916801);
-		H ^= H >> 13; H *= 1274126177u; return H;
-	};
-	const float Cell = (float)CellCm;
-	for (int32 Y = 0; Y < SY; ++Y)
-		for (int32 X = 0; X < SX; ++X)
-		{
-			const float WX = OriginRep.X + (X + 0.5f) * Cell;
-			const float WY = OriginRep.Y + (Y + 0.5f) * Cell;
-			const float Surface = Pl ? Pl->LandZ(WX, WY) : (OriginRep.Z + 8.f * Cell);
-			int32 H = FMath::FloorToInt((Surface - OriginRep.Z) / Cell);
-			H = FMath::Clamp(H, 1, SZ - 1);
-			for (int32 Z = 0; Z < H; ++Z)
-			{
-				const int32 Depth = H - 1 - Z;
-				uint8 M = Bedrock;
-				if (Z == 0) M = Bedrock;
-				else if (Pl && Surface < Pl->SeaZ(WX, WY) - 20.f && Depth <= 1) M = Sand;
-				else if (Depth <= 1) M = Dirt;
-				else M = Stone;
-				const uint32 Hv = Hash(X, Y, Z, SeedRep);
-				const float Chance = (Hv % 1000) / 1000.f;
-				if (Z > 0)
-				{
-					if (Depth >= 14 && Chance < 0.045f) M = Voidstone;
-					else if (Depth >= 10 && Chance < 0.07f) M = Emberite;
-					else if (Depth >= 5 && Chance < 0.10f) M = Cobaltine;
-					else if (Depth >= 1 && Chance < 0.14f) M = Ferrite;
-				}
-				Cells[IXYZ(X, Y, Z)] = M;
-			}
-		}
-	bGenerated = true;
-	AppliedEdits = 0;
-}
-
 void AXeniaVoxelField::ApplyEditsFrom(int32 Start)
 {
 	for (int32 i = FMath::Max(0, Start); i < Edits.Num(); ++i)
@@ -303,9 +263,9 @@ void AXeniaVoxelField::SetCell(int32 I, uint8 M, bool bRecord)
 	MarkChunkDirty(I);
 	if (bRecord && HasAuthority())
 	{
-		bool bFound = false;
-		for (FXeniaVoxelEdit& E : Edits) if (E.I == I) { E.M = M; bFound = true; break; }
-		if (!bFound) { FXeniaVoxelEdit E; E.I = I; E.M = M; Edits.Add(E); }
+		if (EditIndex.Num() != Edits.Num()) { EditIndex.Reset(); for (int32 k = 0; k < Edits.Num(); ++k) EditIndex.Add(Edits[k].I, k); }
+		if (const int32* K = EditIndex.Find(I)) Edits[*K].M = M;
+		else { FXeniaVoxelEdit E; E.I = I; E.M = M; EditIndex.Add(I, Edits.Add(E)); }
 		AppliedEdits = Edits.Num();
 	}
 }
@@ -450,8 +410,9 @@ bool AXeniaVoxelField::DigIndex(int32 Index, AXeniaCharacter* Who, float Damage,
 		const XeniaMatter::FInfo& Inf = XeniaMatter::Info(M);
 		if (Inf.YieldItem) Who->AddGathered(Inf.YieldItem, Inf.YieldCount, TEXT("dig"));
 	}
-	CollapseUnsupported();
+	CollapseAround(Index);
 	if (UXeniaObjects* O = UXeniaObjects::Get(this)) O->CheckSupportAround(At, 600.f);
+	if (AXeniaBase* Bs = AXeniaBase::Get(GetWorld())) if (Bs->bClaimed && Bs->OnPlot(At, 900.f)) Bs->CheckPieceSupport();
 	if (UWorld* W = GetWorld())
 	{
 		AXeniaFX::Burst(W, At, VoxelColor(M), 40.f, 0.2f, 3);
@@ -487,77 +448,3 @@ void AXeniaVoxelField::RemeshDirty(int32 Budget)
 	}
 }
 
-void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
-{
-	const int32 Id = ChunkId(CX, CY, CZ);
-	if (Id < 0 || !ChunkMeshes.IsValidIndex(Id) || !ChunkMeshes[Id]) return;
-	UProceduralMeshComponent* Mesh = ChunkMeshes[Id];
-	const int32 X0 = CX * Chunk, Y0 = CY * Chunk, Z0 = CZ * Chunk;
-	const int32 X1 = FMath::Min(X0 + Chunk, SX), Y1 = FMath::Min(Y0 + Chunk, SY), Z1 = FMath::Min(Z0 + Chunk, SZ);
-	auto Solid = [&](int32 X, int32 Y, int32 Z) -> uint8
-	{
-		if (X < 0 || Y < 0 || Z < 0 || X >= SX || Y >= SY || Z >= SZ) return Air;
-		return Cells[IXYZ(X, Y, Z)];
-	};
-	// one section per solid material
-	for (uint8 Mat = 1; Mat < NumMats; ++Mat)
-	{
-		if (!XeniaMatter::IsSolid(Mat)) continue;
-		TArray<FVector> Verts;
-		TArray<int32> Tris;
-		TArray<FVector> Norms;
-		TArray<FVector2D> UV;
-		TArray<FLinearColor> Cols;
-		TArray<FProcMeshTangent> Tans;
-		const FLinearColor C = VoxelColor(Mat);
-		auto Face = [&](const FVector& P, const FVector& A, const FVector& B, const FVector& N)
-		{
-			const int32 B0 = Verts.Num();
-			const FVector Q[4] = { P, P + A, P + A + B, P + B };
-			for (int32 k = 0; k < 4; ++k)
-			{
-				Verts.Add(Q[k]);
-				Norms.Add(N);
-				UV.Add(FVector2D((k == 1 || k == 2) ? 1.f : 0.f, (k >= 2) ? 1.f : 0.f));
-				Cols.Add(C);
-				Tans.Add(FProcMeshTangent(A.GetSafeNormal(), false));
-			}
-			Tris.Add(B0); Tris.Add(B0 + 1); Tris.Add(B0 + 2);
-			Tris.Add(B0); Tris.Add(B0 + 2); Tris.Add(B0 + 3);
-		};
-		const float S = (float)CellCm;
-		for (int32 Z = Z0; Z < Z1; ++Z)
-			for (int32 Y = Y0; Y < Y1; ++Y)
-				for (int32 X = X0; X < X1; ++X)
-				{
-					if (Solid(X, Y, Z) != Mat) continue;
-					const FVector P = OriginRep + FVector(X * S, Y * S, Z * S) - GetActorLocation();
-					if (Solid(X - 1, Y, Z) == Air) Face(P + FVector(0, 0, 0), FVector(0, 0, S), FVector(0, S, 0), FVector(-1, 0, 0));
-					if (Solid(X + 1, Y, Z) == Air) Face(P + FVector(S, 0, 0), FVector(0, S, 0), FVector(0, 0, S), FVector(1, 0, 0));
-					if (Solid(X, Y - 1, Z) == Air) Face(P + FVector(0, 0, 0), FVector(S, 0, 0), FVector(0, 0, S), FVector(0, -1, 0));
-					if (Solid(X, Y + 1, Z) == Air) Face(P + FVector(0, S, 0), FVector(0, 0, S), FVector(S, 0, 0), FVector(0, 1, 0));
-					if (Solid(X, Y, Z - 1) == Air) Face(P + FVector(0, 0, 0), FVector(0, S, 0), FVector(S, 0, 0), FVector(0, 0, -1));
-					if (Solid(X, Y, Z + 1) == Air) Face(P + FVector(0, 0, S), FVector(S, 0, 0), FVector(0, S, 0), FVector(0, 0, 1));
-				}
-		const int32 Sec = Mat - 1;
-		if (Verts.Num() == 0)
-		{
-			if (Mesh->GetNumSections() > Sec) Mesh->ClearMeshSection(Sec);
-			continue;
-		}
-		Mesh->CreateMeshSection_LinearColor(Sec, Verts, Tris, Norms, UV, Cols, Tans, true);
-		if (!MatMI[Mat])
-		{
-			UMaterialInterface* Base = nullptr;
-			if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
-				Base = (Mat >= Ferrite && Hub->GlowMat) ? Hub->GlowMat.Get() : (Hub->RockMat ? Hub->RockMat.Get() : Hub->ColorMat.Get());
-			if (Base)
-			{
-				MatMI[Mat] = UMaterialInstanceDynamic::Create(Base, this);
-				MatMI[Mat]->SetVectorParameterValue(TEXT("Color"), C);
-				MatMI[Mat]->SetVectorParameterValue(TEXT("Color2"), C * 0.7f);
-			}
-		}
-		if (MatMI[Mat]) Mesh->SetMaterial(Sec, MatMI[Mat]);
-	}
-}

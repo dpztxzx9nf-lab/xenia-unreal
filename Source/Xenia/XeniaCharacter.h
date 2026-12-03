@@ -13,7 +13,7 @@ UCLASS()
 class XENIA_API AXeniaCharacter : public ACharacter
 {
 	GENERATED_BODY()
-	friend class AXeniaV06Test;   // the automated v0.6 checks drive input handlers directly
+	friend class AXeniaGunTest;   // the automated v0.6 checks drive input handlers directly
 public:
 	AXeniaCharacter();
 	virtual void BeginPlay() override;
@@ -121,7 +121,7 @@ public:
 	UPROPERTY(Replicated) TArray<FXeniaItem> Stash;          // the Storage Crate at base (owner only)
 	UPROPERTY(Replicated) TArray<FXeniaItem> Blueprint;      // saved loadout the Gear Bench restocks (owner only)
 	UPROPERTY(Replicated) uint8 HotSel = 0;                  // selected hotbar slot
-	UPROPERTY(Replicated) bool bItems = false;               // this character plays with real items (the always-on world, -XeniaV08Test)
+	UPROPERTY(Replicated) bool bItems = false;               // this character plays with real items (the always-on world, -XeniaItemsTest)
 	UPROPERTY(Replicated) bool bHoldingGun = true;           // everyone: hide the gun while a heal / gadget is in hand
 	UPROPERTY(Replicated) float Shield = 0.f;
 	UPROPERTY(Replicated) float ItemUseT = 0.f;              // channel time left (med kit, shield cell) (owner only)
@@ -139,7 +139,7 @@ public:
 	bool IsProtected() const { return ProtectLeft > 0.f; }
 	// server
 	void InitItems(const FXeniaLedger& E);
-	void StartTestItems();                                   // -XeniaV08Test: a fresh kit without an account
+	void StartTestItems();                                   // -XeniaItemsTest: a fresh kit without an account
 	bool AddItem(FXeniaItem It, const TCHAR* Why);           // stacks, then the first free slot; false if there's no room
 	bool CanAdd(const FXeniaItem& It) const;
 	void EquipSlot(int32 Slot);
@@ -269,6 +269,7 @@ public:
 	bool bBuild = false, bBuildOk = false;
 	int32 BuildSel = 0; uint8 BuildRot = 0;
 	uint8 BuildType = 0; int32 BuildX = 0, BuildY = 0; uint8 BuildR = 0; FVector BuildAt = FVector::ZeroVector;
+	float BuildYawOff = 0.f; FVector BuildLoc = FVector::ZeroVector; float BuildYaw = 0.f; bool bBuildSnap = false;   // v0.22 free-form placement
 	FString BuildWhy;
 	TWeakObjectPtr<class AXeniaPiece> AimPiece;
 	FString BaseMsg; bool bBaseMsgOk = true; float BaseMsgT = 0.f;
@@ -339,6 +340,7 @@ public:
 	UFUNCTION(Client, Reliable) void ClientGear(uint8 Kind, uint8 Level);
 	UFUNCTION(Client, Reliable) void ClientAmmo(int32 Delta);
 	UFUNCTION(Server, Reliable) void ServerBuild(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector_NetQuantize At);
+	UFUNCTION(Server, Reliable) void ServerBuildFree(uint8 Type, FVector_NetQuantize Loc, float Yaw);
 	UFUNCTION(Server, Reliable) void ServerRemovePiece(class AXeniaPiece* P);
 	UFUNCTION(Server, Reliable) void ServerUpgradePiece(class AXeniaPiece* P);
 	UFUNCTION(Server, Reliable) void ServerCoreUp();
@@ -379,7 +381,7 @@ private:
 	void PadInteract() { if (bBuild) RemoveDown(); else if (!TryUse()) InteractDown(); }
 	void BuildNext() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + 1) % N; } else NextSlot(1); }
 	void BuildPrev() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + N - 1) % N; } else NextSlot(-1); }
-	void BuildRotate() { if (bBuild) BuildRot = (BuildRot + 1) & 3; }
+	void BuildRotate() { if (bBuild) { BuildRot = (BuildRot + 1) & 3; BuildYawOff = FMath::Fmod(BuildYawOff + 15.f, 360.f); } }
 	void RemoveDown();
 	void InteractDown();
 	void TickBuild(float Dt);

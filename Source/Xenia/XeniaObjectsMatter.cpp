@@ -52,6 +52,19 @@ int32 UXeniaObjects::DouseAt(const FVector& At, float Radius)
 
 int32 UXeniaObjects::NumBurning() const { return BurningObj.Num(); }
 
+void UXeniaObjects::BurningPoints(TArray<FVector>& Out) const
+{
+	for (const auto& B : BurningObj)
+	{
+		const int32 Set = int32(B.Key >> 32), I = int32(B.Key & 0xffffffffu);
+		const FSet* S = Sets.Find(Set);
+		const UInstancedStaticMeshComponent* C = S ? S->C.Get() : nullptr;
+		if (!C || I >= C->GetInstanceCount()) continue;
+		FTransform T; C->GetInstanceTransform(I, T, true);
+		Out.Add(T.GetLocation() + FVector(0, 0, 60.f));
+	}
+}
+
 void UXeniaObjects::TickFire(float Dt)
 {
 	if (BurningObj.Num() == 0) return;
@@ -106,7 +119,8 @@ void UXeniaObjects::CheckSupportAround(const FVector& At, float Radius)
 			const FVector Loc = T.GetLocation();
 			if (FVector::DistSquared(Loc, At) > R2) continue;
 			FInst It; It.Set = P.Key; It.I = I; It.P = Loc; It.R = MeshR * T.GetScale3D().GetAbsMax();
-			if (V)
+			if (!V || !V->ContainsXY(Loc.X, Loc.Y)) It.bSup = true;
+			else
 			{
 				for (int32 k = 0; k < 5 && !It.bSup; ++k)
 				{

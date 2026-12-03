@@ -171,3 +171,8 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - AXeniaGameState replicates ServerVersion + RestartSecs. A newer ServerVersion than the client makes the client update itself. Outdated* network failures are treated as "server updating": update or wait, no error.
 - Safety: a release is installed only from the official repo's download links (IsOfficialUrl, also enforced in the script); a build that doesn't take after 2 tries stops retrying and the menu points at the releases page. Dev-only switches (-XeniaUpdateFeed, -XeniaUpdateTest, -XeniaUpdateEvery, -XeniaTestVersion, -XeniaUpdateDryRun) do nothing in Shipping.
 - Tests: -XeniaV081Test (9 checks, pure logic) and Tools/tests/e2e-update.ps1 (local server + local feed + packaged Development game: join, same-version restart reconnect, new-version install + relaunch + rejoin, old client vs newer server).
+
+## v0.22 test suites (per system)
+The version-named suites were renamed to the system they cover (same checks, same coverage). Flag = -Xenia<Name>Test, log prefix the same; -XeniaTestQuit exits afterwards (was -XeniaV06Quit).
+- Gun (was V06; also -XeniaGunVerify, -XeniaGunNet), PvP (V07), Items (V08), Dig (V09), Planet (V10), Raid (V11), Respawn (V12), Art (V13),
+  Vehicle (V14), Wildlife (V15), Skiff (V16), SeaLife (V17), Places (V18), Guards (V19), Workshop (V20), World (V21), Updater (V081), Matter (new in v0.22).

@@ -7,7 +7,7 @@ namespace
 		// name            hp    dens  solid  dig    flam   burn  yield              n  ore  color
 		{ TEXT("Air"),      0,   0.00f, false, false, false, 0.f,  0,                 0, -1, FLinearColor(0, 0, 0, 0) },
 		{ TEXT("Dirt"),    80,   1.20f, true,  true,  false, 0.f,  Xenia::IT_Stone,   1, -1, FLinearColor(0.42f, 0.28f, 0.16f) },
-		{ TEXT("Stone"),  160,   2.40f, true,  true,  false, 0.f,  Xenia::IT_Stone,   1, -1, FLinearColor(0.22f, 0.20f, 0.26f) },
+		{ TEXT("Stone"),  160,   2.40f, true,  true,  false, 0.f,  Xenia::IT_Stone,   1, -1, FLinearColor(0.40f, 0.33f, 0.28f) },
 		{ TEXT("Ferrite"),200,   3.20f, true,  true,  false, 0.f,  Xenia::IT_Ferrite, 1,  0, Xenia::OreColor(0) },
 		{ TEXT("Cobaltine"),280, 3.40f, true,  true,  false, 0.f,  Xenia::IT_Cobaltine,1, 1, Xenia::OreColor(1) },
 		{ TEXT("Emberite"),360,  3.10f, true,  true,  false, 0.f,  Xenia::IT_Emberite, 1,  2, Xenia::OreColor(2) },

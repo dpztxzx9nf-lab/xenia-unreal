@@ -3,6 +3,7 @@
 #include "XeniaPlanet.h"
 #include "XeniaWorld.h"
 #include "XeniaObjects.h"
+#include "XeniaBase.h"
 #include "XeniaCharacter.h"
 #include "XeniaItems.h"
 #include "XeniaPhysics.h"
@@ -37,7 +38,7 @@ void AXeniaVoxelField::EnsureMeshes()
 				M->SetupAttachment(Root);
 				M->SetCanEverAffectNavigation(false);
 				M->SetCastShadow(true);
-				M->bUseAsyncCooking = true;
+				M->bUseAsyncCooking = false;   // the first build cooks right away so nobody falls through; edits cook async
 				M->SetCollisionObjectType(ECC_WorldStatic);
 				M->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 				M->SetCollisionResponseToAllChannels(ECR_Block);
@@ -70,45 +71,6 @@ int32 AXeniaVoxelField::AreaOfIndex(int32 I) const
 	return AX + NX * AY;
 }
 
-void AXeniaVoxelField::SetupAroundLanding(int32 InSeed)
-{
-	AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
-	const float Cell = (float)CellCm;
-	const float W = SX * Cell, D = SY * Cell;
-	FVector Origin(-0.5f * W, -0.5f * D, 0.f);
-	float MinZ = 1e9f, MaxZ = -1e9f;
-	for (int32 Y = 0; Y < SY; Y += 4)
-		for (int32 X = 0; X < SX; X += 4)
-		{
-			const float WX = Origin.X + (X + 0.5f) * Cell, WY = Origin.Y + (Y + 0.5f) * Cell;
-			const float Z = Pl ? Pl->LandZ(WX, WY) : XeniaWorld::LandHeight(WX, WY);
-			MinZ = FMath::Min(MinZ, Z);
-			MaxZ = FMath::Max(MaxZ, Z);
-		}
-	if (MinZ > MaxZ) { MinZ = 0.f; MaxZ = 400.f; }
-	Origin.Z = MinZ - 4.f * Cell;
-	const float Span = (SZ - 2) * Cell;
-	if (MaxZ - Origin.Z > Span) Origin.Z = MaxZ - Span;
-	Setup(Origin, InSeed);
-}
-
-void AXeniaVoxelField::HideFakeGround() const
-{
-	AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
-	if (!Pl) return;
-	auto Hide = [](UProceduralMeshComponent* M)
-	{
-		if (!M) return;
-		M->SetVisibility(false);
-		M->SetHiddenInGame(true);
-		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	};
-	Hide(Pl->LandMesh);
-	Hide(Pl->BasinMesh);
-	Hide(Pl->FarMesh);
-	Hide(Pl->RuinMesh);
-}
-
 int32 AXeniaVoxelField::PlaceColumn(const FVector& Base, int32 Height, uint8 Mat)
 {
 	int32 X, Y, Z;
@@ -125,84 +87,6 @@ int32 AXeniaVoxelField::PlaceColumn(const FVector& Base, int32 Height, uint8 Mat
 	}
 	RemeshDirty(999);
 	return BaseI;
-}
-
-int32 AXeniaVoxelField::CollapseUnsupported()
-{
-	if (!bGenerated || Cells.Num() != SX * SY * SZ) return 0;
-	const int32 N = SX * SY * SZ;
-	TArray<uint8> Sup;
-	Sup.SetNumZeroed(N);
-	TArray<int32> Q;
-	Q.Reserve(SX * SY);
-	for (int32 Y = 0; Y < SY; ++Y)
-		for (int32 X = 0; X < SX; ++X)
-		{
-			const int32 I = IXYZ(X, Y, 0);
-			if (XeniaMatter::IsSolid(Cells[I])) { Sup[I] = 1; Q.Add(I); }
-		}
-	auto Push = [&](int32 X, int32 Y, int32 Z)
-	{
-		if (X < 0 || Y < 0 || Z < 0 || X >= SX || Y >= SY || Z >= SZ) return;
-		const int32 I = IXYZ(X, Y, Z);
-		if (Sup[I] || !XeniaMatter::IsSolid(Cells[I])) return;
-		Sup[I] = 1;
-		Q.Add(I);
-	};
-	for (int32 Qi = 0; Qi < Q.Num(); ++Qi)
-	{
-		int32 X, Y, Z;
-		if (!Coords(Q[Qi], X, Y, Z)) continue;
-		Push(X - 1, Y, Z); Push(X + 1, Y, Z);
-		Push(X, Y - 1, Z); Push(X, Y + 1, Z);
-		Push(X, Y, Z - 1); Push(X, Y, Z + 1);
-	}
-	TArray<int32> Fall;
-	for (int32 I = 0; I < N; ++I) if (XeniaMatter::IsSolid(Cells[I]) && !Sup[I] && Cells[I] != Bedrock) Fall.Add(I);
-	if (Fall.Num() == 0) return 0;
-	Fall.Sort([&](int32 A, int32 B) {
-		int32 AX, AY, AZ, BX, BY, BZ;
-		Coords(A, AX, AY, AZ); Coords(B, BX, BY, BZ);
-		return AZ < BZ;
-	});
-	int32 Moved = 0;
-	for (int32 I : Fall)
-	{
-		const uint8 M = Cells[I];
-		if (!XeniaMatter::IsSolid(M)) continue;
-		int32 X, Y, Z;
-		if (!Coords(I, X, Y, Z)) continue;
-		SetCell(I, Air, true);
-		if (HasAuthority()) MulticastCell(I, Air);
-		int32 NZ = Z;
-		while (NZ > 0)
-		{
-			const uint8 Below = Cells[IXYZ(X, Y, NZ - 1)];
-			if (XeniaMatter::IsSolid(Below)) break;
-			--NZ;
-		}
-		const int32 Dest = IXYZ(X, Y, NZ);
-		const FVector At = CellCenter(I);
-		if (NZ != Z && !XeniaMatter::IsSolid(Cells[Dest]))
-		{
-			SetCell(Dest, M, true);
-			if (HasAuthority()) MulticastCell(Dest, M);
-			++Moved;
-		}
-		else if (UWorld* W = GetWorld())
-		{
-			const FVector Kick = FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 80.f);
-			AXeniaDebris::SpawnChunk(W, At, M, Kick);
-			++Moved;
-		}
-		else ++Moved;
-	}
-	if (Moved && HasAuthority())
-	{
-		if (UXeniaObjects* O = UXeniaObjects::Get(this)) O->CheckSupportAround(FieldCenter(), FMath::Max(SX, SY) * CellCm);
-		PersistSoon();
-	}
-	return Moved;
 }
 
 bool AXeniaVoxelField::IgniteCell(int32 Index)
@@ -236,6 +120,7 @@ int32 AXeniaVoxelField::IgniteAt(const FVector& At, float Radius)
 				if (IgniteCell(I)) ++N;
 			}
 	if (UXeniaObjects* O = UXeniaObjects::Get(this)) N += O->IgniteAt(At, Radius);
+	if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) N += B->IgniteAt(At, Radius);
 	return N;
 }
 
@@ -250,6 +135,7 @@ int32 AXeniaVoxelField::DouseAt(const FVector& At, float Radius)
 		if (FVector::DistSquared(CellCenter(I), At) <= R2) { Burning.Remove(I); ++N; }
 	}
 	if (UXeniaObjects* O = UXeniaObjects::Get(this)) N += O->DouseAt(At, Radius);
+	if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) N += B->DouseAt(At, Radius);
 	return N;
 }
 
@@ -275,15 +161,17 @@ void AXeniaVoxelField::TickFire(float Dt)
 			int32 X, Y, Z;
 			if (Coords(I, X, Y, Z))
 			{
-				const int32 Nbr[6][3] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} };
-				for (int32 k = 0; k < 6; ++k)
+				// fire reaches every touching cell, edges and corners too (brush on a slope still carries it)
+				for (int32 k = 0; k < 27; ++k)
 				{
-					const int32 NX = X + Nbr[k][0], NY = Y + Nbr[k][1], NZ = Z + Nbr[k][2];
+					if (k == 13) continue;
+					const int32 NX = X + (k % 3) - 1, NY = Y + ((k / 3) % 3) - 1, NZ = Z + (k / 9) - 1;
 					if (NX < 0 || NY < 0 || NZ < 0 || NX >= SX || NY >= SY || NZ >= SZ) continue;
 					Spread.Add(IXYZ(NX, NY, NZ));
 				}
 			}
 			if (UXeniaObjects* O = UXeniaObjects::Get(this)) O->IgniteAt(At, CellCm * 1.4f);
+			if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->IgniteAt(At, CellCm * 1.4f);
 		}
 		const float Life = XeniaMatter::Info(Cells[I]).BurnSec;
 		if (Life > 0.f && T >= Life)
@@ -293,11 +181,13 @@ void AXeniaVoxelField::TickFire(float Dt)
 			if (HasAuthority()) MulticastCell(I, Air);
 			if (UWorld* W = GetWorld()) AXeniaFX::Burst(W, At, XeniaMatter::Color(Was), 30.f, 0.15f, 2);
 			Dead.Add(I);
+			if (HasAuthority()) BurntOut.Add(I);
 			PersistSoon();
 		}
 	}
 	for (int32 I : Dead) Burning.Remove(I);
 	if (bStep) for (int32 I : Spread) IgniteCell(I);
+	if (BurntOut.Num()) { TArray<int32> Gone = MoveTemp(BurntOut); BurntOut.Reset(); for (int32 I : Gone) CollapseAround(I); }
 }
 
 

@@ -1,4 +1,5 @@
 #include "XeniaBase.h"
+#include "XeniaMatter.h"
 #include "XeniaLoot.h"
 #include "XeniaBag.h"
 #include "XeniaRattlerAI.h"
@@ -153,6 +154,7 @@ void AXeniaPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AXeniaPiece, Stored);
 	DOREPLIFETIME(AXeniaPiece, AimYaw);
 	DOREPLIFETIME(AXeniaPiece, HP);
+	DOREPLIFETIME(AXeniaPiece, bFree);
 }
 
 float AXeniaPiece::StoredTotal() const { float S = 0.f; for (float V : Stored) S += V; return S; }
@@ -184,6 +186,8 @@ float AXeniaPiece::TakeDamage(float Amount, FDamageEvent const& Ev, AController*
 	if (!HasAuthority() || Amount <= 0.f || IsActorBeingDestroyed() || bWorld) return 0.f;
 	if ((Causer && (Causer->IsA<AXeniaCharacter>() || Causer->IsA<AXeniaPiece>())) || Cast<APlayerController>(Inst)) return 0.f;
 	if (HP < 0.f) HP = MaxHP();
+	// v0.22: how hard the material is (one matter table): wood chips faster than metal
+	Amount *= FMath::Clamp(FMath::Sqrt(160.f / FMath::Max(1.f, (float)XeniaMatter::HP(Mat()))), 0.6f, 1.4f);
 	HP -= Amount;
 	MulticastHit(Causer ? (GetActorLocation() + Causer->GetActorLocation()) * 0.5f + FVector(0, 0, 120) : GetActorLocation() + FVector(0, 0, 150), false);
 	if (HP <= 0.f)
@@ -262,31 +266,46 @@ void AXeniaPiece::BuildVisual()
 		break;
 	}
 	case XeniaBase::P_Floor:
-		// v0.13: a concrete footing with a steel deck plate and dark edge trim (was one grey slab)
-		Add(Cube, FVector(0, 0, -120), FVector(3.98f, 3.98f, 2.2f), FRotator::ZeroRotator, MConc);
-		Add(Cube, FVector(0, 0, 0), FVector(3.96f, 3.96f, 0.2f), FRotator::ZeroRotator, ((CellX + CellY) & 1) ? MSteel : MHull);
+	{
+		// v0.22: floors, walls and doors are wood (they burn): plank decks and boarded walls on darker beams
+		UMaterialInterface* MBoard = ColorMID(this, FLinearColor(0.40f, 0.24f, 0.11f), 0.f, 0.85f);
+		UMaterialInterface* MBeam = ColorMID(this, FLinearColor(0.17f, 0.10f, 0.05f), 0.f, 0.9f);
+		UMaterialInterface* MSeam = ColorMID(this, FLinearColor(0.08f, 0.05f, 0.03f), 0.f, 0.95f);
+		Add(Cube, FVector(0, 0, -120), FVector(3.98f, 3.98f, 2.2f), FRotator::ZeroRotator, MBeam);
+		Add(Cube, FVector(0, 0, 0), FVector(3.96f, 3.96f, 0.2f), FRotator::ZeroRotator, MBoard);
+		for (int32 k = -3; k <= 3; ++k)
+			Add(Cube, FVector(k * 50.f, 0, 10.5f), FVector(0.035f, 3.96f, 0.02f), FRotator::ZeroRotator, MSeam, false);
 		for (int32 k = 0; k < 4; ++k)
 		{
 			const bool bX = k < 2; const float S = (k & 1) ? 1.f : -1.f;
-			Add(Cube, bX ? FVector(S * 196.f, 0, 11) : FVector(0, S * 196.f, 11), bX ? FVector(0.06f, 3.98f, 0.04f) : FVector(3.98f, 0.06f, 0.04f), FRotator::ZeroRotator, MDark, false);
+			Add(Cube, bX ? FVector(S * 194.f, 0, 12) : FVector(0, S * 194.f, 12), bX ? FVector(0.12f, 3.98f, 0.06f) : FVector(3.98f, 0.12f, 0.06f), FRotator::ZeroRotator, MBeam, false);
 		}
 		break;
+	}
 	case XeniaBase::P_Wall:
-		// v0.13: a plated wall between two dark posts, with a mid rib; the light strip is a thin dim line
-		Add(Cube, FVector(0, 0, 130), FVector(0.3f, 3.8f, 3.4f), FRotator::ZeroRotator, MHull);
-		Add(Cube, FVector(0, 192, 130), FVector(0.4f, 0.16f, 3.44f), FRotator::ZeroRotator, MDark);
-		Add(Cube, FVector(0, -192, 130), FVector(0.4f, 0.16f, 3.44f), FRotator::ZeroRotator, MDark);
-		Add(Cube, FVector(0, 0, 150), FVector(0.36f, 3.8f, 0.1f), FRotator::ZeroRotator, MSteel, false);
-		Add(Cube, FVector(0, 0, 40), FVector(0.36f, 3.8f, 0.18f), FRotator::ZeroRotator, MDark, false);
-		Add(Cube, FVector(0, 0, 294), FVector(0.34f, 3.8f, 0.04f), FRotator::ZeroRotator, MGlow, false);
+	{
+		UMaterialInterface* MBoard = ColorMID(this, FLinearColor(0.42f, 0.25f, 0.12f), 0.f, 0.85f);
+		UMaterialInterface* MBeam = ColorMID(this, FLinearColor(0.17f, 0.10f, 0.05f), 0.f, 0.9f);
+		UMaterialInterface* MSeam = ColorMID(this, FLinearColor(0.08f, 0.05f, 0.03f), 0.f, 0.95f);
+		Add(Cube, FVector(0, 0, 130), FVector(0.3f, 3.8f, 3.4f), FRotator::ZeroRotator, MBoard);
+		for (int32 k = 1; k < 6; ++k)
+			Add(Cube, FVector(0, 0, -40.f + k * 340.f / 6.f), FVector(0.32f, 3.8f, 0.03f), FRotator::ZeroRotator, MSeam, false);
+		Add(Cube, FVector(0, 192, 130), FVector(0.4f, 0.16f, 3.44f), FRotator::ZeroRotator, MBeam);
+		Add(Cube, FVector(0, -192, 130), FVector(0.4f, 0.16f, 3.44f), FRotator::ZeroRotator, MBeam);
+		Add(Cube, FVector(0, 0, 296), FVector(0.4f, 3.8f, 0.12f), FRotator::ZeroRotator, MBeam, false);
+		Add(Cube, FVector(0, 0, 120), FVector(0.36f, 0.14f, 3.2f), FRotator(0, 0, 47), MBeam, false);
 		break;
+	}
 	case XeniaBase::P_Door:
-		Add(Cube, FVector(0, 180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MSteel);
-		Add(Cube, FVector(0, -180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MSteel);
-		Add(Cube, FVector(0, 0, 275), FVector(0.4f, 4.0f, 0.5f), FRotator::ZeroRotator, MSteel);
-		Panel = Add(Cube, FVector(0, 0, 105), FVector(0.18f, 3.2f, 2.5f), FRotator::ZeroRotator, ColorMID(this, FLinearColor(0.5f, 0.3f, 0.1f), 0.3f, 0.6f));
+	{
+		UMaterialInterface* MBeam = ColorMID(this, FLinearColor(0.17f, 0.10f, 0.05f), 0.f, 0.9f);
+		Add(Cube, FVector(0, 180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MBeam);
+		Add(Cube, FVector(0, -180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MBeam);
+		Add(Cube, FVector(0, 0, 275), FVector(0.4f, 4.0f, 0.5f), FRotator::ZeroRotator, MBeam);
+		Panel = Add(Cube, FVector(0, 0, 105), FVector(0.18f, 3.2f, 2.5f), FRotator::ZeroRotator, ColorMID(this, FLinearColor(0.42f, 0.25f, 0.12f), 0.f, 0.85f));
 		Add(Cube, FVector(0, 0, 250), FVector(0.45f, 3.2f, 0.06f), FRotator::ZeroRotator, MGlow, false);
 		break;
+	}
 	case XeniaBase::P_Turret:
 		Add(Cyl, FVector(0, 0, 30), FVector(1.2f, 1.2f, 0.6f), FRotator::ZeroRotator, MDark);
 		Add(Cyl, FVector(0, 0, 110), FVector(0.4f, 0.4f, 1.1f), FRotator::ZeroRotator, MSteel);
@@ -556,7 +575,7 @@ void AXeniaBase::BeginPlay()
 	if (!HasAuthority()) return;
 	{
 		const TCHAR* C = FCommandLine::Get();
-		bAutoRaids = !(FParse::Param(C, TEXT("XeniaDemo")) || FParse::Param(C, TEXT("XeniaCampTest")) || FParse::Param(C, TEXT("XeniaCaveTest")) || FParse::Param(C, TEXT("XeniaBaseTest")) || FParse::Param(C, TEXT("XeniaLagTest")) || FParse::Param(C, TEXT("XeniaAuto")) || FParse::Param(C, TEXT("XeniaMenuTour")) || FParse::Param(C, TEXT("XeniaV21Test")));
+		bAutoRaids = !(FParse::Param(C, TEXT("XeniaDemo")) || FParse::Param(C, TEXT("XeniaCampTest")) || FParse::Param(C, TEXT("XeniaCaveTest")) || FParse::Param(C, TEXT("XeniaBaseTest")) || FParse::Param(C, TEXT("XeniaLagTest")) || FParse::Param(C, TEXT("XeniaAuto")) || FParse::Param(C, TEXT("XeniaMenuTour")) || FParse::Param(C, TEXT("XeniaWorldTest")));
 	}
 	FindSites();
 	Load();
@@ -795,7 +814,8 @@ bool AXeniaBase::CheckBuild(const AXeniaCharacter* By, uint8 Type, int32 X, int3
 AXeniaPiece* AXeniaBase::SpawnPiece(const FXeniaBasePiece& D)
 {
 	FVector Loc; float Yaw;
-	PieceTransform(D.Type, D.X, D.Y, D.Rot, Loc, Yaw);
+	if (D.bFree) { Loc = D.Loc; Yaw = D.Yaw; }   // v0.22 free-form
+	else PieceTransform(D.Type, D.X, D.Y, D.Rot, Loc, Yaw);
 	const FTransform Tr(FRotator(0, Yaw, 0), Loc);
 	AXeniaPiece* P = GetWorld()->SpawnActorDeferred<AXeniaPiece>(AXeniaPiece::StaticClass(), Tr, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!P) return nullptr;
@@ -803,6 +823,7 @@ AXeniaPiece* AXeniaBase::SpawnPiece(const FXeniaBasePiece& D)
 	if (D.Type == XeniaBase::P_Core) P->Level = (uint8)FMath::Max(CoreTier, 1);
 	P->Stored = D.Stored; P->Stored.SetNumZeroed(4);
 	P->HP = D.HP;
+	P->bFree = D.bFree;
 	UGameplayStatics::FinishSpawningActor(P, Tr);
 	Pieces.Add(P);
 	return P;
@@ -854,6 +875,7 @@ bool AXeniaBase::TryRemove(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg)
 	if (By) for (int32 t = 0; t < 4; ++t) { if (Refund[t] > 0) By->GrantOre(t, Refund[t]); const int32 N = P->Stored.IsValidIndex(t) ? FMath::FloorToInt(P->Stored[t]) : 0; if (N > 0) By->GrantOre(t, N); }
 	Pieces.Remove(P);
 	P->Destroy();
+	bSupportDirty = true;   // whatever leaned on it may come down
 	SaveNow();
 	Msg = FString::Printf(TEXT("Removed %s (half refunded)"), D.Name);
 	return true;
@@ -945,6 +967,7 @@ void AXeniaBase::SaveNow()
 	{
 		if (!P || P->IsActorBeingDestroyed()) continue;
 		FXeniaBasePiece D; D.Type = P->Type; D.X = P->CellX; D.Y = P->CellY; D.Rot = P->Rot; D.Level = P->Level; D.Stored = P->Stored; D.HP = P->HP;
+		D.bFree = P->bFree; if (D.bFree) { D.Loc = P->GetActorLocation(); D.Yaw = P->GetActorRotation().Yaw; }
 		S.Pieces.Add(D);
 	}
 	S.LastSeenUnix = FDateTime::UtcNow().ToUnixTimestamp();
@@ -998,6 +1021,8 @@ void AXeniaBase::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!HasAuthority() || !bClaimed) return;
+	TickPieceFire(Dt);
+	if (bSupportDirty) { bSupportDirty = false; CheckPieceSupport(); }
 	SaveT -= Dt;
 	if (SaveT <= 0.f) { SaveT = 10.f; SaveNow(); }
 	TickRaid(Dt);
@@ -1051,10 +1076,7 @@ void AXeniaBase::OnPieceBroken(AXeniaPiece* P)
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase broken type=%s cell=%d,%d"), XeniaBase::Def(P->Type).Name, P->CellX, P->CellY);
 	if (RaidState == 2) ++RaidBroken;
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Rattlers broke a %s"), XeniaBase::Def(P->Type).Name));
-	AXeniaFX::Burst(GetWorld(), P->GetActorLocation() + FVector(0, 0, 120), FLinearColor(0.6f, 0.6f, 0.65f), 160.f, 0.5f, 14);
-	Pieces.Remove(P);
-	P->Destroy();
-	SaveNow();
+	BreakPiece(P, TEXT("broken"));
 }
 
 // the core can't be destroyed: when it drops, the raiders loot the buildings' stored ore and the raid is lost

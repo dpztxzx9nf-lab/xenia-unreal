@@ -927,7 +927,7 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 			DrawCentered(XeniaBase::Def(P->BuildType).Blurb, Y0 + 66 * S, Med, S * 0.95f, FLinearColor(0.75f, 0.8f, 0.85f));
 		}
 		DrawCentered(P->BuildWhy, Y0 + 92 * S, Med, S * 1.1f, P->bBuildOk ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f));
-		DrawCentered(TEXT("B exit build   Q / wheel  piece   R rotate   X remove (aimed)   F base menu"), Y0 + 118 * S, Med, S * 0.9f, FLinearColor(1, 1, 1, 0.7f));
+		DrawCentered((P->bBuildSnap ? TEXT("SNAP ON (lined up with the nearest piece)   B exit   Q / wheel  piece   R turn   X remove   F base menu") : TEXT("B exit build   Q / wheel  piece   R turn   hold Sprint  snap to pieces   X remove   F base menu")), Y0 + 118 * S, Med, S * 0.9f, FLinearColor(1, 1, 1, 0.7f));
 	}
 	if (P->BaseMsgT > 0.f && !P->BaseMsg.IsEmpty())
 		DrawCentered(P->BaseMsg, H * 0.58f, Big, S * 1.0f, (P->bBaseMsgOk ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f)) * FLinearColor(1, 1, 1, FMath::Clamp(P->BaseMsgT, 0.f, 1.f)));

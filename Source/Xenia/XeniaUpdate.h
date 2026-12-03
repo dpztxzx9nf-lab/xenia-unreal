@@ -46,5 +46,5 @@ namespace XeniaUpdate
 	XENIA_API bool ShouldApplyNow(bool bReady, bool bInServer, bool bConnectionLost, int32 RestartSecs, bool bServerNewer);   // when a downloaded update is installed
 	XENIA_API bool NetFailureMeansWait(int32 NetworkFailureType);   // true for failures that are just a restarting or updating server
 	XENIA_API FString RelaunchArgs(const FString& Cmdline, const FString& NewVersion);   // the command line for the relaunched game
-	XENIA_API void SelfTest();                                // -XeniaV081Test: logs "XeniaV081Test PASS/FAIL ..." and "DONE pass= fail="
+	XENIA_API void SelfTest();                                // -XeniaUpdaterTest: logs "XeniaUpdaterTest PASS/FAIL ..." and "DONE pass= fail="
 }
