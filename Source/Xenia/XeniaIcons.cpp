@@ -38,6 +38,10 @@ namespace XeniaIcons
 		case Xenia::IT_Turret: return TEXT("item_turret");
 		case Xenia::IT_Part: return TEXT("item_part");
 		case Xenia::IT_Bedroll: return TEXT("item_bedroll");
+		case Xenia::IT_Meat: return TEXT("item_meat");
+		case Xenia::IT_Hide: return TEXT("item_hide");
+		case Xenia::IT_Shard: return TEXT("item_shard");
+		case Xenia::IT_Horn: return TEXT("item_horn");
 		default: break;
 		}
 		static const TCHAR* O[] = { TEXT("ore_ferrite"), TEXT("ore_cobaltine"), TEXT("ore_emberite"), TEXT("ore_voidstone") };

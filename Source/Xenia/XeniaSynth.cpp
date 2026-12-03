@@ -145,6 +145,34 @@ namespace
 			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; Lp += 0.3f * (N.Next() - Lp); F[i] = FMath::Exp(-t * 35.f) * (Lp * 1.8f + 0.7f * FMath::Sin(Tau * 210.f * t)); }
 			break;
 		}
+		case GrazerCall:   // a herd animal's low two-note hoot (mmm-woo), slightly nasal
+		{
+			Len(0.9f); float Lp = 0.f;
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR;
+				const float Fr = t < 0.35f ? 150.f : FMath::Lerp(150.f, 205.f, FMath::Min(1.f, (t - 0.35f) * 8.f));
+				const float E = FMath::Min(1.f, t * 12.f) * (t < 0.3f ? 0.8f : 1.f) * FMath::Exp(-FMath::Max(0.f, t - 0.55f) * 7.f);
+				Lp += 0.08f * (N.Next() - Lp);
+				F[i] = E * (FMath::Sin(Tau * Fr * t) + 0.45f * FMath::Sin(Tau * 2.f * Fr * t) + 0.25f * FMath::Sin(Tau * 3.f * Fr * t) + 0.3f * Lp); }
+			break;
+		}
+		case Growl:   // a predator: a low, rough, rolling growl that swells
+		{
+			Len(1.3f); float Lp = 0.f;
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR;
+				Lp += 0.12f * (N.Next() - Lp);
+				const float Fr = 72.f + 10.f * FMath::Sin(Tau * 1.3f * t);
+				const float Saw = 2.f * FMath::Frac(Fr * t) - 1.f;
+				const float Roll = 0.6f + 0.4f * FMath::Sin(Tau * 23.f * t);
+				const float E = FMath::Min(1.f, t * 3.f) * FMath::Exp(-FMath::Max(0.f, t - 0.9f) * 6.f);
+				F[i] = E * Roll * (0.8f * Saw + 1.6f * Lp); }
+			break;
+		}
+		case Yelp:   // hurt: a short high bleat that drops
+			Len(0.32f);
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR;
+				const float Fr = FMath::Lerp(620.f, 300.f, FMath::Min(1.f, t * 4.f));
+				F[i] = FMath::Min(1.f, t * 60.f) * FMath::Exp(-t * 7.f) * (FMath::Sin(Tau * Fr * t) + 0.4f * FMath::Sin(Tau * 2.f * Fr * t) + 0.2f * N.Next()); }
+			break;
 		default: Len(0.05f); break;
 		}
 		Out(B, F);

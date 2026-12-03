@@ -38,7 +38,7 @@ public:
 	bool IsFloating() const { return bFloating; }
 	bool LocallyDriven() const;
 	UFUNCTION(Server, Unreliable) void ServerSync(FVector_NetQuantize10 Loc, float Yaw, float Pitch, float Roll, FVector_NetQuantize10 V);
-	UFUNCTION(Server, Reliable) void ServerRam(class AXeniaRattler* R, float Speed);
+	UFUNCTION(Server, Reliable) void ServerRam(AActor* R, float Speed);   // a Rattler or (v0.15) an animal
 
 	static float TestThrottle;   // net test: hold the throttle without a keyboard
 	// test hook: drive for Dt seconds with this input (any machine)

@@ -9,6 +9,7 @@
 #include "XeniaSave.h"
 #include "XeniaGameMode.h"
 #include "XeniaGameState.h"
+#include "XeniaPlayerController.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/AudioComponent.h"
@@ -78,9 +79,10 @@ namespace
 
 	bool IsDedicated(const UObject* O) { return O->GetWorld() && O->GetWorld()->GetNetMode() == NM_DedicatedServer; }
 
-	bool HostileTo(const AXeniaCharacter* Owner, const AActor* Other)
+	bool HostileTo(const AXeniaCharacter* Owner, const AActor* Other, const FString& OwnerKey)
 	{
 		if (!Other || Other == Owner) return false;
+		if (const AXeniaCharacter* Me = Cast<AXeniaCharacter>(Other); Me && !OwnerKey.IsEmpty() && Xenia::TrapOwnerKey(Me) == OwnerKey) return false;   // the owner in a new body
 		if (const AXeniaRattler* R = Cast<AXeniaRattler>(Other)) return R->Health > 0.f;
 		const AXeniaCharacter* C = Cast<AXeniaCharacter>(Other);
 		if (!C || C->bDead) return false;
@@ -90,6 +92,28 @@ namespace
 		return !Xenia::InSafeZone(C->GetActorLocation());
 	}
 }
+
+FString Xenia::TrapOwnerKey(const AXeniaCharacter* C)
+{
+	if (!C) return FString();
+	if (!C->AccountId.IsEmpty()) return TEXT("a:") + C->AccountId;
+	if (const AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(C->GetController()); PC && !PC->AccountId.IsEmpty()) return TEXT("a:") + PC->AccountId;
+	return TEXT("n:") + C->DisplayName();
+}
+
+static AXeniaCharacter* FindTrapOwner(const UWorld* W, const TWeakObjectPtr<AXeniaCharacter>& Placer, const FString& Key)
+{
+	if (AXeniaCharacter* P = Placer.Get(); P && !P->bDead) return P;
+	if (W && !Key.IsEmpty())
+		for (TActorIterator<AXeniaCharacter> It(W); It; ++It)
+			if (!It->bDead && !It->bIsBot && Xenia::TrapOwnerKey(*It) == Key) return *It;
+	return nullptr;
+}
+
+void AXeniaMine::SetPlacer(AXeniaCharacter* C) { Placer = C; PlacerKey = Xenia::TrapOwnerKey(C); }
+AXeniaCharacter* AXeniaMine::PlacerNow() const { return FindTrapOwner(GetWorld(), Placer, PlacerKey); }
+void AXeniaTurret::SetPlacer(AXeniaCharacter* C) { Placer = C; PlacerKey = Xenia::TrapOwnerKey(C); }
+AXeniaCharacter* AXeniaTurret::PlacerNow() const { return FindTrapOwner(GetWorld(), Placer, PlacerKey); }
 
 // ------------------------------------------------------------------ haul
 bool FXeniaHaul::IsEmpty() const
@@ -131,7 +155,9 @@ FXeniaHaul Peek(const AXeniaCharacter* P)
 		const FXeniaItem& It = P->Inv[i];
 		if (It.IsEmpty()) continue;
 		const int32 Tier = Xenia::OreTierOfItem(It.Kind);
+		const int32 WT = Xenia::WildBankTier(It.Kind);
 		if (Tier >= 0) H.Ore[Tier] += It.Count;
+		else if (WT >= 0) H.Ore[WT] += It.Count * Xenia::WildBankMult(It.Kind);
 		else if (i >= Xenia::HotSlots) H.Items.Add(It);
 	}
 	return H;
@@ -147,7 +173,7 @@ FXeniaHaul TakeFrom(AXeniaCharacter* P)
 	{
 		FXeniaItem& It = P->Inv[i];
 		if (It.IsEmpty()) continue;
-		if (Xenia::IsOreItem(It.Kind) || i >= Xenia::HotSlots) { XeniaItems::Log(P, TEXT("haul_load"), It); It = FXeniaItem(); }
+		if (Xenia::IsOreItem(It.Kind) || Xenia::WildBankTier(It.Kind) >= 0 || i >= Xenia::HotSlots) { XeniaItems::Log(P, TEXT("haul_load"), It); It = FXeniaItem(); }
 	}
 	P->bHoldingGun = P->HoldingGun();
 	if (P->IsLocallyControlled()) { UXeniaSave* S = UXeniaSave::Get(); S->Carried.SetNumZeroed(Xenia::NumOreTiers); for (int32& c : S->Carried) c = 0; S->CarriedGuns.Reset(); UXeniaSave::MarkDirty(); }
@@ -310,10 +336,10 @@ void AXeniaMine::Tick(float Dt)
 	if (FuseT >= 0.f) { FuseT -= Dt; if (FuseT <= 0.f) Blow(); return; }
 	if (T < ArmTime) return;
 	const FVector At = GetActorLocation();
-	AXeniaCharacter* Own = Placer.Get();
+	AXeniaCharacter* Own = PlacerNow();
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
-		if (!HostileTo(Own, *It) || FVector::DistSquared(It->GetActorLocation(), At) > Trigger * Trigger) continue;
+		if (!HostileTo(Own, *It, PlacerKey) || FVector::DistSquared(It->GetActorLocation(), At) > Trigger * Trigger) continue;
 		FuseT = 0.35f;
 		MulticastClick();
 		UE_LOG(LogXeniaExtract, Log, TEXT("XeniaTrap mine tripped by=%s"), *GetNameSafe(*It));
@@ -334,14 +360,15 @@ void AXeniaMine::Blow()
 	if (bBlown) return;
 	bBlown = true;
 	const FVector At = GetActorLocation();
-	AXeniaCharacter* Own = Placer.Get();
+	AXeniaCharacter* Own = PlacerNow();
 	AController* Inst = Own ? Own->GetController() : nullptr;
 	int32 Hits = 0;
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
 		const float D = FVector::Dist(It->GetActorLocation(), At);
 		if (D > Blast || *It == Own) continue;
-		if (Cast<AXeniaCharacter>(*It) && !HostileTo(Own, *It)) continue;
+		if (const AXeniaCharacter* Me = Cast<AXeniaCharacter>(*It); Me && !PlacerKey.IsEmpty() && Xenia::TrapOwnerKey(Me) == PlacerKey) continue;
+		if (Cast<AXeniaCharacter>(*It) && !HostileTo(Own, *It, PlacerKey)) continue;
 		const float Amt = Damage * FMath::Lerp(1.f, 0.35f, D / Blast);
 		It->TakeDamage(Amt, FDamageEvent(UXeniaBlastDamage::StaticClass()), Inst, this);   // the mine itself is the causer (its owner may be anywhere)
 		++Hits;
@@ -403,12 +430,12 @@ void AXeniaTurret::BeginPlay()
 
 AActor* AXeniaTurret::PickTarget() const
 {
-	AXeniaCharacter* Own = Placer.Get();
+	AXeniaCharacter* Own = PlacerNow();
 	const FVector From = Head->GetComponentLocation() + FVector(0, 0, 20);
 	AActor* Best = nullptr; float BestD = Range;
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
 	{
-		if (!HostileTo(Own, *It)) continue;
+		if (!HostileTo(Own, *It, PlacerKey)) continue;
 		const FVector To = It->GetActorLocation() + FVector(0, 0, 40);
 		const float D = FVector::Dist(From, To);
 		if (D >= BestD) continue;
@@ -434,7 +461,7 @@ void AXeniaTurret::Tick(float Dt)
 	const FVector From = Head->GetComponentLocation() + FVector(0, 0, 20);
 	const FVector To = Tgt->GetActorLocation() + FVector(0, 0, 40);
 	AimYaw = (To - From).Rotation().Yaw;
-	AXeniaCharacter* Own = Placer.Get();
+	AXeniaCharacter* Own = PlacerNow();
 	Tgt->TakeDamage(ShotDamage, FDamageEvent(UXeniaBlastDamage::StaticClass()), Own ? Own->GetController() : nullptr, this);
 	++Shots;
 	MulticastShot(From + (To - From).GetSafeNormal() * 80.f, To);

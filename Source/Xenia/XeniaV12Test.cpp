@@ -23,13 +23,13 @@ AXeniaV12Test::AXeniaV12Test() { PrimaryActorTick.bCanEverTick = true; }
 void AXeniaV12Test::MaybeStart(APlayerController* PC)
 {
 	if (!PC || !PC->IsLocalController() || !FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test"))) return;
-	if (PC->GetWorld()->SpawnActor<AXeniaV12Test>()) UE_LOG(LogXeniaTest12, Log, TEXT("XeniaV12Test start netmode=%d"), (int32)PC->GetNetMode());
+	if (PC->GetWorld()->SpawnActor<AXeniaV12Test>()) XENIA_TLOG(LogXeniaTest12, Log, TEXT("XeniaV12Test start netmode=%d"), (int32)PC->GetNetMode());
 }
 
 void AXeniaV12Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 {
 	if (bOk) ++Pass; else ++Fail;
-	UE_LOG(LogXeniaTest12, Log, TEXT("XeniaV12Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+	XENIA_TLOG(LogXeniaTest12, Log, TEXT("XeniaV12Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
 void AXeniaV12Test::Tick(float Dt)
@@ -42,7 +42,7 @@ void AXeniaV12Test::Tick(float Dt)
 	if (Step < 1000 && (!P || P->bDead || T < 4.f || Wait > 0.f)) return;
 	if (Step == 1000)
 	{
-		UE_LOG(LogXeniaTest12, Log, TEXT("XeniaV12Test DONE pass=%d fail=%d"), Pass, Fail);
+		XENIA_TLOG(LogXeniaTest12, Log, TEXT("XeniaV12Test DONE pass=%d fail=%d"), Pass, Fail);
 		Step = 2000;
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
 		return;

@@ -35,13 +35,13 @@ AXeniaV13Test::AXeniaV13Test() { PrimaryActorTick.bCanEverTick = true; PrimaryAc
 void AXeniaV13Test::MaybeStart(APlayerController* PC)
 {
 	if (!PC || !PC->IsLocalController() || !FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test"))) return;
-	if (PC->GetWorld()->SpawnActor<AXeniaV13Test>()) UE_LOG(LogXeniaTest13, Log, TEXT("XeniaV13Test start netmode=%d"), (int32)PC->GetNetMode());
+	if (PC->GetWorld()->SpawnActor<AXeniaV13Test>()) XENIA_TLOG(LogXeniaTest13, Log, TEXT("XeniaV13Test start netmode=%d"), (int32)PC->GetNetMode());
 }
 
 void AXeniaV13Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 {
 	if (bOk) ++Pass; else ++Fail;
-	UE_LOG(LogXeniaTest13, Log, TEXT("XeniaV13Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+	XENIA_TLOG(LogXeniaTest13, Log, TEXT("XeniaV13Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
 static float Sat(const FLinearColor& C) { const float Mx = FMath::Max3(C.R, C.G, C.B), Mn = FMath::Min3(C.R, C.G, C.B); return Mx > 1e-4f ? (Mx - Mn) / Mx : 0.f; }
@@ -66,7 +66,7 @@ void AXeniaV13Test::Tick(float Dt)
 	{
 		XeniaCaves::ForceDark = -1.f;
 		for (AActor* A : Props) if (A) A->Destroy();
-		UE_LOG(LogXeniaTest13, Log, TEXT("XeniaV13Test DONE pass=%d fail=%d"), Pass, Fail);
+		XENIA_TLOG(LogXeniaTest13, Log, TEXT("XeniaV13Test DONE pass=%d fail=%d"), Pass, Fail);
 		Step = 2000;
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
 		return;
@@ -249,7 +249,7 @@ void AXeniaV13Test::Tick(float Dt)
 	if (Step == 11)
 	{
 		FScreenshotRequest::RequestScreenshot(FString(Views[Shot].Name) + TEXT(".png"), false, false);
-		UE_LOG(LogXeniaTest13, Log, TEXT("XeniaV13Test SHOT %s"), Views[Shot].Name);
+		XENIA_TLOG(LogXeniaTest13, Log, TEXT("XeniaV13Test SHOT %s"), Views[Shot].Name);
 		++Shot; Step = 10; Wait = 0.6f; return;
 	}
 }

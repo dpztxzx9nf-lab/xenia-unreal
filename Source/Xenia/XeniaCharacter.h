@@ -331,6 +331,7 @@ public:
 	UFUNCTION(Client, Reliable) void ClientCampCleared(int32 Camp);
 	UFUNCTION(Client, Reliable) void ClientBankOre(uint8 Tier, int32 N);
 	UFUNCTION(Client, Reliable) void ClientSpend(int32 A, int32 B, int32 C, int32 D);
+	UFUNCTION(Server, Reliable) void ServerHarvest(class AXeniaCreature* C);   // v0.15: E on a carcass
 	UFUNCTION(Client, Reliable) void ClientBaseMsg(const FString& Msg, bool bOk);
 	UFUNCTION(Client, Reliable) void ClientGear(uint8 Kind, uint8 Level);
 	UFUNCTION(Client, Reliable) void ClientAmmo(int32 Delta);

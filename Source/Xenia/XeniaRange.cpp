@@ -88,13 +88,13 @@ void AXeniaV06Test::MaybeStart(APlayerController* PC)
 	if (!T) return;
 	T->bNet = V == TEXT("net");
 	T->bVerify = V == TEXT("verify");
-	UE_LOG(LogXeniaTest, Log, TEXT("XeniaV06Test start mode=%s netmode=%d"), V.IsEmpty() ? TEXT("local") : *V, (int32)PC->GetNetMode());
+	XENIA_TLOG(LogXeniaTest, Log, TEXT("XeniaV06Test start mode=%s netmode=%d"), V.IsEmpty() ? TEXT("local") : *V, (int32)PC->GetNetMode());
 }
 
 void AXeniaV06Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 {
 	(bOk ? Pass : Fail)++;
-	UE_LOG(LogXeniaTest, Log, TEXT("XeniaV06Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+	XENIA_TLOG(LogXeniaTest, Log, TEXT("XeniaV06Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
 void AXeniaV06Test::Tick(float Dt)
@@ -108,7 +108,7 @@ void AXeniaV06Test::Tick(float Dt)
 	if (Step < 1000 && (!P || P->bDead || T < 3.f || Wait > 0.f)) return;
 	auto Done = [&]()
 	{
-		UE_LOG(LogXeniaTest, Log, TEXT("XeniaV06Test DONE pass=%d fail=%d"), Pass, Fail);
+		XENIA_TLOG(LogXeniaTest, Log, TEXT("XeniaV06Test DONE pass=%d fail=%d"), Pass, Fail);
 		Step = 2000;
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
 	};
@@ -136,7 +136,7 @@ void AXeniaV06Test::Tick(float Dt)
 		{
 		case 0:
 			if (P->Mag < 0 || P->Rounds < 1) return;   // wait for the server to seat the gun
-			UE_LOG(LogXeniaTest, Log, TEXT("XeniaV06Test net start mag=%d/%d reserve=%d"), P->Mag, P->MagSize(), P->Rounds);
+			XENIA_TLOG(LogXeniaTest, Log, TEXT("XeniaV06Test net start mag=%d/%d reserve=%d"), P->Mag, P->MagSize(), P->Rounds);
 			RoundsAtStart = P->Rounds;
 			P->SetFiring(true); Step = 1; return;
 		case 1:

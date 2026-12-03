@@ -1,4 +1,5 @@
 #include "XeniaGameMode.h"
+#include "XeniaWildlife.h"
 #include "XeniaBuggy.h"
 #include "XeniaWorld.h"
 #include "XeniaExtract.h"
@@ -79,7 +80,7 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 	{
 		if (CmdMode == TEXT("coop")) Mode = EXeniaMode::Coop; else if (CmdMode == TEXT("solo")) Mode = EXeniaMode::Solo;
 	}
-	UE_LOG(LogXenia, Log, TEXT("XeniaMode %s options=%s"), *Xenia::ModeName(Mode), *Options);
+	XENIA_TLOG(LogXenia, Log, TEXT("XeniaMode %s options=%s"), *Xenia::ModeName(Mode), *Options);
 }
 
 // the headless server's own (invisible) local controller is not a player
@@ -393,7 +394,7 @@ void AXeniaGameMode::StartPlay()
 		GS->Humans = HumanCount();
 		GS->bRange = bRange && !bServerWorld;
 		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
-		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")));
+		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV15Test")));
 	}
 	SpawnPlanet();
 	// ore nodes in a loose ring around the landing site, plus a few farther out
@@ -519,6 +520,8 @@ void AXeniaGameMode::SpawnLootRun()
 		}
 	}
 	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles buggies=%d"), Buggies);
+	// v0.15 LIFE: herds in every region and a few Stalkhorns hunting them
+	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoWildlife"))) AXeniaWildlife::SpawnAll(W);
 	UE_LOG(LogXenia, Log, TEXT("XeniaLootRun ready pads=%d vault=%d ruins=%d region_ruins=%d region_ore=%d"), AXeniaRocketPad::NumPads, AXeniaVault::Get(W) ? 1 : 0, 4 + NewRuins, NewRuins, NewOre);
 }
 
@@ -961,6 +964,7 @@ void AXeniaGameMode::TickCaveTest(float Dt)
 void AXeniaGameMode::ReportNoise(const FVector& Loc, float Radius, AActor* Source)
 {
 	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It) It->HearNoise(Loc, Radius, Source);
+	if (AXeniaWildlife* Wild = AXeniaWildlife::Get(GetWorld())) Wild->HearNoise(Loc, Radius, Source);
 }
 
 // -XeniaCampTest: an autopilot that walks into each camp, fights, picks up its loot, and logs it.

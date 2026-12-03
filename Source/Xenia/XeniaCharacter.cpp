@@ -44,6 +44,7 @@
 #include "Net/UnrealNetwork.h"
 #include "XeniaFeel.h"
 #include "XeniaItems.h"
+#include "XeniaWildlife.h"
 #include "GameFramework/GameModeBase.h"
 
 static const FLinearColor TracerCol(0.25f, 0.95f, 1.0f);
@@ -1168,7 +1169,7 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 				KN = KC->DisplayName(); KG = KC->HeldName(); KH = KC->Health; KS = KC->Shield;
 				if (Causer && Causer != KC) KG = Causer->IsA(AXeniaTurret::StaticClass()) ? TEXT("Sentry Turret") : (Causer->IsA(AXeniaMine::StaticClass()) ? TEXT("Tripwire Mine") : KG);
 			}
-			else if (KA) KN = KA->IsA(AXeniaTurret::StaticClass()) ? TEXT("a Sentry Turret") : (KA->IsA(AXeniaMine::StaticClass()) ? TEXT("a Tripwire Mine") : TEXT("a Rattler"));
+			else if (KA) KN = KA->IsA(AXeniaTurret::StaticClass()) ? FString(TEXT("a Sentry Turret")) : (KA->IsA(AXeniaMine::StaticClass()) ? FString(TEXT("a Tripwire Mine")) : (KA->IsA(AXeniaCreature::StaticClass()) ? FString::Printf(TEXT("a %s"), Cast<AXeniaCreature>(KA)->SpeciesName()) : FString(TEXT("a Rattler"))));
 			ClientKilledBy(KA, KN, KG, KH, KS, LastHitWasHead);
 			LastHitWasHead = false;
 		}
@@ -2147,12 +2148,14 @@ void AXeniaCharacter::TickDeposit(float Dt)
 		Inv.SetNum(InvSize());
 		for (FXeniaItem& It : Inv)
 		{
-			const int32 Tier = Xenia::OreTierOfItem(It.Kind);
+			const int32 WT = Xenia::WildBankTier(It.Kind);
+			const int32 Tier = WT >= 0 ? WT : Xenia::OreTierOfItem(It.Kind);
 			if (Tier < 0 || It.IsEmpty()) continue;
-			Bank[Tier] += It.Count;
-			V += It.Count * Xenia::OreValue(Tier);
+			const int32 N = WT >= 0 ? It.Count * Xenia::WildBankMult(It.Kind) : It.Count;   // v0.15: trade goods from the hunt
+			Bank[Tier] += N;
+			V += N * Xenia::OreValue(Tier);
 			XeniaItems::Log(this, TEXT("bank"), It);
-			ClientBankOre((uint8)Tier, It.Count);
+			ClientBankOre((uint8)Tier, N);
 			It = FXeniaItem();
 		}
 	}
@@ -2593,6 +2596,15 @@ void AXeniaCharacter::UseItemServer()
 		if (Shield >= Xenia::MaxShield) { ClientBaseMsg(TEXT("Shield is full"), false); return; }
 		if (ItemUseT > 0.f) return;
 		UseKind = Xenia::IT_Shield; ItemUseT = ItemUseDur = 1.5f; return;
+	case Xenia::IT_Meat:
+		if (Health >= MaxHealth) { ClientBaseMsg(TEXT("Not hungry: already at full health"), false); return; }
+		ConsumeOne(this, HotSel, TEXT("use"));
+		Health = FMath::Min(MaxHealth, Health + 20.f);
+		ClientBaseMsg(TEXT("Ate raw meat: +20 health"), true);
+		return;
+	case Xenia::IT_Hide: case Xenia::IT_Shard: case Xenia::IT_Horn:
+		ClientBaseMsg(TEXT("Trade goods: they bank at your plot as ore, or load them on a rocket"), false);
+		return;
 	case Xenia::IT_Stim:
 		ConsumeOne(this, HotSel, TEXT("use"));
 		Health = FMath::Min(MaxHealth, Health + 25.f); StimT = 6.f;
@@ -2642,8 +2654,8 @@ void AXeniaCharacter::UseItemServer()
 		if (Xenia::InSafeZone(At)) { ClientBaseMsg(TEXT("No traps inside the safe zone"), false); return; }
 		FActorSpawnParameters SP; SP.Owner = this; SP.Instigator = this; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AActor* A = nullptr;
-		if (bMine) { if (AXeniaMine* M = GetWorld()->SpawnActor<AXeniaMine>(AXeniaMine::StaticClass(), At, FRotator(0, Yaw, 0), SP)) { M->Placer = this; A = M; } }
-		else if (AXeniaTurret* T = GetWorld()->SpawnActor<AXeniaTurret>(AXeniaTurret::StaticClass(), At, FRotator(0, Yaw, 0), SP)) { T->Placer = this; A = T; }
+		if (bMine) { if (AXeniaMine* M = GetWorld()->SpawnActor<AXeniaMine>(AXeniaMine::StaticClass(), At, FRotator(0, Yaw, 0), SP)) { M->SetPlacer(this); A = M; } }
+		else if (AXeniaTurret* T = GetWorld()->SpawnActor<AXeniaTurret>(AXeniaTurret::StaticClass(), At, FRotator(0, Yaw, 0), SP)) { T->SetPlacer(this); A = T; }
 		if (!A) { ClientBaseMsg(TEXT("No room there"), false); return; }
 		UE_LOG(LogTemp, Log, TEXT("XeniaTrap %s placed a %s at %s"), *DisplayName(), bMine ? TEXT("mine") : TEXT("turret"), *At.ToCompactString());
 		ConsumeOne(this, HotSel, TEXT("use"));
@@ -3179,6 +3191,12 @@ FString AXeniaCharacter::InvOp(uint8 Op, uint8 A, bool& bOk)
 	}
 }
 
+void AXeniaCharacter::ServerHarvest_Implementation(AXeniaCreature* C)
+{
+	if (!RpcGate(TEXT("ServerHarvest")) || bDead || !C) return;
+	C->Harvest(this);
+}
+
 void AXeniaCharacter::ServerBagOp_Implementation(AXeniaBag* Bag, uint8 Op, uint8 Index)
 {
 	if (!RpcGate(TEXT("ServerBagOp")) || bDead || !Bag) return;
@@ -3215,6 +3233,8 @@ void AXeniaCharacter::TickFocus(float Dt)
 	for (TActorIterator<AXeniaRocketPad> It(GetWorld()); It; ++It) Consider(*It, 101, AXeniaRocketPad::UseRange);
 	for (TActorIterator<AXeniaPortal> It(GetWorld()); It; ++It) Consider(*It, 102, AXeniaPortal::UseRange);
 	if (!Vehicle) for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It) if (!It->Driver) Consider(*It, 103, AXeniaBuggy::UseRange);
+	// v0.15: a carcass to harvest (104)
+	if (!Vehicle) for (TActorIterator<AXeniaCreature> It(GetWorld()); It; ++It) if (It->bDead && !It->bHarvested) Consider(*It, 104, AXeniaCreature::HarvestRange + It->Radius());
 }
 
 FString AXeniaCharacter::UsePrompt() const
@@ -3233,6 +3253,7 @@ FString AXeniaCharacter::UsePrompt() const
 		return FString::Printf(TEXT("[%s] ROCKET PAD: %s"), *Key, Pd ? *Pd->StatusText().ToUpper() : TEXT(""));
 	}
 	if (FocusType == 103) return FString::Printf(TEXT("[%s] DRIVE THE DUNE BUGGY"), *Key);
+	if (FocusType == 104) { const AXeniaCreature* C = Cast<AXeniaCreature>(FocusUse.Get()); return FString::Printf(TEXT("[%s] HARVEST THE %s"), *Key, C ? *FString(C->SpeciesName()).ToUpper() : TEXT("CARCASS")); }
 	if (FocusType == 102) return FString::Printf(TEXT("[%s] STEP INTO THE PORTAL (hold still %.0f s to get home with your haul)"), *Key, AXeniaPortal::OpenTime);
 	return FString::Printf(TEXT("[%s] %s %s"), *Key, XeniaBase::StationVerb(FocusType) == FString(TEXT("open")) ? TEXT("OPEN") : TEXT("USE"), *FString(XeniaBase::Def(FocusType).Name).ToUpper());
 }
@@ -3242,6 +3263,7 @@ bool AXeniaCharacter::TryUse()
 	if (IsLocallyControlled() && !bDead && Vehicle) { ServerBuggyUse(nullptr); return true; }   // v0.14: E gets you out
 	if (!IsLocallyControlled() || bDead || bBuild || !FocusUse.IsValid() || FocusType < 0) return false;
 	if (FocusType == 103) { ServerBuggyUse(Cast<AXeniaBuggy>(FocusUse.Get())); return true; }
+	if (FocusType == 104) { ServerHarvest(Cast<AXeniaCreature>(FocusUse.Get())); return true; }
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetController());
 	if (!PC) return false;
 	if (FocusType == 102) { ServerPortal(Cast<AXeniaPortal>(FocusUse.Get())); return true; }

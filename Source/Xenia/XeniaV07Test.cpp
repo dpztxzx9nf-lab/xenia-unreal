@@ -30,13 +30,13 @@ void AXeniaV07Test::MaybeStart(APlayerController* PC)
 	if (!PC || !PC->IsLocalController() || !FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test"))) return;
 	const AXeniaGameMode* GM = PC->GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (!GM || GM->Mode == EXeniaMode::Menu) return;
-	if (PC->GetWorld()->SpawnActor<AXeniaV07Test>()) UE_LOG(LogXeniaTest7, Log, TEXT("XeniaV07Test start netmode=%d"), (int32)PC->GetNetMode());
+	if (PC->GetWorld()->SpawnActor<AXeniaV07Test>()) XENIA_TLOG(LogXeniaTest7, Log, TEXT("XeniaV07Test start netmode=%d"), (int32)PC->GetNetMode());
 }
 
 void AXeniaV07Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 {
 	(bOk ? Pass : Fail)++;
-	UE_LOG(LogXeniaTest7, Log, TEXT("XeniaV07Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+	XENIA_TLOG(LogXeniaTest7, Log, TEXT("XeniaV07Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
 bool AXeniaV07Test::Place(AActor* A, const FVector2D& XY)
@@ -65,7 +65,7 @@ void AXeniaV07Test::Tick(float Dt)
 	if (Step < 1000 && (!P || P->bDead || T < 3.f || Wait > 0.f)) return;
 	if (Step == 1000)
 	{
-		UE_LOG(LogXeniaTest7, Log, TEXT("XeniaV07Test DONE pass=%d fail=%d"), Pass, Fail);
+		XENIA_TLOG(LogXeniaTest7, Log, TEXT("XeniaV07Test DONE pass=%d fail=%d"), Pass, Fail);
 		Step = 2000;
 		if (Dummy.IsValid()) Dummy->Destroy();
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
@@ -146,7 +146,7 @@ void AXeniaV07Test::Tick(float Dt)
 	case 4:
 		// v0.11: retired. Walk-over capsules (E-open since v0.10) and the shared ammo reserve (per-type ammo since v0.8)
 		// are covered by the V08 and V10 tests; the checks below described the old design.
-		UE_LOG(LogXeniaTest7, Log, TEXT("XeniaV07Test RETIRED pvp_bag_loot gun_swap_no_free_refill gun_swap_timed_reload gun_swap_keeps_old_mag stored_mags_saved_as_reserve gun_swap_spam_conserves_rounds (superseded; see V08/V10)"));
+		XENIA_TLOG(LogXeniaTest7, Log, TEXT("XeniaV07Test RETIRED pvp_bag_loot gun_swap_no_free_refill gun_swap_timed_reload gun_swap_keeps_old_mag stored_mags_saved_as_reserve gun_swap_spam_conserves_rounds (superseded; see V08/V10)"));
 		if (Bag.IsValid()) Bag->Destroy();
 		Step = 6; return;
 	case 1004:
