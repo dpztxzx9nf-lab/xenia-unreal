@@ -54,11 +54,11 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.9**. Highlights:
+The current playable build is **v0.9.1**. Highlights:
 
 - **Dig the ground.** East of the landing site is a dig site. Hold the mining beam (**E**) to carve the rock. Holes stay after a restart, and everyone sees the same terrain.
 - **Ore in the ground.** Ferrite, Cobaltine, Emberite and Voidstone veins become real items in your hotbar or backpack. Walk onto your plot to bank them.
-- **Updates stay automatic.** If you’re already on v0.8.1 or later, Xenia downloads this version in the background, restarts and rejoins by itself.
+- **Updates close the game themselves.** If a new version is ready, Xenia shuts itself down, installs into a staging folder and swaps it in, then opens again and rejoins. A failed copy never launches a second window over the one you are still playing. If you’re already on v0.8.1 or later, you don’t have to close anything.
 - Plus everything from v0.8 and v0.8.1: a six-slot hotbar, real items, the loot capsule, the Gear Bench, and hands-free updates.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)

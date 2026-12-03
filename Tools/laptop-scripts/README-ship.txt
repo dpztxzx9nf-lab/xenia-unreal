@@ -1,4 +1,4 @@
-XENIA v0.9 - Unreal Engine 5.8 build
+XENIA v0.9.1 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,7 +28,11 @@ MAIN MENU
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
 
-NEW IN v0.9
+NEW IN v0.9.1
+  UPDATES CLOSE THE GAME THEMSELVES: if a new version is ready, Xenia shuts
+  down, installs into a staging folder and swaps it in, then opens again and
+  rejoins. A failed copy never launches a second window over the one you are
+  still playing.
   DIG THE GROUND: a dig site east of the landing site. Hold the mining beam
   (E) to carve the rock. The holes are saved on the server, so they survive
   a restart and look the same to everyone. Ore veins (Ferrite, Cobaltine,

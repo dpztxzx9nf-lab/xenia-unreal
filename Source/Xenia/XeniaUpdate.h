@@ -7,7 +7,7 @@ class AXeniaPlayerController;
 // v0.8.1: hands-free. The running game keeps checking (every few minutes, and the moment the server announces a restart
 // or a newer version), downloads the new build in the background and verifies its SHA-256 (XeniaUpdate.ps1 -Prefetch).
 // When the server goes down for the update (or the game is on the menu), it shows "Updating Xenia...", applies the update
-// (XeniaUpdate.ps1 -Apply), relaunches itself with -XeniaRejoin and joins the server again, signed in with the saved
+// (XeniaUpdate.ps1 -Apply; the script closes the game if it is still running, installs into a staging folder and swaps, and never relaunches after a failed copy), relaunches itself with -XeniaRejoin and joins the server again, signed in with the saved
 // device session (the token only, never the password). If the server restarts with no new version, the game reconnects
 // by itself with a growing wait instead of dropping to the menu. Free: GitHub releases + Windows' own PowerShell, curl, tar.
 //   -XeniaNoUpdate            never check (automated tests turn it off this way, as does any -Xenia*Test run)
