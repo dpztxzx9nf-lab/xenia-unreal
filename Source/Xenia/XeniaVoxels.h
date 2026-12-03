@@ -180,6 +180,7 @@ private:
 	void SampleCore();
 	TArray<float> CoreH;                          // the old baked landing patch heights (sampled once, before it is hidden)
 	TBitArray<> CoreHole;
+	bool bCookNow = true;   // v0.23: sync collision cooking only for setup-style full builds
 	TMap<int64, TArray<FVector2f>> CaveAir;      // open cave spans per cell column (world Z low, high)
 	TMap<int64, float> CaveSurf;                 // cave mouths: the ground there is the old cave floor
 	TMap<FCell, uint8> OreCells;                 // ore around the old cave nodes

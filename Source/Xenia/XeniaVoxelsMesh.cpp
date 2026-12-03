@@ -373,7 +373,7 @@ UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide)
 	M->SetCastShadow(true);
 	// the first build cooks right away so nobody falls through; once the world is up, streamed ground cooks off the game thread
 	// (v0.23 perf: sync cooking made driving into new land run at ~20 fps; new ground streams in 140-650 m ahead of you)
-	M->bUseAsyncCooking = GetWorld() && GetWorld()->GetTimeSeconds() > 15.f;
+	M->bUseAsyncCooking = !bCookNow;
 	if (bCollide)
 	{
 		M->SetCollisionObjectType(ECC_WorldStatic);
@@ -613,6 +613,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	if (!bGenerated) return;
 	StreamT -= Dt;
 	if (StreamT > 0.f && !bAll) return;
+	TGuardValue<bool> CookGuard(bCookNow, bAll);   // setup / save loads / joins cook right away; streaming cooks async
 	StreamT = 0.25f;
 	const float W = Chunk * (float)CellCm;
 	const int32 NT = (NCX + Tile - 1) / Tile, NS = (NT + SuperN - 1) / SuperN;

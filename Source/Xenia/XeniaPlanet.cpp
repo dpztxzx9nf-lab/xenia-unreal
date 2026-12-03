@@ -209,6 +209,7 @@ void AXeniaPlanet::BuildAll()
 	BuildWater();
 	// v0.23: the ruin's box mesh is gone but its spot stays the deep dive point of the lagoon (tests, map, loot)
 	{ const FVector2D C = RuinXY(); RuinLoot = FVector(C.X, C.Y, LandZ(C.X, C.Y) + 60.f); }
+	if (HasAuthority()) SpawnRuinLoot();   // v0.23: still a prize at the bottom of the lagoon
 	Tags.AddUnique(TEXT("Terrain"));
 	if (ShaftMesh) ShaftMesh->ComponentTags.AddUnique(TEXT("XeniaCave"));
 	Tags.AddUnique(TEXT("XeniaCave")); // so a ceiling trace inside the shaft counts as a cave
