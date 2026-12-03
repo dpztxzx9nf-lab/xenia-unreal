@@ -117,12 +117,14 @@ namespace XeniaBase
 using XeniaBase::FDef;
 
 // ------------------------------------------------------------------ piece
-static UMaterialInstanceDynamic* ColorMID(UObject* Outer, const FLinearColor& C)
+static UMaterialInstanceDynamic* ColorMID(UObject* Outer, const FLinearColor& C, float Metal = 0.f, float Rough = 0.72f)
 {
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(Outer);
 	if (!Hub || !Hub->ColorMat) return nullptr;
 	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Hub->ColorMat, Outer);
 	M->SetVectorParameterValue(TEXT("Color"), C);
+	M->SetScalarParameterValue(TEXT("Metallic"), Metal);   // v0.13 prop material (worn grime, metal and roughness)
+	M->SetScalarParameterValue(TEXT("Roughness"), Rough);
 	return M;
 }
 
@@ -212,9 +214,11 @@ void AXeniaPiece::BuildVisual()
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
 	if (!Hub) return;
 	UStaticMesh* Cube = Hub->Cube; UStaticMesh* Cyl = Hub->Cylinder; UStaticMesh* Cone = Hub->Cone; UStaticMesh* Sph = Hub->Sphere;
-	const FLinearColor Steel(0.2f, 0.22f, 0.27f), Dark(0.07f, 0.075f, 0.09f), Hull(0.34f, 0.36f, 0.4f);
-	UMaterialInterface* MSteel = ColorMID(this, Steel); UMaterialInterface* MDark = ColorMID(this, Dark); UMaterialInterface* MHull = ColorMID(this, Hull);
-	FLinearColor Acc(0.3f, 0.9f, 1.f);
+	// v0.13 art pass: weathered, muted metal and concrete; accent light is warm and dim unless it means something
+	const FLinearColor Steel(0.15f, 0.152f, 0.155f), Dark(0.05f, 0.05f, 0.052f), Hull(0.25f, 0.24f, 0.22f), Concrete(0.2f, 0.195f, 0.185f);
+	UMaterialInterface* MSteel = ColorMID(this, Steel, 0.6f, 0.5f); UMaterialInterface* MDark = ColorMID(this, Dark, 0.3f, 0.6f); UMaterialInterface* MHull = ColorMID(this, Hull, 0.15f, 0.65f);
+	UMaterialInterface* MConc = ColorMID(this, Concrete, 0.f, 0.92f);
+	FLinearColor Acc(1.f, 0.72f, 0.42f);
 	if (Type == XeniaBase::P_Drill) Acc = Xenia::OreColor(Level >= 4 ? 1 : 0);
 	if (Type == XeniaBase::P_Refinery) Acc = Xenia::OreColor(Level >= 3 ? 2 : 1);
 	if (Type == XeniaBase::P_Tandem) Acc = Xenia::OreColor(3);
@@ -222,8 +226,8 @@ void AXeniaPiece::BuildVisual()
 	if (Type == XeniaBase::P_WeaponBench) Acc = FLinearColor(0.35f, 0.7f, 1.f);
 	if (Type == XeniaBase::P_MedStation) Acc = FLinearColor(0.4f, 1.f, 0.55f);
 	if (Type == XeniaBase::P_Turret) Acc = FLinearColor(1.f, 0.3f, 0.2f);
-	if (Type == XeniaBase::P_Crate) Acc = FLinearColor(0.3f, 0.95f, 1.f);
-	GlowMID = AXeniaFX::Glow(this, Acc, 4.f);
+	if (Type == XeniaBase::P_Crate) Acc = FLinearColor(1.f, 0.78f, 0.4f);
+	GlowMID = AXeniaFX::Glow(this, Acc, 2.2f);
 	UMaterialInterface* MGlow = GlowMID;
 	const FVector One(1, 1, 1);
 	Light->SetLightColor(Acc); Light->SetIntensity(0.f);
@@ -242,17 +246,29 @@ void AXeniaPiece::BuildVisual()
 		break;
 	}
 	case XeniaBase::P_Floor:
-		Add(Cube, FVector(0, 0, -110), FVector(3.98f, 3.98f, 2.4f), FRotator::ZeroRotator, ((CellX + CellY) & 1) ? MSteel : MHull);
+		// v0.13: a concrete footing with a steel deck plate and dark edge trim (was one grey slab)
+		Add(Cube, FVector(0, 0, -120), FVector(3.98f, 3.98f, 2.2f), FRotator::ZeroRotator, MConc);
+		Add(Cube, FVector(0, 0, 0), FVector(3.96f, 3.96f, 0.2f), FRotator::ZeroRotator, ((CellX + CellY) & 1) ? MSteel : MHull);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const bool bX = k < 2; const float S = (k & 1) ? 1.f : -1.f;
+			Add(Cube, bX ? FVector(S * 196.f, 0, 11) : FVector(0, S * 196.f, 11), bX ? FVector(0.06f, 3.98f, 0.04f) : FVector(3.98f, 0.06f, 0.04f), FRotator::ZeroRotator, MDark, false);
+		}
 		break;
 	case XeniaBase::P_Wall:
-		Add(Cube, FVector(0, 0, 130), FVector(0.3f, 4.0f, 3.4f), FRotator::ZeroRotator, MSteel);
-		Add(Cube, FVector(0, 0, 292), FVector(0.36f, 4.02f, 0.1f), FRotator::ZeroRotator, MGlow, false);
+		// v0.13: a plated wall between two dark posts, with a mid rib; the light strip is a thin dim line
+		Add(Cube, FVector(0, 0, 130), FVector(0.3f, 3.8f, 3.4f), FRotator::ZeroRotator, MHull);
+		Add(Cube, FVector(0, 192, 130), FVector(0.4f, 0.16f, 3.44f), FRotator::ZeroRotator, MDark);
+		Add(Cube, FVector(0, -192, 130), FVector(0.4f, 0.16f, 3.44f), FRotator::ZeroRotator, MDark);
+		Add(Cube, FVector(0, 0, 150), FVector(0.36f, 3.8f, 0.1f), FRotator::ZeroRotator, MSteel, false);
+		Add(Cube, FVector(0, 0, 40), FVector(0.36f, 3.8f, 0.18f), FRotator::ZeroRotator, MDark, false);
+		Add(Cube, FVector(0, 0, 294), FVector(0.34f, 3.8f, 0.04f), FRotator::ZeroRotator, MGlow, false);
 		break;
 	case XeniaBase::P_Door:
 		Add(Cube, FVector(0, 180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MSteel);
 		Add(Cube, FVector(0, -180, 130), FVector(0.4f, 0.4f, 3.4f), FRotator::ZeroRotator, MSteel);
 		Add(Cube, FVector(0, 0, 275), FVector(0.4f, 4.0f, 0.5f), FRotator::ZeroRotator, MSteel);
-		Panel = Add(Cube, FVector(0, 0, 105), FVector(0.18f, 3.2f, 2.5f), FRotator::ZeroRotator, ColorMID(this, FLinearColor(0.9f, 0.45f, 0.1f)));
+		Panel = Add(Cube, FVector(0, 0, 105), FVector(0.18f, 3.2f, 2.5f), FRotator::ZeroRotator, ColorMID(this, FLinearColor(0.5f, 0.3f, 0.1f), 0.3f, 0.6f));
 		Add(Cube, FVector(0, 0, 250), FVector(0.45f, 3.2f, 0.06f), FRotator::ZeroRotator, MGlow, false);
 		break;
 	case XeniaBase::P_Turret:
@@ -1143,6 +1159,15 @@ void AXeniaBase::SpawnWave()
 	RaidLeft = Raiders.Num();
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Raid wave %d/%d: %d Rattlers"), RaidWave, RaidWaves, Made));
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid wave=%d/%d spawned=%d want=%d humans=%d scale=%.2f"), RaidWave, RaidWaves, Made, N, H, Scale);
+	RaidResupply();
+}
+
+void AXeniaBase::RaidResupply()
+{
+	// v0.13: defenders near the base get their guns topped up to half a starter supply at every raid wave
+	if (!HasAuthority()) return;
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (!It->bIsBot && !It->bDead && It->IsPlayerControlled() && FVector::Dist2D(It->GetActorLocation(), Center) < 8000.f) It->EnsureStarterAmmo(true, TEXT("raid"));
 }
 
 void AXeniaBase::CoreDownRaid() { if (RaidState == 2) bRaidLost = true; }

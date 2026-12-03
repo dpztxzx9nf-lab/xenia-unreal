@@ -4,6 +4,7 @@
 #include "XeniaPlanet.generated.h"
 
 class UProceduralMeshComponent;
+class UHierarchicalInstancedStaticMeshComponent;
 
 // v0.10: a spherical-cap home world around the existing Z-up landing patch.
 // The sphere's centre sits RadiusCm under the origin, so the tangent there is still Z-up.
@@ -18,8 +19,8 @@ public:
 
 	static AXeniaPlanet* Get(const UWorld* W);
 
-	// 16 km first radius (path to ~64 km is in docs/planet.md)
-	static constexpr float RadiusCm = 1600000.f;
+	// v0.13 THE NEW WORLD: 64 km radius (was 16 km), biome regions around the landing slice (XeniaWorld.h)
+	static constexpr float RadiusCm = 6400000.f;
 	static constexpr float SeaLevelCm = 40.f;     // water surface height at the origin
 	static constexpr float CoastY = -4000.f;      // coastline, south of the landing site
 	static constexpr float BeachWidth = 800.f;
@@ -53,10 +54,20 @@ public:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> PassMesh;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> ShaftMesh;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> RuinMesh;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> FarMesh;      // v0.13: the horizon ring (visual only)
+	UPROPERTY() TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> Landmarks;
+	int32 LandmarkCount = 0;
+	int32 WallsOpened = 0;
+	int32 WorldVerts = 0;
+	// v0.13: a dry, walkable spot near XY (searches outward), for POIs in the new regions
+	FVector DryLandNear(const FVector2D& XY, float MinAboveSea = 150.f) const;
 
 private:
 	void BuildAll();
-	void BuildCap();
+	void BuildWorld();
+	void BuildFar();
+	void BuildLandmarks();
+	void OpenSliceWalls();
 	void BuildWater();
 	void BuildBasin();
 	void BuildPass();

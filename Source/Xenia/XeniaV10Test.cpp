@@ -88,12 +88,12 @@ void AXeniaV10Test::Tick(float Dt)
 		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.10")) >= 0, Xenia::Version);
 		Check(TEXT("planet_spawned"), Planet != nullptr, TEXT(""));
 		if (!Planet) { Step = 1000; break; }
-		Check(TEXT("radius_16km"), FMath::IsNearlyEqual(AXeniaPlanet::RadiusCm, 1600000.f), FString::Printf(TEXT("%.0f"), AXeniaPlanet::RadiusCm));
+		Check(TEXT("radius_16km_or_more"), AXeniaPlanet::RadiusCm >= 1600000.f, FString::Printf(TEXT("%.0f"), AXeniaPlanet::RadiusCm));
 		const float Z0 = Planet->SphereZ(0.f, 0.f, 0.f);
 		const float Z1 = Planet->SphereZ(50000.f, 0.f, 0.f);
 		const float Sag = Z0 - Z1;
 		const float Expect = (50000.f * 50000.f) / (2.f * AXeniaPlanet::RadiusCm);
-		Check(TEXT("curvature_sag"), Sag > 500.f && FMath::Abs(Sag - Expect) < 80.f,
+		Check(TEXT("curvature_sag"), Sag > 150.f && FMath::Abs(Sag - Expect) < 80.f,
 			FString::Printf(TEXT("sag=%.1f expect=%.1f z0=%.1f z500=%.1f"), Sag, Expect, Z0, Z1));
 		Check(TEXT("landing_dry"), Planet->WaterDepthAt(FVector(0, 0, 80)) < 1.f, FString::Printf(TEXT("depth=%.1f"), Planet->WaterDepthAt(FVector(0, 0, 80))));
 		const FVector Ruin = Planet->RuinLootAt();

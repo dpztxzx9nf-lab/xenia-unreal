@@ -142,7 +142,7 @@ void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night, float Dark)
 	if (Fog.IsValid())
 	{
 		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B) * (1.f + 1.5f * Night) * (1.f + 0.6f * Dark));
-		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.35f, 0.08f, 0.3f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.88f * Dark));
+		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.2f, 0.1f, 0.17f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.88f * Dark));
 	}
 }
 

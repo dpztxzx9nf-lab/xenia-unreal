@@ -219,7 +219,10 @@ public:
 	UFUNCTION(Server, Reliable) void ServerPickSpawn(uint8 Pick);
 	UFUNCTION(Client, Reliable) void ClientDeathSummary(const FString& Lost, const FString& Kept);
 	FString DeathLost, DeathKept;                  // local: shown on the death screen
-	void EnsureStarterAmmo(bool bTell);            // server: never come back with a gun and nothing to shoot
+	void EnsureStarterAmmo(bool bTell, const TCHAR* Why = TEXT("starter"));   // server: never come back with a gun and nothing to shoot
+	bool EmergencyAmmo();                          // server, v0.13: out of ammo for the held gun -> a small free supply (cooldown)
+	float LastEmergencyAmmo = -1000.f;
+	static constexpr float EmergencyAmmoCooldown = 120.f;
 	// --- v0.12 raid alerts: what happened to the base while you were away (times sent as UTC, shown in local time)
 	UFUNCTION(Client, Reliable) void ClientRaidAlert(const TArray<int64>& Utc, const TArray<uint8>& Held, const TArray<int32>& Broken, const TArray<int32>& Stolen);
 	FString RaidAlertText; float RaidAlertT = 0.f; // local

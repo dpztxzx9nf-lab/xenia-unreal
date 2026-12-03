@@ -7,6 +7,7 @@
 #include "XeniaSave.h"
 #include "XeniaTypes.h"
 #include "XeniaGameMode.h"
+#include "XeniaUpdate.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -57,7 +58,7 @@ void AXeniaV12Test::Tick(float Dt)
 	{
 	case 0:
 	{
-		Check(TEXT("version"), FString(Xenia::Version) == TEXT("0.12"), Xenia::Version);
+		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.12")) >= 0, Xenia::Version);
 		P->EndProtection(TEXT("test"));
 		// ---- the Sleeping Bag item
 		Check(TEXT("bedroll_item"), FString(Xenia::ItemName(Xenia::IT_Bedroll)) == TEXT("Sleeping Bag") && Xenia::IsCraftableItem(Xenia::IT_Bedroll), Xenia::ItemName(Xenia::IT_Bedroll));

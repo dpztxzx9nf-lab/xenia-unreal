@@ -1,4 +1,4 @@
-XENIA v0.12 - Unreal Engine 5.8 build
+XENIA v0.13 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,6 +27,24 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.13: THE NEW WORLD
+  The planet is now 64 km round and the old invisible walls are gone. Walk
+  out past the landing rim: 10 km of open ground in every direction, a sea
+  to the south with beaches and islands, and mountains on the horizon.
+  EIGHT REGIONS, each with its own colours and shape: Ash Dunes (north),
+  Rust Badlands (north-east), Salt Flats (east), Basalt Highlands (north-
+  west), Shale Fen (west), Glass Barrens (far north), Bone Isles (out in the
+  southern sea) and Ember Steppe (far north-east). A banner names the region
+  you walk into. The map (M) lists every region, its direction and distance.
+  Each region has a ruin and a field of richer ore (better the farther out).
+  Your base, plot, stash, the pads and the vault are where they always were.
+  THE ART PASS: real sand, cracked ground and rock textures, muted colours,
+  a dark glossy sea, grey haze and plated base walls on a steel deck.
+  AMMO FIX: rejoining kept turning the gun in your hands into a light-ammo
+  rifle ("0 / 0 LIGHT AMMO"). Fixed. Out of ammo? Press reload for a small
+  emergency supply (every 2 minutes). Every raid wave also tops up the
+  ammo of players near the base.
 
 NEW IN v0.12: THE LOOT RUN, DEEPER
   SLEEPING BAG: craft at a Workbench (30 FE, 8 CO), hold it, left click to put

@@ -92,7 +92,7 @@ void AXeniaV11Test::Tick(float Dt)
 		for (TActorIterator<AXeniaRocketPad> It(W); It; ++It) ++Pads;
 		for (TActorIterator<AXeniaRuinKit> It(W); It; ++It) ++Ruins;
 		AXeniaVault* V = AXeniaVault::Get(W);
-		Check(TEXT("loot_run_world"), Pads == 2 && Pad0 && Pad1 && V && V->Portal.IsValid() && Ruins == 4, FString::Printf(TEXT("pads=%d vault=%d portal=%d ruins=%d"), Pads, V ? 1 : 0, V && V->Portal.IsValid() ? 1 : 0, Ruins));
+		Check(TEXT("loot_run_world"), Pads == 2 && Pad0 && Pad1 && V && V->Portal.IsValid() && Ruins >= 4, FString::Printf(TEXT("pads=%d vault=%d portal=%d ruins=%d"), Pads, V ? 1 : 0, V && V->Portal.IsValid() ? 1 : 0, Ruins));
 		if (V)
 		{
 			Check(TEXT("vault_built"), V->NumBoxes() > 60 && V->Exits().Num() >= 4, FString::Printf(TEXT("boxes=%d exits=%d"), V->NumBoxes(), V->Exits().Num()));
