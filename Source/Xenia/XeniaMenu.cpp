@@ -780,10 +780,11 @@ TSharedRef<SWidget> SXeniaMenu::BuildBase()
 	TSharedRef<SVerticalBox> Col2 = SNew(SVerticalBox);
 	Col2->AddSlot().AutoHeight()[ Label(TEXT("FORGE A GUN"), 20, Orange) ];
 	if (!bBench) Col2->AddSlot().AutoHeight().Padding(0, 6)[ Label(Why + TEXT(" (build one with B)."), 13, Red, false, true) ];
+	const int32 HaveTier = (B && B->bClaimed) ? B->CoreTier : XeniaBase::WorldBenchTier;
 	for (int32 r = 1; r <= 4; ++r)
 	{
 		int32 C[4]; XeniaBase::GunCost(r, C);
-		const bool bTier = B->CoreTier >= XeniaBase::GunTier(r);
+		const bool bTier = HaveTier >= XeniaBase::GunTier(r);
 		Col2->AddSlot().AutoHeight().Padding(0, 10, 0, 2)
 		[
 			SNew(SHorizontalBox)
@@ -1209,6 +1210,32 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 		R->SetToolTipText(FText::FromString(Xenia::ItemTooltip(Show)));
 		return R;
 	};
+	auto ForgeGuns = [&]()
+	{
+		const AXeniaBase* Bs = AXeniaBase::Get(P->GetWorld());
+		const int32 HaveTier = (Bs && Bs->bClaimed) ? Bs->CoreTier : XeniaBase::WorldBenchTier;
+		Side->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[ Label(TEXT("FORGE A GUN"), 15, Orange) ];
+		Side->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[ Label(TEXT("World workshops forge up to Rare. Better guns need a core on your plot."), 12, Dim, false, true) ];
+		for (int32 r = 1; r <= 4; ++r)
+		{
+			int32 C[4]; XeniaBase::GunCost(r, C);
+			const bool bTier = HaveTier >= XeniaBase::GunTier(r);
+			Side->AddSlot().AutoHeight().Padding(0, 6, 0, 2)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Label(FString(Xenia::RarityName(r)).ToUpper(), 13, Xenia::RarityColor(r)) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(10, 2, 0, 0)[ Label(bTier ? XeniaBase::CostText(C) : FString::Printf(TEXT("needs core tier %d"), XeniaBase::GunTier(r)), 12, bTier ? (Can(C) ? Cyan : Red) : Dim) ]
+			];
+			if (!bTier) continue;
+			TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+			for (int32 w = 0; w < Xenia::NumWeapons; ++w)
+			{
+				FString N = Xenia::Weapon(w).Name; int32 Sp; if (N.FindChar(TEXT(' '), Sp)) N = N.Mid(Sp + 1);
+				Row->AddSlot().AutoWidth().Padding(0, 0, 6, 0)[ Button(N.ToUpper(), [WP, w, r]() { if (WP.IsValid()) WP->DoCraft(0, (uint8)w, (uint8)r); }, 120, 30, 0, 11) ];
+			}
+			Side->AddSlot().AutoHeight()[ Row ];
+		}
+	};
 	auto GunSmith = [&]()
 	{
 		const int32 Sel = InvPick >= 0 ? InvPick : P->HotSel;
@@ -1393,16 +1420,17 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(XeniaBase::CostText(C), 12, Can(C) ? Cyan : Red) ]
 			];
 		}
-		Side->AddSlot().AutoHeight()[ SNew(SBox).MaxDesiredHeight(560)[ SNew(SScrollBox) + SScrollBox::Slot()[ List ] ] ];
-		Side->AddSlot().AutoHeight().Padding(0, 6)[ Label(TEXT("Gunsmithing (rarity, attachments, blueprint) is at the Weapon bench."), 12, Dim, false, true) ];
+		Side->AddSlot().AutoHeight()[ SNew(SBox).MaxDesiredHeight(360)[ SNew(SScrollBox) + SScrollBox::Slot()[ List ] ] ];
+		ForgeGuns();
+		Side->AddSlot().AutoHeight().Padding(0, 6)[ Label(TEXT("Gunsmithing (rarity, attachments, parts) is at the Weapon bench."), 12, Dim, false, true) ];
 	}
 	else if (St == XeniaBase::P_WeaponBench)
 	{
 		Title = TEXT("WEAPON BENCH");
 		Side->AddSlot().AutoHeight()[ Label(TEXT("WEAPON BENCH: GUNSMITHING"), 18, Orange) ];
 		Side->AddSlot().AutoHeight().Padding(0, 2, 0, 6)[ Label(OreS, 13, Cyan) ];
+		ForgeGuns();
 		GunSmith();
-		Side->AddSlot().AutoHeight().Padding(0, 8)[ Label(TEXT("New guns are forged from the base menu (F)."), 12, Dim, false, true) ];
 	}
 	else if (St == XeniaBase::P_Refinery)
 	{

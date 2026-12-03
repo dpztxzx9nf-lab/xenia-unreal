@@ -1753,7 +1753,7 @@ bool AXeniaCharacter::CraftReady(FString& Why) const
 {
 	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
 		if (It->Type == XeniaBase::P_Workbench && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < XeniaBase::CraftRange) return true;
-	Why = TEXT("Stand at a Gear Bench to craft");
+	Why = TEXT("Stand at a Workbench to craft");
 	return false;
 }
 
@@ -2033,13 +2033,13 @@ void AXeniaCharacter::ServerCraft_Implementation(uint8 Kind, uint8 A, uint8 Bv)
 	if (!RpcGate(TEXT("ServerCraft"))) return;
 	AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	FString Msg;
-	if (!B || !B->bClaimed) { ClientBaseMsg(TEXT("Claim a plot and build a Gear Bench first"), false); return; }
 	if (!CraftReady(Msg)) { ClientBaseMsg(Msg, false); return; }
+	const int32 HaveTier = (B && B->bClaimed) ? B->CoreTier : XeniaBase::WorldBenchTier;
 	int32 C[4];
 	if (Kind == 0)   // forge a gun: A = type, B = rarity
 	{
 		const int32 Rar = FMath::Clamp<int32>(Bv, 1, 4), Type = FMath::Clamp<int32>(A, 0, Xenia::NumWeapons - 1);
-		if (B->CoreTier < XeniaBase::GunTier(Rar)) { ClientBaseMsg(FString::Printf(TEXT("%s guns need core tier %d"), Xenia::RarityName(Rar), XeniaBase::GunTier(Rar)), false); return; }
+		if (HaveTier < XeniaBase::GunTier(Rar)) { ClientBaseMsg(FString::Printf(TEXT("%s guns need core tier %d"), Xenia::RarityName(Rar), XeniaBase::GunTier(Rar)), false); return; }
 		XeniaBase::GunCost(Rar, C);
 		if (!CanAfford(C)) { ClientBaseMsg(FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(C)), false); return; }
 		FRandomStream R(FMath::Rand());
@@ -2144,7 +2144,13 @@ void AXeniaCharacter::TickDeposit(float Dt)
 	DepositT = 0.5f;
 	if (!CarriesAnything()) return;
 	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
-	if (!B || !B->bClaimed || !B->OnPlot(GetActorLocation(), 300.f)) return;
+	const bool bOnPlot = B && B->bClaimed && B->OnPlot(GetActorLocation(), 300.f);
+	bool bAtWorld = false;
+	if (!bOnPlot)
+		for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
+			if (It->bWorld && (It->Type == XeniaBase::P_Crate || It->Type == XeniaBase::P_Workbench) && FVector::Dist(It->GetActorLocation(), GetActorLocation()) < XeniaBase::CraftRange)
+			{ bAtWorld = true; break; }
+	if (!bOnPlot && !bAtWorld) return;
 	int32 V = 0;
 	for (int32 t = 0; t < 4; ++t) { Bank[t] += Carry[t]; V += Carry[t] * Xenia::OreValue(t); }
 	if (bItems)
@@ -2773,7 +2779,7 @@ bool AXeniaCharacter::NearPiece(uint8 Type, float Range) const
 void AXeniaCharacter::ServerStoreItem_Implementation(uint8 Slot)
 {
 	if (!RpcGate(TEXT("ServerStoreItem")) || !bItems || bDead || Slot >= Inv.Num() || Inv[Slot].IsEmpty()) return;
-	if (!NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange)) { ClientBaseMsg(TEXT("Stand at your Storage Crate to store items"), false); return; }
+	if (!NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange)) { ClientBaseMsg(TEXT("Stand at a Storage Crate to store items"), false); return; }
 	SyncHeldMag();
 	if (!StashAdd(Inv[Slot])) { ClientBaseMsg(TEXT("Storage Crate is full"), false); return; }
 	XeniaItems::Log(this, TEXT("store"), Inv[Slot]);
@@ -2784,7 +2790,7 @@ void AXeniaCharacter::ServerStoreItem_Implementation(uint8 Slot)
 void AXeniaCharacter::ServerTakeStash_Implementation(uint8 Index)
 {
 	if (!RpcGate(TEXT("ServerTakeStash")) || !bItems || bDead || !Stash.IsValidIndex(Index)) return;
-	if (!NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange)) { ClientBaseMsg(TEXT("Stand at your Storage Crate to take items"), false); return; }
+	if (!NearPiece(XeniaBase::P_Crate, XeniaBase::CraftRange)) { ClientBaseMsg(TEXT("Stand at a Storage Crate to take items"), false); return; }
 	const FXeniaItem It = Stash[Index];
 	if (!CanAdd(It)) { ClientBaseMsg(TEXT("No room: free a hotbar or backpack slot"), false); return; }
 	Stash.RemoveAt(Index);

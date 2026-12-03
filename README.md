@@ -57,7 +57,14 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.19: tension at the places**. Highlights:
+The current playable build is **v0.20: workshops and storage**. Highlights:
+
+- **A first craft-and-stash loop, with no plot needed.** A tin workshop at the landing (inside the safe zone) and another in Gilder's Rest each have a Workbench, a Weapon bench and a Storage Crate. Walk up and press E.
+- **Take loot to a station and make something better.** At a world workshop you can forge a gun up to Rare, craft ammo or a weapon part, and bank the ore you're carrying. Better rarities still need a core on your plot.
+- **Stash extras and come back for them.** Anything you put in a crate is yours: stash it at Gilder's Rest after a loot run and take it out at the landing, or the other way around. The crate at a workshop is the same personal stash as a crate on your plot.
+- Workshops are marked on the map, and you get a message the first time you find one.
+
+### Before that: v0.19, tension at the places
 
 - **The places are guarded.** Rattlers with iron-dark hides and a banner on their back hold The Marigold, Gilder's Rest and the Echo Spire. You can see them from a distance. They stay quiet until you walk in or shoot, then the post comes for you. Fight them, then take the loot. A place's guards come back about nine minutes after the loot restocks.
 - **You'll know before you walk in.** The first time you find a guarded place you get a message that it's guarded, and the whole-world map labels it that way until the post is cleared.

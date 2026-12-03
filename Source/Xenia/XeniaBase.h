@@ -19,6 +19,7 @@ namespace XeniaBase
 	constexpr float OfflineRate = 0.5f;           // away, buildings run at half speed
 	constexpr float CollectRange = 520.f;
 	constexpr float CraftRange = 900.f;           // stand this close to a workbench to forge
+	constexpr int32 WorldBenchTier = 2;           // v0.20: public workshops forge up to Rare without a claimed core
 
 	struct FDef
 	{
@@ -76,6 +77,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
 	UPROPERTY(Replicated) uint8 Type = 0;
+	UPROPERTY(Replicated) bool bWorld = false;   // v0.20: a public workshop piece, not on a plot
 	UPROPERTY(Replicated) int32 CellX = 0;
 	UPROPERTY(Replicated) int32 CellY = 0;
 	UPROPERTY(Replicated) uint8 Rot = 0;
@@ -90,6 +92,7 @@ public:
 
 	float StoredTotal() const;
 	void BuildVisual();
+	static AXeniaPiece* SpawnWorld(UWorld* W, uint8 Type, const FVector& At, float Yaw);
 	UFUNCTION() void OnRep_Level() { BuildVisual(); }
 	UFUNCTION(NetMulticast, Unreliable) void MulticastShot(FVector_NetQuantize To);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastCollect(uint8 Tier, int32 N);

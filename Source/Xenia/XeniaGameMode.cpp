@@ -14,6 +14,7 @@
 #include "XeniaSave.h"
 #include "XeniaCamp.h"
 #include "XeniaSites.h"
+#include "XeniaWorkshop.h"
 #include "XeniaLoot.h"
 #include "XeniaCave.h"
 #include "XeniaCaveData.h"
@@ -553,6 +554,8 @@ void AXeniaGameMode::SpawnLootRun()
 	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles darts=%d"), Darts);
 	// v0.18: hand-designed places (a shipwreck and pier, a frontier town, a landmark tower), each with its own loot
 	AXeniaSite::SpawnAll(W);
+	// v0.20: public workshops (a bench, a weapon bench and a crate) at the landing and at Gilder's Rest
+	AXeniaWorkshop::SpawnAll(W);
 	// v0.15 LIFE: herds in every region and a few Stalkhorns hunting them
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoWildlife"))) AXeniaWildlife::SpawnAll(W);
 	UE_LOG(LogXenia, Log, TEXT("XeniaLootRun ready pads=%d vault=%d ruins=%d region_ruins=%d region_ore=%d"), AXeniaRocketPad::NumPads, AXeniaVault::Get(W) ? 1 : 0, 4 + NewRuins, NewRuins, NewOre);
