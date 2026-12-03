@@ -44,11 +44,12 @@ void XeniaPhysics::ApplyPawnGravity(ACharacter* Who)
 
 void XeniaPhysics::ApplyBodyForces(UPrimitiveComponent* Body, const FVector& Loc, float Radius, float Dt, float Density)
 {
-	if (!Body || !Body->IsSimulatingPhysics()) return;
+	// a sleeping body costs nothing (forces would wake it every frame)
+	if (!Body || !Body->IsSimulatingPhysics() || !Body->RigidBodyIsAwake()) return;
 	const UWorld* W = Body->GetWorld();
 	const FVector G = GravityDir(W, Loc);
 	// Chaos: engine world gravity is Z-down; we drive planet-center gravity ourselves
-	Body->SetEnableGravity(false);
+	if (Body->IsGravityEnabled()) Body->SetEnableGravity(false);
 	Body->AddForce(G * GravityCm, NAME_None, true);
 
 	const AXeniaPlanet* Planet = AXeniaPlanet::Get(W);
@@ -229,7 +230,7 @@ void AXeniaDebris::Tick(float Dt)
 			return;
 		}
 	}
-	if (Mesh && Mesh->IsSimulatingPhysics())
+	if (Mesh && Mesh->IsSimulatingPhysics() && Mesh->RigidBodyIsAwake())
 	{
 		const FVector Loc = Mesh->GetComponentLocation();
 		XeniaPhysics::ApplyBodyForces(Mesh, Loc, 30.f, Dt, Density);

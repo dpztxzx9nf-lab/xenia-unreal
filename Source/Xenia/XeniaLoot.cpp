@@ -121,7 +121,7 @@ void AXeniaLootDrop::Tick(float Dt)
 	// a listen-server host still has the second player's instanced drop in its world: hide it locally
 	const bool bMine = !For || For->IsLocallyControlled();
 	if (bMine != !IsHidden()) SetActorHiddenInGame(!bMine);
-	if (HasAuthority() && Body && Body->IsSimulatingPhysics())
+	if (HasAuthority() && Body && Body->IsSimulatingPhysics() && Body->RigidBodyIsAwake())   // asleep on the ground: nothing to do
 	{
 		XeniaPhysics::ApplyBodyForces(Body, Body->GetComponentLocation(), 15.f, Dt, 0.55f);
 		const FVector BL = Body->GetComponentLocation();
