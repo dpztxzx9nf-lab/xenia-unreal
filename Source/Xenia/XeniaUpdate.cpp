@@ -200,6 +200,7 @@ namespace
 	{
 		if (G.State == EState::Prefetching || G.State == EState::Ready) return;
 		G.State = EState::Prefetching;
+		XeniaUpdate::PrepareRunner();
 		const FString Args = XeniaUpdate::BuildCommandLineEx(TEXT("Prefetch"), G.Tag, G.Zip, G.Sha, SavedDirFull(), ArgsFilePath());
 		XeniaTelemetry::Event(TEXT("update_prefetch"), { { TEXT("to"), G.Tag } });
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaUpdateDryRun")))
@@ -208,7 +209,7 @@ namespace
 			G.State = EState::Ready; return;
 		}
 		uint32 Pid = 0;
-		G.PrefetchProc = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, nullptr, nullptr);
+		G.PrefetchProc = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, *XeniaUpdate::RunnerDir(), nullptr);
 		if (!G.PrefetchProc.IsValid()) { G.State = EState::Failed; G.Why = TEXT("couldn't start the updater"); G.BackoffUntil = Now() + 600.0; return; }
 		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate downloading %s in the background (pid %u)"), *G.Tag, Pid);
 	}
@@ -318,6 +319,7 @@ namespace
 		SetAttempts(G.Tag, N);
 		IFileManager::Get().MakeDirectory(*UpdDir(), true);
 		FFileHelper::SaveStringToFile(XeniaUpdate::RelaunchArgs(FCommandLine::Get(), G.Tag), *ArgsFilePath());
+		XeniaUpdate::PrepareRunner();
 		const FString Args = XeniaUpdate::BuildCommandLineEx(TEXT("Apply"), G.Tag, G.Zip, G.Sha, SavedDirFull(), ArgsFilePath());
 		XeniaTelemetry::Event(TEXT("update_start"), { { TEXT("to"), G.Tag }, { TEXT("try"), FString::FromInt(N) } });
 		SetOverlay(EOverlay::Updating);
@@ -327,7 +329,7 @@ namespace
 			G.State = EState::Starting; return;
 		}
 		uint32 Pid = 0;
-		FProcHandle H = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, nullptr, nullptr);
+		FProcHandle H = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, *XeniaUpdate::RunnerDir(), nullptr);
 		if (!H.IsValid())
 		{
 			G.State = EState::Failed; G.Why = TEXT("couldn't start the updater"); G.bApplied = false; G.bApplyRequested = false; G.BackoffUntil = Now() + 600.0;
@@ -472,10 +474,33 @@ bool IsOfficialUrl(const FString& Url)
 
 FString ScriptPath() { return FPaths::ConvertRelativePathToFull(FPaths::RootDir() / TEXT("XeniaUpdate.ps1")); }
 
+// v0.11: the updater never runs from inside the install folder. A copy goes to %TEMP%\XeniaUpdater and runs from there
+// with that folder as its working directory, so nothing of ours holds the install folder open during the swap.
+FString RunnerDir()
+{
+	FString T = FPlatformMisc::GetEnvironmentVariable(TEXT("TEMP"));
+	if (T.IsEmpty()) T = FPaths::ProjectSavedDir();
+	FString D = FPaths::ConvertRelativePathToFull(T / TEXT("XeniaUpdater")); FPaths::NormalizeDirectoryName(D); FPaths::MakePlatformFilename(D);
+	return D;
+}
+
+FString RunnerScriptPath()
+{
+	FString S = RunnerDir() / FString::Printf(TEXT("XeniaUpdate-%u.ps1"), FPlatformProcess::GetCurrentProcessId());
+	FPaths::MakePlatformFilename(S);
+	return S;
+}
+
+bool PrepareRunner()
+{
+	IFileManager::Get().MakeDirectory(*RunnerDir(), true);
+	return IFileManager::Get().Copy(*RunnerScriptPath(), *ScriptPath(), true, true) == COPY_OK;
+}
+
 FString BuildCommandLine(const FString& Tag, const FString& ZipUrl, const FString& ShaUrl)
 {
 	FString Root = FPaths::ConvertRelativePathToFull(FPaths::RootDir()); FPaths::NormalizeDirectoryName(Root); FPaths::MakePlatformFilename(Root);
-	FString Script = ScriptPath(); FPaths::MakePlatformFilename(Script);
+	FString Script = IFileManager::Get().FileExists(*RunnerScriptPath()) ? RunnerScriptPath() : ScriptPath(); FPaths::MakePlatformFilename(Script);
 	return FString::Printf(TEXT("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"%s\" -InstallDir \"%s\" -Tag \"%s\" -ZipUrl \"%s\" -ShaUrl \"%s\" -WaitPid %u"),
 		*Script, *Root, *Tag, *ZipUrl, *ShaUrl, FPlatformProcess::GetCurrentProcessId());
 }

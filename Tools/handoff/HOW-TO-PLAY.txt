@@ -83,6 +83,15 @@ There is nothing to host and nothing to set up.
      subtitles and graphics. SETTINGS > CONTROLS rebinds keys and mouse buttons.
      RANGE on the main menu is a small offline range to try them out.
 
+   - THE LOOT RUN (v0.11): your haul (ore you carry + your backpack) only
+     counts once it's home. Take it to a ROCKET PAD (on the map), press E,
+     LOAD HAUL & LAUNCH, and hold the pad for 60-120 s until liftoff. Everyone
+     can hear and see the launch. Whoever holds the pad at liftoff gets it.
+     The hidden PORTAL in the Ashfall Vault core takes you home in 6 s.
+   - Smoke grenades, mines and turrets: see "docs/loot-run.md" on the Xenia GitHub page.
+   - L turns your lamp on or off. Nights and caves are dark, and a lamp shows
+     where you are.
+
 4. IF IT DOESN'T CONNECT
    - Xenia reconnects by itself when the server restarts (it shows
      "Reconnecting to Xenia"). Press CANCEL if you'd rather stop.

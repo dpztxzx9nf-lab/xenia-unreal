@@ -1,4 +1,5 @@
 #include "XeniaMenu.h"
+#include "XeniaExtract.h"
 #include "Framework/Application/SlateApplication.h"
 #include "XeniaUpdate.h"
 #include "XeniaPlayerController.h"
@@ -583,6 +584,11 @@ TSharedRef<SWidget> SXeniaMenu::BuildSettings()
 		+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("CONTROLS"), [this]() { Show(EScreen::Controls); }, 170, 44, 1, 15) ]
 		+ SHorizontalBox::Slot().AutoWidth().Padding(10, 0, 0, 0)[ Button(TEXT("ACCOUNT"), [this]() { Show(EScreen::Account); }, 170, 44, 1, 15) ]
 	];
+	Right->AddSlot().AutoHeight().Padding(0, 18, 0, 8)[ Label(TEXT("HIT MARKERS"), 18, Orange) ];
+	Right->AddSlot().AutoHeight()[ Choice(TEXT("COLOUR"), { TEXT("WHITE"), TEXT("YELLOW"), TEXT("CYAN"), TEXT("MAGENTA"), TEXT("GREEN") }, XS::HitColor(), [](int32 I) { XS::SetHitColor(I); }) ];
+	Right->AddSlot().AutoHeight()[ Slider(TEXT("SIZE"), []() { return (XS::HitSize() - 0.6f) / 1.f; }, [](float V) { XS::SetHitSize(0.6f + V); }, []() { return FString::Printf(TEXT("%d%%"), FMath::RoundToInt(XS::HitSize() * 100.f)); }) ];
+	Right->AddSlot().AutoHeight()[ Choice(TEXT("DAMAGE NUMBERS"), { TEXT("OFF"), TEXT("ON") }, XS::HitNumbers() ? 1 : 0, [](int32 I) { XS::SetHitNumbers(I != 0); }) ];
+	Right->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Label(TEXT("Headshots ding and show yellow, a broken shield cracks and shows blue, a kill thumps and shows red."), 12, Dim, false, true) ];
 	Right->AddSlot().AutoHeight().Padding(0, 14, 0, 0)[ Label(XeniaAccount::IsSignedIn() ? FString::Printf(TEXT("Signed in as %s"), *XeniaAccount::Name()) : FString(TEXT("Not signed in")), 13, Dim) ];
 
 	return Panel(TEXT("SETTINGS"),
@@ -1231,6 +1237,50 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)[ Label(bOn ? FString(Xenia::AttachBlurb(a)) : XeniaBase::CostText(C), 12, bOn ? Dim : (Can(C) ? Cyan : Red)) ]
 			];
 		}
+		// v0.11 weapon parts: every part is a trade (green is what you gain, red is what it costs you)
+		Side->AddSlot().AutoHeight().Padding(0, 12, 0, 2)[ Label(TEXT("WEAPON PARTS"), 15, Orange) ];
+		auto Trade = [](int32 Code) -> TSharedRef<SWidget>
+		{
+			FString Up, Down; Xenia::PartTradeoff(Code).Split(TEXT(" / "), &Up, &Down);
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[ Label(Up, 11, FLinearColor(0.35f, 1.f, 0.45f), false) ]
+				+ SHorizontalBox::Slot().AutoWidth().Padding(8, 0, 0, 0)[ Label(Down, 11, FLinearColor(1.f, 0.38f, 0.32f), false) ];
+		};
+		for (int32 sl = 0; sl < Xenia::NumPartSlots; ++sl)
+		{
+			const int32 V = Xenia::PartOf(G->Parts, sl);
+			TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+			Box->AddSlot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ SNew(SBox).WidthOverride(80)[ Label(FString(Xenia::PartSlotName(sl)).ToUpper(), 12, Dim) ] ]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[ Label(V ? FString(Xenia::PartName(sl * 2 + V - 1)) : FString(TEXT("stock")), 12, V ? Cyan : Dim) ]
+				+ SHorizontalBox::Slot().AutoWidth()[ V ? Button(TEXT("TAKE OFF"), [WP, Sel, sl]() { if (WP.IsValid()) WP->DoBench(21, (uint8)Sel, (uint8)sl); }, 100, 26, 0, 11) : SNullWidget::NullWidget ]
+			];
+			if (V) Box->AddSlot().AutoHeight().Padding(80, 0, 0, 2)[ Trade(sl * 2 + V - 1) ];
+			for (int32 vv = 0; vv < 2; ++vv)
+			{
+				const int32 Code = sl * 2 + vv;
+				if (V == vv + 1) continue;
+				int32 Have = -1;
+				for (int32 i = 0; i < P->Inv.Num(); ++i) if (Xenia::PartCodeOf(P->Inv[i]) == Code) { Have = i; break; }
+				int32 C[4]; Xenia::PartCost(Code, C);
+				Box->AddSlot().AutoHeight().Padding(80, 2, 0, 0)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[ Have >= 0
+						? Button(FString::Printf(TEXT("FIT %s"), *FString(Xenia::PartName(Code)).ToUpper()), [WP, Sel, Have]() { if (WP.IsValid()) WP->DoBench(20, (uint8)Sel, (uint8)Have); }, 190, 26, 1, 11)
+						: Button(FString::Printf(TEXT("MAKE %s"), *FString(Xenia::PartName(Code)).ToUpper()), [WP, Code]() { if (WP.IsValid()) WP->DoBench(22, (uint8)Code, 0); }, 190, 26, 0, 11) ]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()[ Trade(Code) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Label(Have >= 0 ? FString(TEXT("in your pack")) : XeniaBase::CostText(C), 10, Have >= 0 ? Cyan : (Can(C) ? Dim : Red), false) ]
+					]
+				];
+			}
+			Side->AddSlot().AutoHeight().Padding(0, 4)[ Box ];
+		}
 		FString BP;
 		for (const FXeniaItem& It : P->Blueprint) if (!It.IsEmpty()) BP += (BP.IsEmpty() ? TEXT("") : TEXT(", ")) + Xenia::ItemLabel(It);
 		Side->AddSlot().AutoHeight().Padding(0, 12, 0, 2)[ Label(TEXT("LOADOUT BLUEPRINT"), 15, Orange) ];
@@ -1305,6 +1355,25 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 			if (!bMine) Side->AddSlot().AutoHeight().Padding(0, 4)[ Label(Why, 12, Dim, false, true) ];
 			Side->AddSlot().AutoHeight()[ StashGrid(Bag->Items, SrcBag) ];
 		}
+	}
+	else if (St == 101)
+	{
+		// v0.11 rocket pad: load your haul, hold the pad through the boot-up, and it flies home. Or fake it.
+		Title = TEXT("ROCKET PAD");
+		TWeakObjectPtr<AXeniaRocketPad> WPad = Cast<AXeniaRocketPad>(O->StationActor.Get());
+		const FXeniaHaul H = XeniaHaul::Peek(P);
+		Side->AddSlot().AutoHeight()[ Label(WPad.IsValid() ? FString(AXeniaRocketPad::PadName(WPad->PadIndex)).ToUpper() : FString(TEXT("ROCKET PAD")), 18, Orange) ];
+		Side->AddSlot().AutoHeight().Padding(0, 4)[ SNew(STextBlock).Font(Font(16)).AutoWrapText(true).Text_Lambda([WPad]() { return FText::FromString(WPad.IsValid() ? WPad->StatusText() : FString(TEXT("The pad is gone."))); }).ColorAndOpacity(FSlateColor(Cyan)) ];
+		Side->AddSlot().AutoHeight().Padding(0, 10, 0, 2)[ Label(TEXT("YOUR HAUL  (backpack and carried ore; your hotbar stays with you)"), 14, Orange) ];
+		Side->AddSlot().AutoHeight()[ Label(H.IsEmpty() ? FString(TEXT("Nothing to send: fill your backpack first.")) : H.Text(), 13, H.IsEmpty() ? Dim : Txt, false, true) ];
+		auto PadBtn = [&](const TCHAR* Text, uint8 Which, int32 Style)
+		{
+			return Button(Text, [WP, WPad, Which]() { if (WP.IsValid() && WPad.IsValid()) WP->ServerPadOp(WPad.Get(), Which); }, 300, 38, Style, 13);
+		};
+		Side->AddSlot().AutoHeight().Padding(0, 12, 0, 4)[ PadBtn(TEXT("LOAD HAUL & LAUNCH"), 0, H.IsEmpty() ? 0 : 1) ];
+		Side->AddSlot().AutoHeight().Padding(0, 4)[ PadBtn(TEXT("FAKE LAUNCH  (bait)"), 1, 0) ];
+		Side->AddSlot().AutoHeight().Padding(0, 4)[ PadBtn(TEXT("CLAIM THE ROCKET"), 2, 0) ];
+		Side->AddSlot().AutoHeight().Padding(0, 10)[ Label(TEXT("The engines take 60 to 120 seconds to warm up, and everyone on the planet can hear and see the smoke. Stay on the pad until liftoff: if raiders hold it instead, the rocket and the loot are theirs. A fake launch looks and sounds exactly the same, with an empty hold: set a mine or a turret and leave."), 12, Dim, false, true) ];
 	}
 	else if (St == XeniaBase::P_Workbench)
 	{

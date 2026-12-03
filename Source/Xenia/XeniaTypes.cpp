@@ -53,7 +53,7 @@ static const FXeniaRegion Regions[NumRegions] = {
 	{ TEXT("Landing Basin"),   TEXT("Your drop zone. Ore crystals ring the basin."), {0, 0}, 2600.f, false },
 	{ TEXT("Rattler Burrows"), TEXT("Packs roam the dunes. Bring a friend or a Scattergun."), {5200, 2400}, 3000.f, false },
 	{ TEXT("Crystal Shelf"),   TEXT("Rich ore under the mesas."), {-4600, -3200}, 2600.f, false },
-	{ TEXT("Glass Flats"),     TEXT("Coming soon: deep ore and storms."), {-10500, 9000}, 3200.f, true },
+	{ TEXT("Ashfall Vault"),   TEXT("A buried vault: the best loot on the planet, a secret way in, and a hidden way home."), {-10500, 9000}, 3200.f, false },
 	{ TEXT("Spire Canyon"),    TEXT("Coming soon: the first boss, the Rattler Matriarch."), {10000, -9500}, 3200.f, true },
 	{ TEXT("The Sunken Hive"), TEXT("Coming soon: a raid for 1 or 2 players."), {11000, 10500}, 3000.f, true },
 };
@@ -248,7 +248,7 @@ FString Xenia::ServerAddressFallback()
 const TCHAR* Xenia::ItemName(int32 K)
 {
 	static const TCHAR* N[NumItemKinds] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover"), TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone"),
-		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets") };
+		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part") };
 	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
 }
 
@@ -269,20 +269,24 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_AmmoShells: return TEXT("For the Breaker Scattergun. Goes in your ammo pouch; drops if you go down.");
 	case IT_AmmoCells: return TEXT("Powers the Arc Caster: one cell every 24 bolts. Goes in your ammo pouch; drops if you go down.");
 	case IT_AmmoRockets: return TEXT("For the Thumper Launcher. Goes in your ammo pouch; drops if you go down.");
+	case IT_Smoke: return TEXT("Throw: a thick grey cloud 12 m wide for 14 s. Nobody sees through it, turrets included. Stacks to 3.");
+	case IT_Mine: return TEXT("Place on the ground: arms after 3 s, then blows when anyone else walks within 2.5 m (it clicks first). Stacks to 3.");
+	case IT_Turret: return TEXT("Place it: a sentry that shoots anyone else in sight within 25 m for 75 s. Loud and easy to spot. Stacks to 1.");
+	case IT_Part: return TEXT("A weapon part. Fit it to a gun at the Weapon bench; every part is a trade.");
 	default: return TEXT("");
 	}
 }
 
 int32 Xenia::ItemStack(int32 K)
 {
-	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
+	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
 	case IT_AmmoLight: return 120; case IT_AmmoHeavy: return 30; case IT_AmmoShells: return 32; case IT_AmmoCells: return 12; case IT_AmmoRockets: return 6; default: return 1; }
 }
 
 void Xenia::ItemCost(int32 K, int32 Out[4])
 {
 	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0},
-		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0} };
+		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0} };
 	const int32 i = FMath::Clamp(K, 0, NumItemKinds - 1);
 	for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
 }
@@ -294,8 +298,11 @@ FString Xenia::ItemLabel(const FXeniaItem& It)
 	{
 		FString N = IsStockGun(It.Gun) ? FString(Weapon(It.Gun.Type).Name) : FString::Printf(TEXT("%s %s"), RarityName(It.Gun.Rarity), *GunName(It.Gun));
 		if (It.Attach) N += FString::Printf(TEXT(" + %s"), AttachName(It.Attach));
+		int32 NP = 0; for (int32 s = 0; s < NumPartSlots; ++s) NP += PartOf(It.Parts, s) ? 1 : 0;
+		if (NP) N += FString::Printf(TEXT(" [%d part%s]"), NP, NP > 1 ? TEXT("s") : TEXT(""));
 		return N;
 	}
+	if (It.Kind == IT_Part) return PartName(PartCodeOf(It));
 	return It.Count > 1 ? FString::Printf(TEXT("%s x%d"), ItemName(It.Kind), It.Count) : FString(ItemName(It.Kind));
 }
 
@@ -310,6 +317,7 @@ FString Xenia::ItemTooltip(const FXeniaItem& It)
 			W.Role, W.Blurb, W.Damage * W.Pellets, W.Rate, W.ReloadStyle == RS_Heat ? TEXT("Heat") : TEXT("Mag"), W.Mag,
 			ReloadStyleName(W.ReloadStyle), W.ReloadStyle == RS_Shell ? W.Reload : W.Reload, W.Range / 100.f, AmmoName(W.Ammo));
 		if (It.Attach) S += FString::Printf(TEXT("\nAttachment: %s"), AttachName(It.Attach));
+		for (int32 s = 0; s < NumPartSlots; ++s) if (const int32 V = PartOf(It.Parts, s)) S += FString::Printf(TEXT("\n%s: %s (%s)"), PartSlotName(s), PartName(s * 2 + V - 1), *PartTradeoff(s * 2 + V - 1));
 	}
 	else
 	{
@@ -336,6 +344,10 @@ FLinearColor Xenia::ItemColor(const FXeniaItem& It)
 	case IT_AmmoShells: return FLinearColor(1.f, 0.4f, 0.3f);
 	case IT_AmmoCells: return FLinearColor(0.75f, 0.45f, 1.f);
 	case IT_AmmoRockets: return FLinearColor(1.f, 0.55f, 0.2f);
+	case IT_Smoke: return FLinearColor(0.7f, 0.72f, 0.75f);
+	case IT_Mine: return FLinearColor(1.f, 0.3f, 0.25f);
+	case IT_Turret: return FLinearColor(0.95f, 0.75f, 0.3f);
+	case IT_Part: return FLinearColor(0.55f, 0.9f, 1.f);
 	default: return FLinearColor(1, 1, 1, 0.3f);
 	}
 }
@@ -377,3 +389,51 @@ const TCHAR* Xenia::ReloadStyleName(int32 S)
 {
 	switch (S) { case RS_Shell: return TEXT("Per shell"); case RS_Bolt: return TEXT("Bolt reload"); case RS_Heat: return TEXT("Vent"); case RS_Single: return TEXT("Hand-load"); default: return TEXT("Reload"); }
 }
+
+// ------------------------------------------------------------------ v0.11 weapon parts
+const TCHAR* Xenia::PartSlotName(int32 Slot) { static const TCHAR* N[NumPartSlots] = { TEXT("Barrel"), TEXT("Sight"), TEXT("Mag"), TEXT("Core") }; return N[FMath::Clamp(Slot, 0, NumPartSlots - 1)]; }
+const TCHAR* Xenia::PartName(int32 C)
+{
+	static const TCHAR* N[NumPartCodes] = { TEXT("Long Barrel"), TEXT("Short Barrel"), TEXT("Red Dot Sight"), TEXT("4x Scope"), TEXT("Drum Mag"), TEXT("Quick Mag"), TEXT("Overclock Core"), TEXT("Stabilizer Core") };
+	return N[FMath::Clamp(C, 0, NumPartCodes - 1)];
+}
+FString Xenia::PartTradeoff(int32 C)
+{
+	switch (FMath::Clamp(C, 0, NumPartCodes - 1))
+	{
+	case 0: return TEXT("+30% range, -20% spread / -20% aim speed");
+	case 1: return TEXT("+25% aim speed, +10% fire rate / -30% range, +20% spread");
+	case 2: return TEXT("+35% aim speed, -15% spread when aimed / zoom 1.2x only");
+	case 3: return TEXT("3.5x zoom / -40% aim speed, +25% hip spread");
+	case 4: return TEXT("+60% magazine / +35% reload time, -10% aim speed");
+	case 5: return TEXT("-35% reload time / -25% magazine");
+	case 6: return TEXT("+20% fire rate / +40% recoil, +15% spread");
+	default: return TEXT("-40% recoil, -25% spread / -15% fire rate");
+	}
+}
+void Xenia::PartCost(int32 C, int32 Out[4])
+{
+	static const int32 K[NumPartCodes][4] = { {24,10,2,0}, {20,8,0,0}, {18,8,0,0}, {22,12,4,0}, {26,10,2,0}, {22,10,2,0}, {10,16,8,2}, {14,14,6,0} };
+	const int32 i = FMath::Clamp(C, 0, NumPartCodes - 1);
+	for (int32 t = 0; t < 4; ++t) Out[t] = K[i][t];
+}
+void Xenia::ApplyPart(FXeniaWeapon& W, int32 C)
+{
+	switch (C)
+	{
+	case 0: W.Range *= 1.3f; W.Spread *= 0.8f; W.AdsSpeed *= 0.8f; break;
+	case 1: W.AdsSpeed *= 1.25f; W.Rate *= 1.1f; W.Range *= 0.7f; W.Spread *= 1.2f; break;
+	case 2: W.AdsSpeed *= 1.35f; W.Spread *= 0.85f; W.Zoom = FMath::Min(W.Zoom, 1.2f); break;
+	case 3: W.Zoom = 3.5f; W.AdsSpeed *= 0.6f; W.Spread *= 1.25f; break;
+	case 4: W.Mag = FMath::Max(W.Mag + 1, FMath::CeilToInt(W.Mag * 1.6f)); W.Reload *= 1.35f; W.TacReload *= 1.35f; W.AdsSpeed *= 0.9f; break;
+	case 5: W.Reload *= 0.65f; W.TacReload *= 0.65f; W.Mag = FMath::Max(1, FMath::FloorToInt(W.Mag * 0.75f)); break;
+	case 6: W.Rate *= 1.2f; W.Kick *= 1.4f; W.Spread *= 1.15f; break;
+	case 7: W.Kick *= 0.6f; W.Spread *= 0.75f; W.Rate *= 0.85f; break;
+	default: break;
+	}
+}
+void Xenia::ApplyParts(FXeniaWeapon& W, uint8 Parts)
+{
+	for (int32 s = 0; s < NumPartSlots; ++s) if (const int32 V = PartOf(Parts, s)) ApplyPart(W, s * 2 + V - 1);
+}
+FXeniaItem Xenia::MakePart(int32 C) { FXeniaItem It; It.Kind = IT_Part; It.Count = 1; It.Gun.Type = (uint8)FMath::Clamp(C, 0, NumPartCodes - 1); return It; }

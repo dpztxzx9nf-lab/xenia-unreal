@@ -1,4 +1,5 @@
 #include "XeniaCave.h"
+#include "GameFramework/GameStateBase.h"
 #include "XeniaPlanet.h"
 #include "XeniaCaveData.h"
 #include "XeniaTypes.h"
@@ -89,7 +90,24 @@ void XeniaCaves::SpawnDecor(UWorld* W)
 	UE_LOG(LogXeniaCave, Log, TEXT("XeniaCave decor spawned caves=%d"), XeniaCaveData::NumCaves);
 }
 
-void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night)
+float XeniaCaves::ForceDark = -1.f;
+
+float XeniaCaves::DarkOf(const UWorld* W)
+{
+	if (ForceDark >= 0.f) return FMath::Clamp(ForceDark, 0.f, 1.f);
+	if (!W) return 0.f;
+	const AGameStateBase* GS = W->GetGameState();
+	const double Tm = GS ? GS->GetServerWorldTimeSeconds() : W->GetTimeSeconds();
+	// a 48-minute day: a fresh server starts in the morning; 14 minutes of real night, 90-second dusk and dawn
+	const float Ph = (float)FMath::Fmod(Tm + 300.0, (double)DayLength);
+	const float N0 = DayLength - NightLength - 300.f, N1 = DayLength - 300.f;
+	if (Ph < N0 - 90.f || Ph > N1 + 90.f) return 0.f;
+	if (Ph < N0) return FMath::SmoothStep(N0 - 90.f, N0, Ph);
+	if (Ph > N1) return 1.f - FMath::SmoothStep(N1, N1 + 90.f, Ph);
+	return 1.f;
+}
+
+void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night, float Dark)
 {
 	static TWeakObjectPtr<UWorld> ForWorld;
 	static TWeakObjectPtr<USkyLightComponent> Sky; static TWeakObjectPtr<UExponentialHeightFogComponent> Fog; static TWeakObjectPtr<UDirectionalLightComponent> Sun;
@@ -107,16 +125,24 @@ void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night)
 	}
 	B = FMath::Clamp(B, 0.f, 1.f);
 	Night = FMath::Clamp(Night, 0.f, 1.f);
-	if (FMath::Abs(B - Applied) < 0.01f && FMath::Abs(Night - AppliedN) < 0.01f) return;
-	Applied = B; AppliedN = Night;
+	Dark = FMath::Clamp(Dark, 0.f, 1.f);
+	static float AppliedD = -1.f;
+	if (FMath::Abs(B - Applied) < 0.01f && FMath::Abs(Night - AppliedN) < 0.01f && FMath::Abs(Dark - AppliedD) < 0.01f) return;
+	Applied = B; AppliedN = Night; AppliedD = Dark;
 	// caves have no sky: without Lumen the sky light would light them evenly, so fade it out.
 	// Rattler night (raids): the sun sinks low and red, the fog turns violet.
-	if (Sky.IsValid()) Sky->SetIntensity(SkyBase * (1.f - 0.92f * B) * (1.f - 0.55f * Night));
-	if (Sun.IsValid()) { Sun->SetIntensity(SunBase * (1.f - 0.7f * Night)); Sun->SetLightColor(FLinearColor::LerpUsingHSV(SunCol, FLinearColor(1.f, 0.45f, 0.35f), Night)); }
+	// v0.11: caves are truly dark (your lamp is the light) and real night is a thin cold moonlight.
+	if (Sky.IsValid()) Sky->SetIntensity(SkyBase * (1.f - 0.97f * B) * (1.f - 0.55f * Night) * (1.f - 0.9f * Dark));
+	if (Sun.IsValid())
+	{
+		Sun->SetIntensity(SunBase * (1.f - 0.7f * Night) * (1.f - 0.96f * Dark));
+		const FLinearColor C = FLinearColor::LerpUsingHSV(SunCol, FLinearColor(1.f, 0.45f, 0.35f), Night);
+		Sun->SetLightColor(FLinearColor::LerpUsingHSV(C, FLinearColor(0.55f, 0.65f, 1.f), Dark));
+	}
 	if (Fog.IsValid())
 	{
-		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B) * (1.f + 1.5f * Night));
-		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.35f, 0.08f, 0.3f), 0.7f * Night) * (1.f - 0.85f * B));
+		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B) * (1.f + 1.5f * Night) * (1.f + 0.6f * Dark));
+		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.35f, 0.08f, 0.3f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.88f * Dark));
 	}
 }
 

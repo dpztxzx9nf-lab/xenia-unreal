@@ -1,4 +1,6 @@
 #include "XeniaGameMode.h"
+#include "XeniaExtract.h"
+#include "XeniaPOI.h"
 #include "XeniaUpdate.h"
 #include "XeniaRange.h"
 #include "XeniaCharacter.h"
@@ -62,9 +64,9 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
 	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test"))) && !Xenia::IsServerProcess();
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
@@ -370,7 +372,7 @@ void AXeniaGameMode::StartPlay()
 		GS->Humans = HumanCount();
 		GS->bRange = bRange && !bServerWorld;
 		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
-		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")));
+		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")));
 	}
 	SpawnPlanet();
 	// ore nodes in a loose ring around the landing site, plus a few farther out
@@ -388,6 +390,7 @@ void AXeniaGameMode::StartPlay()
 		++i;
 	}
 	SpawnCaves();
+	if (Mode != EXeniaMode::Menu && !bRange) SpawnLootRun();
 	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop || bServerWorld) && !bRange) SpawnVoxelField();
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
@@ -416,6 +419,44 @@ void AXeniaGameMode::StartPlay()
 	Phase = bLag ? EPhase::Warmup : EPhase::Off;
 	UE_LOG(LogXenia, Log, TEXT("XeniaSliceReady lagtest=%d"), bLag ? 1 : 0);
 	if (bServerWorld) UE_LOG(LogXenia, Log, TEXT("XeniaServerReady version=%s port=%d netmode=%d saved=%s"), Xenia::Version, GetWorld()->URL.Port, (int32)GetNetMode(), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+}
+
+void AXeniaGameMode::SpawnLootRun()
+{
+	UWorld* W = GetWorld();
+	if (!W || AXeniaVault::Get(W)) return;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto Ground = [&](const FVector2D& XY) { float Z = 0.f; const FVector D = XeniaHaul::DrySpot(W, XY, Z); FVector G; if (GroundAt(FVector2D(D.X, D.Y), G)) return G; return D; };
+	for (int32 i = 0; i < AXeniaRocketPad::NumPads; ++i)
+	{
+		const FVector At = Ground(AXeniaRocketPad::PadXY(i));
+		const FTransform T(FRotator(0, 30.f + i * 70.f, 0), At);
+		if (AXeniaRocketPad* Pd = W->SpawnActorDeferred<AXeniaRocketPad>(AXeniaRocketPad::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Pd->PadIndex = (uint8)i;
+			UGameplayStatics::FinishSpawningActor(Pd, T);
+		}
+	}
+	// the hero point of interest: the floor sits on the highest ground under the footprint, the foundation fills the rest
+	{
+		const FVector C = Ground(Xenia::Region(Xenia::XeniaVaultRegion).Center);
+		float Top = C.Z;
+		for (int32 k = 0; k < 4; ++k) { FVector G; if (GroundAt(FVector2D(C.X + (k & 1 ? 1900.f : -1900.f), C.Y + (k & 2 ? 1400.f : -1400.f)), G)) Top = FMath::Max(Top, G.Z); }
+		const FRotator R(0, -35.f, 0);
+		W->SpawnActor<AXeniaVault>(AXeniaVault::StaticClass(), FVector(C.X, C.Y, Top + 10.f), R, SP);
+	}
+	const FVector2D RuinSpots[] = { {-4200, 7600}, {7600, -2200}, {-9600, -1200}, {2600, 9800} };
+	for (int32 k = 0; k < 4; ++k)
+	{
+		const FVector At = Ground(RuinSpots[k]);
+		const FTransform T(FRotator(0, k * 53.f, 0), At + FVector(0, 0, 5.f));
+		if (AXeniaRuinKit* Rk = W->SpawnActorDeferred<AXeniaRuinKit>(AXeniaRuinKit::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			Rk->Kind = (uint8)k;
+			UGameplayStatics::FinishSpawningActor(Rk, T);
+		}
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaLootRun ready pads=%d vault=%d ruins=4"), AXeniaRocketPad::NumPads, AXeniaVault::Get(W) ? 1 : 0);
 }
 
 void AXeniaGameMode::SpawnPlanet()

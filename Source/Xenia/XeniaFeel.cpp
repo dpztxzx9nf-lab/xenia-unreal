@@ -98,13 +98,14 @@ void ApplyCameraPost(UCameraComponent* Cam)
 	P.bOverride_BloomIntensity = true; P.BloomIntensity = 0.85f;
 	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.38f;
 	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.07f, 1.07f, 1.07f, 1.f);
-	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(1.08f, 1.05f, 1.f, 1.f);
+	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(0.9f, 0.9f, 0.9f, 1.f);   // v0.11: a muted, real world; only light, loot and danger glow
 	P.bOverride_ColorGainShadows = true; P.ColorGainShadows = FVector4(0.95f, 0.98f, 1.05f, 1.f);    // cool shadows
 	P.bOverride_ColorGainHighlights = true; P.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f); // warm highlights
 	P.bOverride_WhiteTemp = true; P.WhiteTemp = 6200.f;
-	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.2f;
+	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.f;   // v0.11: clarity first: no chromatic aberration
 	P.bOverride_MotionBlurAmount = true; P.MotionBlurAmount = XeniaSettings::MotionAndShake() ? 0.4f : 0.f;
-	P.bOverride_FilmGrainIntensity = true; P.FilmGrainIntensity = 0.035f;
+	P.bOverride_FilmGrainIntensity = true; P.FilmGrainIntensity = 0.f;       // no film grain
+	P.bOverride_DepthOfFieldFocalDistance = true; P.DepthOfFieldFocalDistance = 0.f;   // no depth of field
 	P.bOverride_AmbientOcclusionIntensity = true; P.AmbientOcclusionIntensity = 0.65f;
 	Cam->PostProcessBlendWeight = 1.f;
 }

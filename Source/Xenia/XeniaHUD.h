@@ -9,6 +9,9 @@ class XENIA_API AXeniaHUD : public AHUD
 	GENERATED_BODY()
 public:
 	virtual void DrawHUD() override;
+	// v0.11 no wallhacks: the map shows only you; a name tag needs line of sight, 30 m and no smoke in between
+	static bool ShowOnMap(const class AXeniaCharacter* Viewer, const class AXeniaCharacter* Other) { return Other && Other == Viewer; }
+	static bool TagVisible(const UWorld* W, const FVector& CamLoc, const class AXeniaCharacter* Viewer, const class AXeniaCharacter* Other);
 private:
 	void DrawCentered(const FString& S, float Y, UFont* F, float Scale, const FLinearColor& C);
 	void DrawMapOverlay(class AXeniaCharacter* P, float S);

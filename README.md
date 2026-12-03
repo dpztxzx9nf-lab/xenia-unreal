@@ -44,29 +44,30 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 | E | Use the station or loot capsule you’re looking at; otherwise the mining beam (also repairs your base) |
 | V | Gun-butt melee |
 | Left Ctrl | Crouch |
-| M | Map (camps, caves, the dig site, claim sites, your loot capsule) |
+| M | Map (rocket pads, the vault, camps, caves, your loot capsule; other players aren’t shown) |
 | B | Build mode (first click claims a plot) |
 | Mouse wheel / Q (in build mode) | Pick a build piece |
 | R (in build mode) | Rotate a piece |
 | X | Remove a piece you’re aiming at |
 | F | Base menu on your plot (upgrades, repair, forge) |
+| L | Lamp on / off (it helps you see in the dark, and others see you) |
 | H | Controls card |
 | Esc | Menu (loadout, settings, main menu, quit) |
 | Controller | RT shoot, LT aim, X reload, RB beam / use, LB melee, B crouch, A jump, L3 sprint, Y interact, Start menu |
 
 ## What’s new in the latest release
 
-The current playable build is **v0.10**. Highlights:
+The current playable build is **v0.11: the loot run**. Highlights:
 
-- **A curved home world.** From the landing site you can see a real horizon — the ground and the ocean fall away on a 16 km sphere. (A later update grows this toward 64 km.)
-- **The coast and a swim.** South of the landing site is a coastline. Wade out, then swim upright (hold Space to rise). A sunken ruin with loot sits just offshore.
-- **New places for the first hour.** Inland, a mountain pass runs between two ridges. At the dig site, a cave shaft under the mesa joins Glimmer Hollow.
-- **Six guns that each feel different.** Rifle, Scattergun, Longshot bolt rifle, Wasp SMG, Arc Caster and Thumper launcher, each with its own ammo, its own reload and its own sound. See [docs/arsenal.md](docs/arsenal.md).
-- **Real ammo.** Light, heavy, shells, energy cells and rockets. Craft them, loot them, and keep an eye on your pouch.
-- **Stations you walk up to.** Press E at a Workbench, Weapon bench, Refinery, Storage Crate, Med station or loot capsule.
-- **An easy inventory.** Drag and drop, split stacks, sort, take all, and real icons for everything.
-- **Simple settings.** Invert look, sensitivity, field of view, volume sliders, subtitles and one graphics preset. Controller look is fixed.
-- Plus everything from v0.9 and v0.9.1: digging and ore, and hands-free updates. If you’re already on v0.8.1 or later, you don’t have to close anything — Xenia installs the new version when the server restarts and puts you back in the world.
+- **Get your loot home.** Load your haul onto one of two rocket pads. The engines boot for 60–120 seconds, loudly and with smoke everyone can see. Hold the pad until liftoff, because whoever holds it at liftoff gets the rocket.
+- **Fake launches** to bait raiders into your mines and turrets.
+- **The Ashfall Vault.** A big two-floor ruin with several ways in, the best loot, and a hidden portal home. Four smaller ruins are scattered around the world.
+- **Smoke, mines and turrets** to beat campers. Gunshots carry and you can tell which way they came from.
+- **Dark nights and caves.** Your lamp (L) helps you see and gives you away. The map shows only you.
+- **Weapon parts** with clear trade-offs, fitted at the Weapon bench.
+- **Hit feedback** (damage numbers, headshot ding, shield crack, kill thump) that you can tune in Settings, and a **WASTED** death screen that shows who got you.
+- **A clearer picture.** Motion blur, film grain, colour fringing and depth of field are off.
+- Plus a safer updater. See [docs/loot-run.md](docs/loot-run.md) for how it all works.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

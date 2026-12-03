@@ -36,6 +36,9 @@ namespace XeniaUpdate
 	XENIA_API int32 CompareVersions(const FString& A, const FString& B);   // <0 if A is older than B ("v0.7" == "0.7")
 	XENIA_API bool ParseLatest(const FString& Json, FString& OutTag, FString& OutZipUrl, FString& OutShaUrl);
 	XENIA_API FString ScriptPath();
+	XENIA_API FString RunnerDir();          // v0.11: %TEMP%\XeniaUpdater, outside the install folder
+	XENIA_API FString RunnerScriptPath();   // the copy of XeniaUpdate.ps1 that actually runs
+	XENIA_API bool PrepareRunner();         // copy the script there (true when it worked)
 	XENIA_API FString BuildCommandLine(const FString& Tag, const FString& ZipUrl, const FString& ShaUrl);   // all-in-one (v0.7 style) install
 	XENIA_API FString BuildCommandLineEx(const TCHAR* Mode, const FString& Tag, const FString& ZipUrl, const FString& ShaUrl, const FString& SavedDir, const FString& ArgsFile);   // Mode: "Prefetch" or "Apply"
 	XENIA_API bool IsOfficialUrl(const FString& Url);         // only github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/... (https)

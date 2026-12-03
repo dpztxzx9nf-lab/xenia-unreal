@@ -6,7 +6,7 @@
 // apply to test profiles too). Graphics quality, window mode and vsync go through UGameUserSettings.
 namespace XeniaSettings
 {
-	enum EAction : uint8 { Jump, Sprint, Beam, Build, Interact, Rotate, Remove, Help, Reload, Melee, Crouch, NumActions };
+	enum EAction : uint8 { Jump, Sprint, Beam, Build, Interact, Rotate, Remove, Help, Reload, Melee, Crouch, Lamp, NumActions };
 
 	XENIA_API const TCHAR* ActionName(int32 A);          // "Jump", "Sprint", ...
 	XENIA_API FKey DefaultKey(int32 A);
@@ -74,6 +74,16 @@ namespace XeniaSettings
 	XENIA_API void SetVolVoice(float V);
 	XENIA_API bool Subtitles();
 	XENIA_API void SetSubtitles(bool b);
+	// v0.11 hit markers: colour, size and damage numbers
+	XENIA_API int32 NumHitColors();
+	XENIA_API const TCHAR* HitColorName(int32 I);
+	XENIA_API FLinearColor HitColorValue(int32 I);
+	XENIA_API int32 HitColor();                           // default 0 (white)
+	XENIA_API void SetHitColor(int32 I);
+	XENIA_API float HitSize();                            // 0.6 .. 1.6, default 1
+	XENIA_API void SetHitSize(float V);
+	XENIA_API bool HitNumbers();                          // damage numbers, default on
+	XENIA_API void SetHitNumbers(bool b);
 	// deadzone + (look stick) response curve: raw -1..1 stick in, shaped -1..1 out, radial so diagonals stay true
 	XENIA_API FVector2D ShapeStick(const FVector2D& Raw, int32 Stick);
 	XENIA_API float CurveValue(float X, int32 Curve);     // 0..1 -> 0..1

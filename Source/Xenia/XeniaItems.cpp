@@ -1,4 +1,5 @@
 #include "XeniaItems.h"
+#include "XeniaExtract.h"
 #include "XeniaCharacter.h"
 #include "XeniaRattler.h"
 #include "XeniaGameMode.h"
@@ -74,6 +75,14 @@ void AXeniaGrenade::Explode()
 {
 	const FVector At = GetActorLocation();
 	AXeniaCharacter* By = Thrower.Get();
+	if (bSmoke)
+	{
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GetWorld()->SpawnActor<AXeniaSmoke>(AXeniaSmoke::StaticClass(), At, FRotator::ZeroRotator, SP);
+		UE_LOG(LogXeniaItems, Log, TEXT("XeniaItem smoke pop by=%s at=%s"), By ? *By->DisplayName() : TEXT("-"), *At.ToCompactString());
+		Destroy();
+		return;
+	}
 	AController* Inst = By ? By->GetController() : nullptr;
 	int32 Hits = 0;
 	auto Blast = [&](AActor* A, const FVector& P)
