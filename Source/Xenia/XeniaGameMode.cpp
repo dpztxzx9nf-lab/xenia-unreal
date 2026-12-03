@@ -69,7 +69,7 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV21Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPerfTour"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV21Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaMatterTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPerfTour"));
 	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
@@ -348,16 +348,17 @@ void AXeniaGameMode::SpawnVoxelField()
 	AXeniaVoxelField* V = GetWorld()->SpawnActor<AXeniaVoxelField>(AXeniaVoxelField::StaticClass(), FTransform::Identity, SP);
 	if (!V) return;
 	UXeniaSave* S = UXeniaSave::Get();
-	if (S && (S->VoxelWorld.Seed != 0 || S->VoxelWorld.Edits.Num() > 0))
+	if (S && V->CompatibleSave(S->VoxelWorld))
 	{
 		V->LoadSave(S->VoxelWorld);
 		return;
 	}
-	FVector G;
-	GroundAt(FVector2D(5200.f, 400.f), G);
-	const float Cell = (float)AXeniaVoxelField::CellCm;
-	const FVector Origin(5200.f - 0.5f * AXeniaVoxelField::SX * Cell, 400.f - 0.5f * AXeniaVoxelField::SY * Cell, G.Z);
-	V->Setup(Origin, 41771);
+	if (S && V->CompatibleSave(S->VoxelWorld))
+	{
+		V->LoadSave(S->VoxelWorld);
+		return;
+	}
+	V->SetupAroundLanding(41771);
 	if (S) { V->WriteSave(S->VoxelWorld); UXeniaSave::MarkDirty(); }
 }
 

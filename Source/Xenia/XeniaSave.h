@@ -5,7 +5,7 @@
 #include "XeniaObjects.h"
 #include "XeniaSave.generated.h"
 
-// v0.9: one edited cell in the starter dig site (index into the voxel field, new material)
+// v0.22: one edited cell (index into the voxel field, new material). Grouped by area on save.
 USTRUCT()
 struct FXeniaVoxelEdit
 {
@@ -15,12 +15,25 @@ struct FXeniaVoxelEdit
 };
 
 USTRUCT()
+struct FXeniaAreaEdits
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 AX = 0;
+	UPROPERTY() int32 AY = 0;
+	UPROPERTY() TArray<FXeniaVoxelEdit> Edits;
+};
+
+USTRUCT()
 struct FXeniaVoxelSave
 {
 	GENERATED_BODY()
 	UPROPERTY() int32 Seed = 0;
 	UPROPERTY() FVector Origin = FVector::ZeroVector;
+	UPROPERTY() int32 SX = 0;
+	UPROPERTY() int32 SY = 0;
+	UPROPERTY() int32 SZ = 0;
 	UPROPERTY() TArray<FXeniaVoxelEdit> Edits;
+	UPROPERTY() TArray<FXeniaAreaEdits> Areas;
 };
 
 // v0.12 raid alerts: one finished Rattler raid on the base (kept for a day, shown to whoever was away)

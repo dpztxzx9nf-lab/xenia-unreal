@@ -173,7 +173,7 @@ void AXeniaV08Test::Tick(float Dt)
 	case 5:
 	{
 		if (!D) { Step = 1000; return; }
-		// the loot capsule: everything but the insured slot 1 goes in it
+		// the loot capsule: everything you carry goes in it
 		D->Inv[1] = Xenia::MakeItem(Xenia::IT_Shield, 3); D->Inv[1].Uid = XeniaItems::NewUid();
 		D->Inv[7] = Xenia::MakeItem(Xenia::IT_Stim, 2); D->Inv[7].Uid = XeniaItems::NewUid();
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -181,7 +181,7 @@ void AXeniaV08Test::Tick(float Dt)
 		AXeniaBag* B = GetWorld()->SpawnActor<AXeniaBag>(AXeniaBag::StaticClass(), FTransform(P->GetActorLocation() - FVector(0, 0, 90)), SP);
 		if (!B) { Check(TEXT("capsule_spawn"), false, TEXT("")); Step = 6; return; }
 		D->MoveItemsToCapsule(B);
-		Check(TEXT("capsule_keeps_insured_slot"), D->Inv[0].Kind == Xenia::IT_Gun && D->Inv[1].IsEmpty() && D->Inv[7].IsEmpty() && B->Items.Num() >= 3 && B->NumItems == B->Items.Num(), FString::Printf(TEXT("capsule=%d %s"), B->Items.Num(), *InvText(D)));
+		Check(TEXT("capsule_drops_everything"), D->Inv[0].IsEmpty() && D->Inv[1].IsEmpty() && D->Inv[7].IsEmpty() && B->Items.Num() >= 4 && B->NumItems == B->Items.Num(), FString::Printf(TEXT("capsule=%d %s"), B->Items.Num(), *InvText(D)));
 		B->Owner = D; B->OwnerName = TEXT("Dummy"); B->bPvPDrop = true;
 		const AXeniaGameState* G2 = GetWorld()->GetGameState<AXeniaGameState>();
 		B->ExpireAt = (G2 ? G2->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds()) + 60.f;

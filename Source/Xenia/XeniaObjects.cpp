@@ -271,10 +271,10 @@ void UXeniaObjects::Break(FSet& S, int32 Set, int32 Index, AXeniaCharacter* By, 
 		{
 			const FVector Off = FMath::VRand() * R * 0.5f + FVector(0, 0, R * 0.6f);
 			const FVector Imp = Normal * 250.f + FMath::VRand() * 220.f + FVector(0, 0, 260.f);
-			if (AXeniaDebris* D = AXeniaDebris::SpawnChunk(GetWorld(), At + Off, K.ChunkMat, Imp)) D->MakePickup(K.Tier);
+			if (AXeniaDebris* D = AXeniaDebris::SpawnChunk(GetWorld(), At + Off, K.ChunkMat, Imp)) D->MakePickupMat(XeniaMatter::FromObjectKind(S.Kind));
 		}
 	}
-	else if (By) By->AddOre(2, K.Tier);   // plants and trees: the last armful comes with the harvest
+	else if (By) GiveMatter(By, S.Kind, 2);   // plants and trees: the last armful comes with the harvest
 	UE_LOG(LogXeniaObj, Log, TEXT("XeniaObjects broke %s set=%s idx=%d by=%s at=%s"), K.Name, *S.Name, Index, By ? *By->DisplayName() : TEXT("-"), *At.ToCompactString());
 }
 
@@ -300,7 +300,7 @@ bool UXeniaObjects::Damage(UInstancedStaticMeshComponent* C, int32 Index, float 
 	{
 		St->Bank += A;
 		const int32 Gain = FMath::FloorToInt(St->Bank / K.YieldEvery);
-		if (Gain > 0) { St->Bank -= Gain * K.YieldEvery; By->AddOre(Gain, K.Tier); }
+		if (Gain > 0) { St->Bank -= Gain * K.YieldEvery; GiveMatter(By, S->Kind, Gain); }
 	}
 	if (St->Hp <= 0.f)
 	{
@@ -387,6 +387,7 @@ void UXeniaObjects::SaveNow()
 
 void UXeniaObjects::Tick(float Dt)
 {
+	TickFire(Dt);
 	UWorld* W = GetWorld();
 	if (!W || !W->HasBegunPlay()) return;
 	// visuals that could not be applied yet (the component or its instances were built later)

@@ -1,4 +1,8 @@
 #include "XeniaVoxels.h"
+#include "XeniaMatter.h"
+#include "XeniaPlanet.h"
+#include "XeniaWorld.h"
+#include "XeniaItems.h"
 #include "XeniaPhysics.h"
 #include "XeniaAssetHub.h"
 #include "XeniaBase.h"
@@ -27,34 +31,17 @@ AXeniaVoxelField* AXeniaVoxelField::Get(const UWorld* W)
 
 int32 AXeniaVoxelField::OreTierOfVoxel(uint8 M)
 {
-	switch (M)
-	{
-	case Ferrite: return 0;
-	case Cobaltine: return 1;
-	case Emberite: return 2;
-	case Voidstone: return 3;
-	default: return -1;
-	}
+	return XeniaMatter::Info(M).OreTier;
 }
 
 int32 AXeniaVoxelField::VoxelHP(uint8 M)
 {
-	static const int32 H[] = { 0, 80, 160, 200, 280, 360, 450 };
-	return H[FMath::Clamp((int32)M, 0, NumMats - 1)];
+	return XeniaMatter::HP(M);
 }
 
 FLinearColor AXeniaVoxelField::VoxelColor(uint8 M)
 {
-	switch (M)
-	{
-	case Dirt: return FLinearColor(0.42f, 0.28f, 0.16f);
-	case Stone: return FLinearColor(0.22f, 0.20f, 0.26f);
-	case Ferrite: return Xenia::OreColor(0);
-	case Cobaltine: return Xenia::OreColor(1);
-	case Emberite: return Xenia::OreColor(2);
-	case Voidstone: return Xenia::OreColor(3);
-	default: return FLinearColor::Black;
-	}
+	return XeniaMatter::Color(M);
 }
 
 AXeniaVoxelField::AXeniaVoxelField()
@@ -69,23 +56,6 @@ AXeniaVoxelField::AXeniaVoxelField()
 	Beacon->SetupAttachment(Root);
 	Beacon->SetIntensity(0.f);
 	Beacon->SetCastShadows(false);
-	const int32 NX = (SX + Chunk - 1) / Chunk, NY = (SY + Chunk - 1) / Chunk, NZ = (SZ + Chunk - 1) / Chunk;
-	ChunkMeshes.SetNum(NX * NY * NZ);
-	for (int32 z = 0; z < NZ; ++z)
-		for (int32 y = 0; y < NY; ++y)
-			for (int32 x = 0; x < NX; ++x)
-			{
-				const int32 Id = x + NX * (y + NY * z);
-				UProceduralMeshComponent* M = CreateDefaultSubobject<UProceduralMeshComponent>(*FString::Printf(TEXT("Vox%d_%d_%d"), x, y, z));
-				M->SetupAttachment(Root);
-				M->SetCanEverAffectNavigation(false);
-				M->SetCastShadow(true);
-				M->bUseAsyncCooking = true;
-				M->SetCollisionObjectType(ECC_WorldStatic);
-				M->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-				M->SetCollisionResponseToAllChannels(ECR_Block);
-				ChunkMeshes[Id] = M;
-			}
 	MatMI.SetNum(NumMats);
 	Tags.Add(TEXT("Xenia"));
 }
@@ -119,6 +89,8 @@ void AXeniaVoxelField::EndPlay(const EEndPlayReason::Type Reason)
 void AXeniaVoxelField::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	if (!bHidGround && bGenerated) { HideFakeGround(); bHidGround = true; }
+	TickFire(Dt);
 	if (PersistT > 0.f && (PersistT -= Dt) <= 0.f && HasAuthority())
 	{
 		if (UXeniaSave* S = UXeniaSave::Get()) { WriteSave(S->VoxelWorld); UXeniaSave::MarkDirty(); }
@@ -129,13 +101,13 @@ void AXeniaVoxelField::Tick(float Dt)
 
 void AXeniaVoxelField::Setup(const FVector& InOrigin, int32 InSeed)
 {
+	EnsureMeshes();
 	OriginRep = InOrigin;
 	SeedRep = InSeed == 0 ? 7919 : InSeed;
 	Edits.Reset();
 	AppliedEdits = 0;
 	Generate();
 	bPlaced = 1;
-	BuildBeacon();
 	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
 	RemeshDirty(999);
 	UE_LOG(LogXeniaVox, Log, TEXT("XeniaVox setup seed=%d origin=%s solids=%d ore=%d,%d,%d,%d"), SeedRep, *OriginRep.ToCompactString(),
@@ -144,14 +116,18 @@ void AXeniaVoxelField::Setup(const FVector& InOrigin, int32 InSeed)
 
 void AXeniaVoxelField::LoadSave(const FXeniaVoxelSave& S)
 {
+	EnsureMeshes();
 	OriginRep = S.Origin;
 	SeedRep = S.Seed == 0 ? 7919 : S.Seed;
 	Edits = S.Edits;
+	if (Edits.Num() == 0 && S.Areas.Num() > 0)
+	{
+		for (const FXeniaAreaEdits& A : S.Areas) Edits.Append(A.Edits);
+	}
 	AppliedEdits = 0;
 	Generate();
 	ApplyEditsFrom(0);
 	bPlaced = 1;
-	BuildBeacon();
 	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
 	RemeshDirty(999);
 	UE_LOG(LogXeniaVox, Log, TEXT("XeniaVox loaded seed=%d edits=%d solids=%d"), SeedRep, Edits.Num(), CountMat(Dirt) + CountMat(Stone) + CountMat(Ferrite) + CountMat(Cobaltine) + CountMat(Emberite) + CountMat(Voidstone));
@@ -161,15 +137,34 @@ void AXeniaVoxelField::WriteSave(FXeniaVoxelSave& Out) const
 {
 	Out.Seed = SeedRep;
 	Out.Origin = OriginRep;
+	Out.SX = SX; Out.SY = SY; Out.SZ = SZ;
 	Out.Edits = Edits;
+	Out.Areas.Reset();
+	const int32 Tile = AXeniaVoxelField::Area;
+	TMap<int32, int32> Idx;
+	for (const FXeniaVoxelEdit& E : Edits)
+	{
+		const int32 A = AreaOfIndex(E.I);
+		if (A < 0) continue;
+		int32* Slot = Idx.Find(A);
+		if (!Slot)
+		{
+			FXeniaAreaEdits TileS;
+			int32 X, Y, Z;
+			Coords(E.I, X, Y, Z);
+			TileS.AX = X / Tile; TileS.AY = Y / Tile;
+			Slot = &Idx.Add(A, Out.Areas.Add(TileS));
+		}
+		Out.Areas[*Slot].Edits.Add(E);
+	}
 }
 
 void AXeniaVoxelField::OnRep_Placed()
 {
 	if (!bPlaced || bGenerated) { if (bGenerated) ApplyEditsFrom(AppliedEdits); return; }
+	EnsureMeshes();
 	Generate();
 	ApplyEditsFrom(0);
-	BuildBeacon();
 	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
 }
 
@@ -249,32 +244,40 @@ void AXeniaVoxelField::Generate()
 {
 	Cells.SetNumZeroed(SX * SY * SZ);
 	CellHP.Reset();
+	Burning.Reset();
+	AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
 	FRandomStream R(SeedRep);
 	auto Hash = [&](int32 X, int32 Y, int32 Z, int32 S) -> uint32
 	{
 		uint32 H = (uint32)(X * 73856093) ^ (uint32)(Y * 19349663) ^ (uint32)(Z * 83492791) ^ (uint32)(S * 39916801);
 		H ^= H >> 13; H *= 1274126177u; return H;
 	};
+	const float Cell = (float)CellCm;
 	for (int32 Y = 0; Y < SY; ++Y)
 		for (int32 X = 0; X < SX; ++X)
 		{
-			const float NX = (X - (SX - 1) * 0.5f) / (SX * 0.5f);
-			const float NY = (Y - (SY - 1) * 0.5f) / (SY * 0.5f);
-			const float Rad = FMath::Sqrt(NX * NX + NY * NY);
-			const float Edge = FMath::Clamp(1.f - FMath::Max(0.f, Rad - 0.55f) / 0.5f, 0.f, 1.f);
-			const float N = FMath::PerlinNoise2D(FVector2D(X * 0.13f + SeedRep * 0.001f, Y * 0.13f));
-			int32 H = FMath::RoundToInt((7.f + (N * 0.5f + 0.5f) * 10.f) * Edge);
-			H = FMath::Clamp(H, 0, SZ - 1);
+			const float WX = OriginRep.X + (X + 0.5f) * Cell;
+			const float WY = OriginRep.Y + (Y + 0.5f) * Cell;
+			const float Surface = Pl ? Pl->LandZ(WX, WY) : (OriginRep.Z + 8.f * Cell);
+			int32 H = FMath::FloorToInt((Surface - OriginRep.Z) / Cell);
+			H = FMath::Clamp(H, 1, SZ - 1);
 			for (int32 Z = 0; Z < H; ++Z)
 			{
 				const int32 Depth = H - 1 - Z;
-				uint8 M = Depth <= 1 ? Dirt : Stone;
+				uint8 M = Bedrock;
+				if (Z == 0) M = Bedrock;
+				else if (Pl && Surface < Pl->SeaZ(WX, WY) - 20.f && Depth <= 1) M = Sand;
+				else if (Depth <= 1) M = Dirt;
+				else M = Stone;
 				const uint32 Hv = Hash(X, Y, Z, SeedRep);
 				const float Chance = (Hv % 1000) / 1000.f;
-				if (Depth >= 14 && Chance < 0.045f) M = Voidstone;
-				else if (Depth >= 10 && Chance < 0.07f) M = Emberite;
-				else if (Depth >= 5 && Chance < 0.10f) M = Cobaltine;
-				else if (Depth >= 1 && Chance < 0.14f) M = Ferrite;
+				if (Z > 0)
+				{
+					if (Depth >= 14 && Chance < 0.045f) M = Voidstone;
+					else if (Depth >= 10 && Chance < 0.07f) M = Emberite;
+					else if (Depth >= 5 && Chance < 0.10f) M = Cobaltine;
+					else if (Depth >= 1 && Chance < 0.14f) M = Ferrite;
+				}
 				Cells[IXYZ(X, Y, Z)] = M;
 			}
 		}
@@ -320,15 +323,6 @@ void AXeniaVoxelField::PersistSoon()
 	if (PersistT <= 0.f) PersistT = 2.f;
 }
 
-void AXeniaVoxelField::BuildBeacon()
-{
-	if (!Beacon) return;
-	Beacon->SetWorldLocation(OriginRep + FVector(SX * CellCm * 0.5f, SY * CellCm * 0.5f, SZ * CellCm * 0.85f));
-	Beacon->SetLightColor(FLinearColor(0.35f, 0.95f, 1.f));
-	Beacon->SetIntensity(6000.f);
-	Beacon->SetAttenuationRadius(1800.f);
-	Beacon->SetVisibility(true);
-}
 
 bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, float MaxDist, int32& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const
 {
@@ -425,7 +419,7 @@ bool AXeniaVoxelField::ServerBeam(AXeniaCharacter* Who, const FVector& Start, co
 
 bool AXeniaVoxelField::DigIndex(int32 Index, AXeniaCharacter* Who, float Damage, bool bForce)
 {
-	if (!HasAuthority() || !Cells.IsValidIndex(Index) || Cells[Index] == Air) return false;
+	if (!HasAuthority() || !Cells.IsValidIndex(Index) || !XeniaMatter::IsDiggable(Cells[Index])) return false;
 	const uint8 M = Cells[Index];
 	const FVector At = CellCenter(Index);
 	if (const AXeniaBase* B = AXeniaBase::Get(GetWorld()))
@@ -451,7 +445,13 @@ bool AXeniaVoxelField::DigIndex(int32 Index, AXeniaCharacter* Who, float Damage,
 	MulticastCell(Index, Air);
 	NotifyNoise(At, Who, M);
 	PersistSoon();
-	if (Tier >= 0 && Who && !Who->bIsBot) Who->AddOre(1, Tier);
+	if (Who && !Who->bIsBot)
+	{
+		const XeniaMatter::FInfo& Inf = XeniaMatter::Info(M);
+		if (Inf.YieldItem) Who->AddGathered(Inf.YieldItem, Inf.YieldCount, TEXT("dig"));
+	}
+	CollapseUnsupported();
+	if (UXeniaObjects* O = UXeniaObjects::Get(this)) O->CheckSupportAround(At, 600.f);
 	if (UWorld* W = GetWorld())
 	{
 		AXeniaFX::Burst(W, At, VoxelColor(M), 40.f, 0.2f, 3);
@@ -499,9 +499,10 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		if (X < 0 || Y < 0 || Z < 0 || X >= SX || Y >= SY || Z >= SZ) return Air;
 		return Cells[IXYZ(X, Y, Z)];
 	};
-	// one section per material (1..NumMats-1)
-	for (uint8 Mat = Dirt; Mat < NumMats; ++Mat)
+	// one section per solid material
+	for (uint8 Mat = 1; Mat < NumMats; ++Mat)
 	{
+		if (!XeniaMatter::IsSolid(Mat)) continue;
 		TArray<FVector> Verts;
 		TArray<int32> Tris;
 		TArray<FVector> Norms;

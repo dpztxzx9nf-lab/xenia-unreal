@@ -41,6 +41,9 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Dead) bool bDead = false;
 	UPROPERTY(ReplicatedUsing = OnRep_Ore) int32 Ore = 0;   // value of everything mined this match
 	UPROPERTY(Replicated) int32 OreCount[4] = { 0, 0, 0, 0 };   // units per tier (Xenia::OreName)
+	UPROPERTY(Replicated) int32 WoodCount = 0;
+	UPROPERTY(Replicated) int32 StoneCount = 0;
+	void AddGathered(int32 Kind, int32 N, const TCHAR* Why);   // v0.22: wood, stone or ore from the material table
 	UPROPERTY(Replicated) int32 Kills = 0;     // Rattlers
 	UPROPERTY(Replicated) int32 Deaths = 0;
 	UPROPERTY(ReplicatedUsing = OnRep_Loadout) FXeniaLoadout Loadout;
@@ -114,7 +117,7 @@ public:
 
 
 	// --- v0.8 real items. The server owns the inventory; the owner's PC gets a copy for the hotbar and Tab screen.
-	UPROPERTY(Replicated) TArray<FXeniaItem> Inv;            // [0..5] hotbar (slot 1 = Inv[0] is insured), then the backpack (owner only)
+	UPROPERTY(Replicated) TArray<FXeniaItem> Inv;            // [0..5] hotbar, then the backpack (owner only). Death drops all of it.
 	UPROPERTY(Replicated) TArray<FXeniaItem> Stash;          // the Storage Crate at base (owner only)
 	UPROPERTY(Replicated) TArray<FXeniaItem> Blueprint;      // saved loadout the Gear Bench restocks (owner only)
 	UPROPERTY(Replicated) uint8 HotSel = 0;                  // selected hotbar slot

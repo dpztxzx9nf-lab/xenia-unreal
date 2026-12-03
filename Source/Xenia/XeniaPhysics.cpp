@@ -5,6 +5,7 @@
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaTypes.h"
+#include "XeniaItems.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -216,7 +217,7 @@ void AXeniaDebris::Tick(float Dt)
 		Destroy();
 		return;
 	}
-	if (YieldTier >= 0 && Mesh && Life < 89.f)   // a second of grace so the burst can scatter first
+	if (IsPickup() && Mesh && Life < 89.f)   // a second of grace so the burst can scatter first
 	{
 		const FVector Loc = Mesh->GetComponentLocation();
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
@@ -224,8 +225,9 @@ void AXeniaDebris::Tick(float Dt)
 			AXeniaCharacter* P = *It;
 			if (P->bDead || P->bIsBot || !P->IsPlayerControlled() || P->Vehicle) continue;
 			if (FVector::DistSquared(P->GetActorLocation(), Loc) > 160.f * 160.f) continue;
-			P->AddOre(1, YieldTier);
-			UE_LOG(LogXeniaPhys, Log, TEXT("XeniaDebris pickup tier=%d by=%s"), YieldTier, *P->DisplayName());
+			if (YieldItem) P->AddGathered(YieldItem, 1, TEXT("chunk"));
+			else P->AddOre(1, YieldTier);
+			UE_LOG(LogXeniaPhys, Log, TEXT("XeniaDebris pickup item=%d tier=%d by=%s"), YieldItem, YieldTier, *P->DisplayName());
 			Destroy();
 			return;
 		}
@@ -241,6 +243,14 @@ void AXeniaDebris::Tick(float Dt)
 }
 
 void AXeniaDebris::MakePickup(int32 Tier) { YieldTier = Tier; Life = 90.f; }
+
+void AXeniaDebris::MakePickupMat(uint8 InMat)
+{
+	const XeniaMatter::FInfo& I = XeniaMatter::Info(InMat);
+	YieldItem = I.YieldItem;
+	YieldTier = I.OreTier;
+	Life = 90.f;
+}
 
 AXeniaDebris* AXeniaDebris::SpawnChunk(UWorld* W, const FVector& At, uint8 Mat, const FVector& Impulse)
 {

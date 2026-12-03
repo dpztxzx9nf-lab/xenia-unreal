@@ -1112,7 +1112,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 		const bool bHot = i < Xenia::HotSlots;
 		TSharedPtr<SItemSlot> W;
 		SAssignNew(W, SItemSlot).Src(SrcInv).Index(i).Item(It).Size(Size).bSelected(InvPick == i).bHeld(bHot && i == P->HotSel)
-			.Corner(bHot ? FString::Printf(TEXT("%d%s"), i + 1, i == Xenia::InsuredSlot ? TEXT(" INS") : TEXT("")) : FString());
+			.Corner(bHot ? FString::Printf(TEXT("%d"), i + 1) : FString());
 		W->OnDropped = [this, WP, i](uint8 Src, int32 From)
 		{
 			if (!WP.IsValid()) return;

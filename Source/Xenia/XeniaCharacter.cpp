@@ -158,6 +158,8 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaCharacter, bDead);
 	DOREPLIFETIME(AXeniaCharacter, Ore);
 	DOREPLIFETIME(AXeniaCharacter, OreCount);
+	DOREPLIFETIME(AXeniaCharacter, WoodCount);
+	DOREPLIFETIME(AXeniaCharacter, StoneCount);
 	DOREPLIFETIME(AXeniaCharacter, Kills);
 	DOREPLIFETIME(AXeniaCharacter, Deaths);
 	DOREPLIFETIME(AXeniaCharacter, Loadout);
@@ -984,6 +986,24 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
 void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim, bool bInAds) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; bRemoteAds = bInAds; }
 
+void AXeniaCharacter::AddGathered(int32 Kind, int32 N, const TCHAR* Why)
+{
+	if (N <= 0) return;
+	if (Xenia::IsOreItem(Kind)) { AddOre(N, Xenia::OreTierOfItem(Kind)); return; }
+	if (Kind == Xenia::IT_Wood) WoodCount += N;
+	else if (Kind == Xenia::IT_Stone) StoneCount += N;
+	if (bIsBot || !IsPlayerControlled() || !bItems) return;
+	int32 Left = N;
+	const int32 Stack = Xenia::ItemStack(Kind);
+	while (Left > 0)
+	{
+		const int32 Put = FMath::Min(Left, Stack);
+		FXeniaItem It = Xenia::MakeItem(Kind, Put);
+		It.Uid = XeniaItems::NewUid();
+		if (!AddItem(It, Why)) break;
+		Left -= Put;
+	}
+}
 void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 {
 	Tier = FMath::Clamp(Tier, 0, Xenia::NumOreTiers - 1);
@@ -1204,7 +1224,7 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 		// v0.12 death rules, spelled out: what went into your loot capsule, what you keep
 		FString Lost = bProt ? TEXT("nothing (new-player protection)") : (Dropped.IsEmpty() ? TEXT("nothing - you weren't carrying anything") : Dropped + TEXT(" - in your loot capsule where you fell (5:00)"));
 		FString Kept = TEXT("your base, banked ore and Storage Crate");
-		if (bItems && Inv.IsValidIndex(0) && !Inv[0].IsEmpty()) Kept = Xenia::ItemLabel(Inv[0]) + TEXT(" (slot 1 is insured), ") + Kept;
+		// v0.22: nothing carried is kept on death; only the base stash is safe.
 		ClientDeathSummary(Lost, Kept);
 	}
 	bFiring = bBeam = false; bBeamOn = false;
@@ -1258,9 +1278,9 @@ void AXeniaCharacter::Respawn()
 	TeleportForRespawn(Loc, Yaw);
 	if (bItems)
 	{
-		// back with whatever you kept: slot 1 (insured) first, else the first gun you still have
+		// back with the first gun still in the hotbar, if any (death dropped the rest)
 		int32 Pick = 0;
-		if (!(Inv.IsValidIndex(0) && Inv[0].Kind == Xenia::IT_Gun)) for (int32 i = 1; i < Xenia::HotSlots; ++i) if (Inv.IsValidIndex(i) && Inv[i].Kind == Xenia::IT_Gun) { Pick = i; break; }
+		for (int32 i = 0; i < Xenia::HotSlots; ++i) if (Inv.IsValidIndex(i) && Inv[i].Kind == Xenia::IT_Gun) { Pick = i; break; }
 		EquipSlot(Pick);
 		EnsureStarterAmmo(true);
 	}
@@ -3024,12 +3044,12 @@ int32 AXeniaCharacter::RestoreInv(bool bDeath)
 
 void AXeniaCharacter::MoveItemsToCapsule(AXeniaBag* Bag)
 {
-	// v0.8: everything you carry goes in the loot capsule, except the insured slot 1
+	// v0.22: everything you carry goes in the loot capsule. Nothing is insured.
 	if (!Bag) return;
 	SyncHeldMag();
 	for (int32 i = 0; i < Inv.Num(); ++i)
 	{
-		if (i == Xenia::InsuredSlot || Inv[i].IsEmpty()) continue;
+		if (Inv[i].IsEmpty()) continue;
 		Bag->Items.Add(Inv[i]);
 		XeniaItems::Log(this, TEXT("death_drop"), Inv[i], FString::Printf(TEXT("pvp=%d"), bPvPDeath ? 1 : 0));
 		Inv[i] = FXeniaItem();

@@ -55,7 +55,10 @@ public:
 	// v0.21: a chunk of a broken world object. It lies around for a while; walk over it to pick it up (one ore of
 	// this tier), or shove it around - it is a real Chaos body.
 	void MakePickup(int32 Tier);
+	void MakePickupMat(uint8 Mat);
 	int32 YieldTier = -1;
+	int32 YieldItem = 0;
+	bool IsPickup() const { return YieldItem != 0 || YieldTier >= 0; }
 
 private:
 	void ApplyLook();

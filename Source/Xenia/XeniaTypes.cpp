@@ -260,7 +260,7 @@ FString Xenia::ServerAddressFallback()
 const TCHAR* Xenia::ItemName(int32 K)
 {
 	static const TCHAR* N[NumItemKinds] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover"), TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone"),
-		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag"), TEXT("Raw Meat"), TEXT("Hide"), TEXT("Glass Shard"), TEXT("Stalkhorn Horn") };
+		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag"), TEXT("Raw Meat"), TEXT("Hide"), TEXT("Glass Shard"), TEXT("Stalkhorn Horn"), TEXT("Wood"), TEXT("Stone") };
 	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
 }
 
@@ -273,7 +273,7 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_Shield: return TEXT("+25 shield (max 50) over 1.5 s. Shields soak damage first. Stacks to 4.");
 	case IT_Grenade: return TEXT("Throw: explodes after 2 s, hurts Rattlers (and players outside the safe zone). Stacks to 4.");
 	case IT_Cover: return TEXT("Drops a 3 m wall in front of you for 90 s. Stops bullets and acid. Stacks to 2.");
-	case IT_Gun: return TEXT("A real gun: it drops if you go down (unless it's in slot 1).");
+	case IT_Gun: return TEXT("A real gun: it drops if you go down.");
 	case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone:
 		return TEXT("Mined from the ground. Banks automatically when you walk onto your plot, or store it in a crate. Stacks to 50.");
 	case IT_AmmoLight: return TEXT("For the VX-9 Rifle and the Wasp SMG. Goes in your ammo pouch; drops if you go down.");
@@ -290,13 +290,15 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_Hide: return TEXT("A tough animal hide. Banks at your plot as 3 Ferrite each (or ride a rocket home). Stacks to 10.");
 	case IT_Shard: return TEXT("A crystal shard off a Glassback's back. Banks at your plot as 2 Cobaltine each. Stacks to 10.");
 	case IT_Horn: return TEXT("A Stalkhorn's horn: proof you hunted the hunter. Banks at your plot as 2 Emberite each. Stacks to 5.");
+	case IT_Wood: return TEXT("Wood from a tree, brush or timber. Used to build and it burns. Stacks to 50.");
+	case IT_Stone: return TEXT("Stone dug from the ground or broken from rock. Stacks to 50.");
 	default: return TEXT("");
 	}
 }
 
 int32 Xenia::ItemStack(int32 K)
 {
-	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Bedroll: return 1; case IT_Meat: return 5; case IT_Hide: return 10; case IT_Shard: return 10; case IT_Horn: return 5; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
+	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Bedroll: return 1; case IT_Meat: return 5; case IT_Hide: return 10; case IT_Shard: return 10; case IT_Horn: return 5; case IT_Wood: case IT_Stone: case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
 	case IT_AmmoLight: return 120; case IT_AmmoHeavy: return 30; case IT_AmmoShells: return 32; case IT_AmmoCells: return 12; case IT_AmmoRockets: return 6; default: return 1; }
 }
 
@@ -370,6 +372,8 @@ FLinearColor Xenia::ItemColor(const FXeniaItem& It)
 	case IT_Hide: return FLinearColor(0.85f, 0.62f, 0.38f);
 	case IT_Shard: return FLinearColor(0.35f, 0.95f, 1.f);
 	case IT_Horn: return FLinearColor(0.95f, 0.88f, 0.7f);
+	case IT_Wood: return FLinearColor(0.55f, 0.32f, 0.14f);
+	case IT_Stone: return FLinearColor(0.45f, 0.42f, 0.38f);
 	default: return FLinearColor(1, 1, 1, 0.3f);
 	}
 }

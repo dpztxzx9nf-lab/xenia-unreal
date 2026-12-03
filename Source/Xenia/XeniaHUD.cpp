@@ -190,7 +190,7 @@ void AXeniaHUD::DrawHUD()
 				}
 				if (It.Count > 1) DrawText(FString::Printf(TEXT("x%d"), It.Count), FLinearColor(1.f, 0.85f, 0.35f), X + SW - 30 * S, HY + 40 * S, Med, S * 0.85f);
 			}
-			DrawText(FString::Printf(TEXT("%d"), i + 1), i == Xenia::InsuredSlot ? FLinearColor(0.3f, 0.95f, 1.f) : FLinearColor(1, 1, 1, 0.6f), X + 5 * S, HY + 2 * S, Med, S * 0.75f);
+			DrawText(FString::Printf(TEXT("%d"), i + 1), FLinearColor(1, 1, 1, 0.6f), X + 5 * S, HY + 2 * S, Med, S * 0.75f);
 		}
 		DrawCentered(TEXT("Tab  INVENTORY"), HY - 22 * S, Med, S * 0.75f, FLinearColor(1, 1, 1, 0.45f));
 		// v0.10 E-to-use: what you're looking at

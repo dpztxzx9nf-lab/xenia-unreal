@@ -4,7 +4,7 @@
 #include "XeniaV08Test.generated.h"
 
 // v0.8 automated checks (-XeniaV08Test, standalone, -userdir isolated): real items (starter kit, hotbar, stacking,
-// backpack full), heals / shield / grenade, new-player protection, the loot capsule (insured slot, PvP loot, sealing
+// backpack full), heals / shield / grenade, new-player protection, the loot capsule (everything carried drops, PvP loot, sealing
 // home), Storage Crate + Gear Bench, gun magazines on hotbar swaps, the item log, RPC rate limit and admin commands.
 // Logs "XeniaV08Test PASS/FAIL <check> <detail>" and "XeniaV08Test DONE pass=N fail=M"; -XeniaV06Quit exits afterwards.
 UCLASS()

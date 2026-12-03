@@ -94,7 +94,7 @@ struct FXeniaLedger
 	UPROPERTY() int64 LastSeenUnix = 0;
 	// v0.8 real items
 	UPROPERTY() bool bItemsInit = false;           // got the one-time starter kit
-	UPROPERTY() TArray<FXeniaItem> Inv;            // [0..5] hotbar (slot 1 is insured), then the backpack
+	UPROPERTY() TArray<FXeniaItem> Inv;            // [0..5] hotbar, then the backpack. Nothing is insured; death drops everything carried.
 	UPROPERTY() TArray<FXeniaItem> Stash;          // the Storage Crate at base
 	UPROPERTY() TArray<FXeniaItem> Blueprint;      // saved loadout (hotbar template) the Gear Bench restocks
 	UPROPERTY() int32 PackSlots = 4;
@@ -214,7 +214,7 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, NumItemKinds };   // v0.15: wildlife harvest at the end (saves keep their numbers)
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, IT_Wood, IT_Stone, NumItemKinds };   // wood/stone appended so older saves keep their numbers
 	inline bool IsAmmoItem(int32 K) { return K >= IT_AmmoLight && K <= IT_AmmoRockets; }
 	inline int32 AmmoOfItem(int32 K) { return IsAmmoItem(K) ? K - IT_AmmoLight : -1; }
 	inline int32 ItemOfAmmo(int32 A) { return IT_AmmoLight + FMath::Clamp(A, 0, (int32)NumAmmo - 1); }
@@ -237,7 +237,7 @@ namespace Xenia
 	constexpr int32 BasePack = 4;
 	constexpr int32 MaxPack = 10;
 	constexpr int32 MaxStash = 60;
-	constexpr int32 InsuredSlot = 0;          // hotbar slot 1 never drops
+	// v0.22: there is no insured slot. Death drops everything you carry; only the base stash is safe.
 	constexpr float ProtectSeconds = 3600.f;  // new players: first hour of play
 	constexpr float MaxShield = 50.f;
 	XENIA_API const TCHAR* ItemName(int32 Kind);

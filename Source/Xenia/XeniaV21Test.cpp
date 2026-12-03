@@ -240,6 +240,8 @@ void AXeniaV21Test::Tick(float Dt)
 	// ---------------------------------------------------------------- v0.21 the real world
 	UXeniaObjects* O = UXeniaObjects::Get(this);
 	auto OreSum = [&]() { return P->OreCount[0] + P->OreCount[1] + P->OreCount[2] + P->OreCount[3]; };
+	auto ItemCount = [&](int32 K) { int32 N = 0; if (P) for (const FXeniaItem& It : P->Inv) if (It.Kind == K) N += It.Count; return N; };
+	auto YieldSum = [&]() { return OreSum() + (P ? P->WoodCount + P->StoneCount : 0) + ItemCount(Xenia::IT_Stone) + ItemCount(Xenia::IT_Wood); };
 	if (Step == 30)
 	{
 		Check(TEXT("world_objects_registered"), O && O->NumSets() >= 20 && O->NumInstances() >= 3000,
@@ -256,7 +258,7 @@ void AXeniaV21Test::Tick(float Dt)
 		ObjC = C;
 		Check(TEXT("rock_found"), C && ObjI >= 0, FString::Printf(TEXT("idx=%d at=%s"), ObjI, *ObjAt.ToCompactString()));
 		if (C && ObjI >= 0) P->TeleportTo(ObjAt + FVector(-260.f, 0.f, 160.f), FRotator::ZeroRotator, false, true);
-		Ore0 = OreSum();
+		Ore0 = YieldSum();
 		Step = 31; Wait = 0.6f; return;
 	}
 	if (Step == 31)
@@ -276,8 +278,8 @@ void AXeniaV21Test::Tick(float Dt)
 			}
 			Hp1 = O->HpOf(C, ObjI);
 		}
-		Check(TEXT("beam_trace_mines_rock"), Hits >= 1 && Hp1 < Hp0 && OreSum() > Ore0,
-			FString::Printf(TEXT("hits=%d hp %.0f->%.0f ore %d->%d"), Hits, Hp0, Hp1, Ore0, OreSum()));
+		Check(TEXT("beam_trace_mines_rock"), Hits >= 1 && Hp1 < Hp0 && YieldSum() > Ore0,
+			FString::Printf(TEXT("hits=%d hp %.0f->%.0f yield %d->%d"), Hits, Hp0, Hp1, Ore0, YieldSum()));
 		// finish it with the beam: it breaks, disappears and drops chunks
 		if (C && O) O->Damage(C, ObjI, 100000.f, P, true, ObjAt, FVector::UpVector);
 		Step = 32; Wait = 0.4f; return;
@@ -287,23 +289,23 @@ void AXeniaV21Test::Tick(float Dt)
 		UInstancedStaticMeshComponent* C = ObjC.Get();
 		int32 Chunks = 0;
 		AXeniaDebris* Near = nullptr;
-		for (TActorIterator<AXeniaDebris> It(GetWorld()); It; ++It) if (It->YieldTier >= 0) { ++Chunks; Near = *It; }
+		for (TActorIterator<AXeniaDebris> It(GetWorld()); It; ++It) if (It->IsPickup()) { ++Chunks; Near = *It; }
 		FTransform Tr; if (C) C->GetInstanceTransform(ObjI, Tr, true);
 		Check(TEXT("rock_breaks"), C && O && O->IsGone(C, ObjI) && Tr.GetLocation().Z < ObjAt.Z - 10000.f, FString::Printf(TEXT("gone=%d z=%.0f"), C && O && O->IsGone(C, ObjI) ? 1 : 0, Tr.GetLocation().Z));
 		Check(TEXT("rock_drops_chunks"), Chunks >= 1, FString::Printf(TEXT("chunks=%d"), Chunks));
-		Ore0 = OreSum();
+		Ore0 = YieldSum();
 		if (Near) P->TeleportTo(Near->GetActorLocation() + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true);
 		Step = 33; Wait = 1.2f; return;
 	}
 	if (Step == 33)
 	{
-		if (OreSum() <= Ore0 && ChunkTries++ < 10)
+		if (YieldSum() <= Ore0 && ChunkTries++ < 10)
 		{
 			// a chunk can still be tumbling down the slope: walk onto it again
-			for (TActorIterator<AXeniaDebris> It(GetWorld()); It; ++It) if (It->YieldTier >= 0) { P->TeleportTo(It->GetActorLocation() + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true); break; }
+			for (TActorIterator<AXeniaDebris> It(GetWorld()); It; ++It) if (It->IsPickup()) { P->TeleportTo(It->GetActorLocation() + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true); break; }
 			Wait = 0.3f; return;
 		}
-		Check(TEXT("chunk_pickup"), OreSum() > Ore0, FString::Printf(TEXT("ore %d->%d"), Ore0, OreSum()));
+		Check(TEXT("chunk_pickup"), YieldSum() > Ore0, FString::Printf(TEXT("yield %d->%d"), Ore0, YieldSum()));
 		// a plant is harvested, a tree is felled by gunfire, a site wall is broken by a blast
 		int32 Ok = 0; FString D;
 		for (uint8 K : { (uint8)XeniaObj::K_Plant, (uint8)XeniaObj::K_Tree, (uint8)XeniaObj::K_Crystal })
@@ -313,7 +315,7 @@ void AXeniaV21Test::Tick(float Dt)
 			if (C) { O->Damage(C, 0, 100000.f, P, K != XeniaObj::K_Tree, FVector::ZeroVector, FVector::UpVector); }
 			const bool bGone = C && O->IsGone(C, 0);
 			Ok += bGone ? 1 : 0;
-			D += FString::Printf(TEXT("%s=%d(ore+%d) "), XeniaObj::Info(K).Name, bGone ? 1 : 0, OreSum() - Before);
+			D += FString::Printf(TEXT("%s=%d(yield+%d) "), XeniaObj::Info(K).Name, bGone ? 1 : 0, YieldSum() - Before);
 		}
 		Check(TEXT("plants_trees_reeds_break"), Ok == 3, D);
 		UInstancedStaticMeshComponent* Wall = O ? O->FindSet(XeniaObj::K_Stone, 10) : nullptr;

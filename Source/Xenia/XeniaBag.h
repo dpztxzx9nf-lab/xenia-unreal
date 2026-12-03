@@ -5,7 +5,7 @@
 #include "XeniaBag.generated.h"
 
 // The loot capsule (v0.8; the v0.7 "bag"): what you were carrying when you went down - unbanked ore, and on real items
-// everything outside the insured slot 1. Glows where you fell for BagSeconds (marked on your map); walk over it to get
+// everything you were carrying. Glows where you fell for BagSeconds (marked on your map); walk over it to get
 // it back. Killed by another player: whoever opens it takes it. Nobody comes: it seals and goes home to your
 // Storage Crate. The banked base stockpile is never at risk.
 UCLASS()
