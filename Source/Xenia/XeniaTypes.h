@@ -151,7 +151,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.8.1");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.9");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 3;
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
@@ -161,6 +161,8 @@ namespace Xenia
 	XENIA_API bool IsServerProcess();
 	// address the main menu's JOIN XENIA button uses ([/Script/Xenia.Server] Address in DefaultGame.ini, or -XeniaServerAddr=)
 	XENIA_API FString ServerAddress();
+	// v0.9 only: a hidden second join target if the hostname cannot be reached (not advertised)
+	XENIA_API FString ServerAddressFallback();
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
 	// ---- open PvP (v0.7): players can hurt each other anywhere except the safe zone around the landing site
 	constexpr float SafeZoneRadius = 3200.f;   // 32 m around the world spawn (0, 0)
@@ -189,7 +191,10 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, NumItemKinds };
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, NumItemKinds };
+	inline bool IsOreItem(int32 K) { return K >= IT_Ferrite && K <= IT_Voidstone; }
+	inline int32 OreTierOfItem(int32 K) { return IsOreItem(K) ? K - IT_Ferrite : -1; }
+	inline int32 ItemOfOreTier(int32 T) { return IT_Ferrite + FMath::Clamp(T, 0, 3); }
 	enum EAttach : uint8 { AT_None, AT_ExtMag, AT_Grip, AT_Scope, NumAttach };
 	constexpr int32 HotSlots = 6;
 	constexpr int32 BasePack = 4;

@@ -25,7 +25,7 @@ npx wrangler d1 create xenia-accounts            # done: id ae315c53-... is in w
 npx wrangler d1 migrations apply xenia-accounts --remote
 openssl rand -hex 32 | npx wrangler secret put EMAIL_PEPPER
 openssl rand -hex 32 > ticket.key && npx wrangler secret put TICKET_KEY < ticket.key
-npx wrangler deploy                              # https://xenia-accounts.knechtel.workers.dev
+npx wrangler deploy                              # public URL: https://xenia-api.thinkcore.io
 ```
 
 Then copy the same `ticket.key` to the game server: `/opt/xenia/secrets/ticket.key`, owner `xenia`, mode 600

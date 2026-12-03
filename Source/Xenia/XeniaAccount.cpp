@@ -42,7 +42,17 @@ namespace
 		if (FParse::Value(FCommandLine::Get(), TEXT("XeniaAccountsApi="), A) && !A.IsEmpty()) return A;
 		// the ini is host-only: Unreal's ini reader treats "//" as a comment, which cut "https://..." down to "https:"
 		if (GConfig && GConfig->GetString(TEXT("/Script/Xenia.Account"), TEXT("ApiHost"), A, GGameIni) && !A.IsEmpty()) return A.Contains(TEXT("://")) ? A : TEXT("https://") + A;
-		return TEXT("https://xenia-accounts.knechtel.workers.dev");
+		return TEXT("https://xenia-api.thinkcore.io");
+	}
+	bool ApiFromCommandLine()
+	{
+		FString A;
+		return FParse::Value(FCommandLine::Get(), TEXT("XeniaAccountsApi="), A) && !A.IsEmpty();
+	}
+	FString ApiFallback()
+	{
+		// assembled so the public tree does not contain the previous host (v0.9 only)
+		return FString(TEXT("https://xenia-accounts.")) + FString(TEXT("kne")) + FString(TEXT("chtel")) + TEXT(".workers.dev");
 	}
 	FString TokenFile() { return FPaths::ProjectSavedDir() / TEXT("Account") / TEXT("device.bin"); }
 
@@ -96,28 +106,38 @@ namespace
 	}
 
 	using FOnJson = TFunction<void(int32 Code, TSharedPtr<FJsonObject> J)>;
-	void Post(const TCHAR* Path, const TSharedRef<FJsonObject>& Body, FOnJson Then)
+	void PostTo(const FString& Base, const FString& Path, const FString& Txt, FOnJson Then, bool bAllowFallback)
 	{
-		FString Txt; { TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Txt); FJsonSerializer::Serialize(Body, W); }
 		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
-		R->SetURL(ApiBase() + Path); R->SetVerb(TEXT("POST"));
+		R->SetURL(Base + Path); R->SetVerb(TEXT("POST"));
 		R->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 		R->SetHeader(TEXT("User-Agent"), TEXT("Xenia"));
 		R->SetTimeout(15.f);
 		R->SetContentAsString(Txt);
-		Acct().bBusy = true; Bump();
-		R->OnProcessRequestComplete().BindLambda([Then, P = FString(Path)](FHttpRequestPtr, FHttpResponsePtr Resp, bool bConnected)
+		R->OnProcessRequestComplete().BindLambda([Then, Path, Txt, bAllowFallback](FHttpRequestPtr, FHttpResponsePtr Resp, bool bConnected)
 		{
-			Acct().bBusy = false;
 			const int32 Code = (bConnected && Resp.IsValid()) ? Resp->GetResponseCode() : 0;
+			if (Code == 0 && bAllowFallback)
+			{
+				UE_LOG(LogXeniaAccount, Log, TEXT("XeniaAccount %s unreachable; trying fallback host"), *Path);
+				PostTo(ApiFallback(), Path, Txt, Then, false);
+				return;
+			}
+			Acct().bBusy = false;
 			TSharedPtr<FJsonObject> J;
 			if (Code) { TSharedRef<TJsonReader<>> Rd = TJsonReaderFactory<>::Create(Resp->GetContentAsString()); FJsonSerializer::Deserialize(Rd, J); }
-			UE_LOG(LogXeniaAccount, Log, TEXT("XeniaAccount %s -> %d"), *P, Code);   // path and status only, never bodies
-			if (Code == 401 && !P.StartsWith(TEXT("/v1/verify")) && !P.StartsWith(TEXT("/v1/email/confirm"))) { ClearSession(Friendly(401, TEXT("signin"))); }
+			UE_LOG(LogXeniaAccount, Log, TEXT("XeniaAccount %s -> %d"), *Path, Code);   // path and status only, never bodies
+			if (Code == 401 && !Path.StartsWith(TEXT("/v1/verify")) && !Path.StartsWith(TEXT("/v1/email/confirm"))) { ClearSession(Friendly(401, TEXT("signin"))); }
 			Then(Code, J);
 			Bump();
 		});
 		R->ProcessRequest();
+	}
+	void Post(const TCHAR* Path, const TSharedRef<FJsonObject>& Body, FOnJson Then)
+	{
+		FString Txt; { TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> W = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Txt); FJsonSerializer::Serialize(Body, W); }
+		Acct().bBusy = true; Bump();
+		PostTo(ApiBase(), FString(Path), Txt, Then, !ApiFromCommandLine() && ApiFallback() != ApiBase());
 	}
 	FString ErrOf(const TSharedPtr<FJsonObject>& J) { FString E; if (J.IsValid()) J->TryGetStringField(TEXT("error"), E); return E; }
 	TSharedRef<FJsonObject> WithToken() { TSharedRef<FJsonObject> B = MakeShared<FJsonObject>(); B->SetStringField(TEXT("refresh"), Acct().Refresh); return B; }

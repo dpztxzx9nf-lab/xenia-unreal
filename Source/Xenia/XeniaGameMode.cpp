@@ -15,6 +15,7 @@
 #include "XeniaBag.h"
 #include "XeniaAccount.h"
 #include "XeniaItems.h"
+#include "XeniaVoxels.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Engine/OverlapResult.h"
@@ -60,9 +61,9 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
 	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test"))) && !Xenia::IsServerProcess();
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
@@ -154,7 +155,7 @@ void AXeniaGameMode::TickRestart(float Dt)
 		if (RestartLeft <= M && RestartWarned > M) { RestartWarned = M; Warn(M); break; }
 	if (RestartLeft <= 0.f)
 	{
-		SealAllCapsules(); WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store();
+		SealAllCapsules(); WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); if (AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld())) { V->WriteSave(UXeniaSave::Get()->VoxelWorld); } UXeniaSave::Store();
 		UE_LOG(LogXenia, Log, TEXT("XeniaServer restarting now (world saved)"));
 		RestartLeft = 1e9f;   // once
 		FPlatformMisc::RequestExit(false, TEXT("XeniaServer restart"));
@@ -208,7 +209,7 @@ void AXeniaGameMode::TickIdle(float Dt)
 
 void AXeniaGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (bServerWorld) { SealAllCapsules(); WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); UXeniaSave::Store(); UE_LOG(LogXenia, Log, TEXT("XeniaServer saved the world on shutdown")); }
+	if (bServerWorld) { SealAllCapsules(); WriteAllLedgers(); if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->SaveNow(); if (AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld())) V->WriteSave(UXeniaSave::Get()->VoxelWorld); UXeniaSave::Store(); UE_LOG(LogXenia, Log, TEXT("XeniaServer saved the world on shutdown")); }
 	Super::EndPlay(Reason);
 }
 
@@ -313,6 +314,27 @@ bool AXeniaGameMode::GroundAt(const FVector2D& XY, FVector& Out) const
 	return false;
 }
 
+void AXeniaGameMode::SpawnVoxelField()
+{
+	if (AXeniaVoxelField::Get(GetWorld())) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AXeniaVoxelField* V = GetWorld()->SpawnActor<AXeniaVoxelField>(AXeniaVoxelField::StaticClass(), FTransform::Identity, SP);
+	if (!V) return;
+	UXeniaSave* S = UXeniaSave::Get();
+	if (S && (S->VoxelWorld.Seed != 0 || S->VoxelWorld.Edits.Num() > 0))
+	{
+		V->LoadSave(S->VoxelWorld);
+		return;
+	}
+	FVector G;
+	GroundAt(FVector2D(5200.f, 400.f), G);
+	const float Cell = (float)AXeniaVoxelField::CellCm;
+	const FVector Origin(5200.f - 0.5f * AXeniaVoxelField::SX * Cell, 400.f - 0.5f * AXeniaVoxelField::SY * Cell, G.Z);
+	V->Setup(Origin, 41771);
+	if (S) { V->WriteSave(S->VoxelWorld); UXeniaSave::MarkDirty(); }
+}
+
 void AXeniaGameMode::SpawnRattler(bool bFar)
 {
 	TArray<AXeniaCharacter*> Humans;
@@ -364,6 +386,7 @@ void AXeniaGameMode::StartPlay()
 		++i;
 	}
 	SpawnCaves();
+	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop || bServerWorld) && !bRange) SpawnVoxelField();
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
 	bCampTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest"));

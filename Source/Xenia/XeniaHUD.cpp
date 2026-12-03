@@ -6,6 +6,7 @@
 #include "XeniaGameState.h"
 #include "XeniaPlayerController.h"
 #include "XeniaOreNode.h"
+#include "XeniaVoxels.h"
 #include "XeniaRattler.h"
 #include "XeniaCamp.h"
 #include "XeniaCave.h"
@@ -235,6 +236,9 @@ void AXeniaHUD::DrawHUD()
 		if (Ci >= 0 && XeniaCaveData::Caves[Ci].bPlug && FVector::Dist2D(XeniaCaveData::Caves[Ci].Updraft, P->GetActorLocation()) < 600.f && P->GetActorLocation().Z < XeniaCaveData::Caves[Ci].Updraft.Z + 400.f)
 			DrawCentered(TEXT("UPDRAFT  -  jump in to ride it back up"), H * 0.62f, Med, S * 1.1f, FLinearColor(0.5f, 0.9f, 1.f));
 	}
+	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
+		if (Vox->IsNear(P->GetActorLocation(), 1600.f))
+			DrawCentered(FString::Printf(TEXT("DIG SITE  -  hold the mining beam (%s) to dig the ground. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f));
 
 	// mode / score (top-center)
 	if (GS)
@@ -385,6 +389,13 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 	auto ToScreen = [&](const FVector& Wp) { const FVector2D U = Xenia::MapUV(Wp); return FVector2D(X0 + U.X * Sz, Y0 + U.Y * Sz); };
 	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
 	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S); }
+	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
+	{
+		const FVector2D M = ToScreen(Vox->FieldCenter());
+		const FLinearColor C(0.35f, 0.95f, 1.f);
+		DrawRect(C, M.X - 7 * S, M.Y - 7 * S, 14 * S, 14 * S);
+		DrawText(TEXT("dig site"), C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.9f);
+	}
 	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
 	{ const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->bRaid ? FLinearColor(1.f, 0.2f, 0.2f) : FLinearColor(0.6f, 1, 0.15f), M.X - 3 * S, M.Y - 3 * S, 6 * S, 6 * S); }
 	// dropped bags (yours is labelled)

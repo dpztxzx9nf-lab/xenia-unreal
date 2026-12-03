@@ -67,6 +67,7 @@ private:
 	void TickCampTest(float Dt);
 	void SpawnCamps();
 	void SpawnCaves();
+	void SpawnVoxelField();
 	void TickCaveTest(float Dt);
 	void TickBaseTest(float Dt);
 	void BaseView(class AXeniaCharacter* P, class APlayerController* PC, class AXeniaBase* B);
