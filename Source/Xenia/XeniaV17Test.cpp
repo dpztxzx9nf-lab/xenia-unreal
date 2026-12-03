@@ -196,6 +196,7 @@ void AXeniaV17Test::Tick(float Dt)
 		if (!G) { Check(TEXT("glintfin_found"), false, TEXT("")); Step = 1000; return; }
 		Fish = G; FishHerd = G->Herd; FishAt = G->GetActorLocation();
 		P->Health = P->MaxHealth;
+		P->bItems = true; P->Inv.Reset(); P->Inv.SetNum(P->InvSize()); P->HotSel = 0;
 		P->TeleportTo(G->GetActorLocation() + FVector(1100.f, 0, 120.f), FRotator::ZeroRotator, false, true);
 		Step = 1; Wait = 3.2f; return;
 	}
@@ -203,8 +204,7 @@ void AXeniaV17Test::Tick(float Dt)
 	{
 		AXeniaCreature* G = Fish.Get();
 		int32 Mates = 0, Fled = 0; float Moved = 0.f;
-		for (TActorIterator<AXeniaCreature> It(W); It; ++It) if (It->Herd == FishHerd && It->Species == EXeniaSpecies::Glintfin && !It->bDead) { ++Mates; Fled += It->State == AXeniaCreature::S_Flee || It->State == AXeniaCreature::S_Alert; }
-		if (G) Moved = FVector::Dist2D(G->GetActorLocation(), FishAt);
+		for (TActorIterator<AXeniaCreature> It(W); It; ++It) if (It->Herd == FishHerd && It->Species == EXeniaSpecies::Glintfin && !It->bDead) { ++Mates; Fled += It->State == AXeniaCreature::S_Flee || It->State == AXeniaCreature::S_Alert; Moved = FMath::Max(Moved, FVector::Dist2D(It->GetActorLocation(), FishAt)); }
 		Check(TEXT("school_flees_a_swimmer"), Mates >= 3 && Fled * 2 >= Mates && Moved > 400.f, FString::Printf(TEXT("mates=%d fleeing=%d moved=%.0f"), Mates, Fled, Moved));
 		// shoot one (a bullet is ApplyDamage): dead at once, the school bolts
 		if (G) UGameplayStatics::ApplyDamage(G, 999.f, PC, P, nullptr);

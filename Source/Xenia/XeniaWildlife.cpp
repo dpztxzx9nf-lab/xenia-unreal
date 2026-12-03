@@ -88,7 +88,17 @@ namespace
 	}
 	// deeper than 40 cm of water (the landing basin sits below the planet's sea sphere but is dry: ask the planet)
 	// deep enough for a fish, a ray or a shark to swim in
-	bool Deep(const AXeniaPlanet* Pl, float X, float Y, float Min = 150.f) { return Pl && Pl->WaterDepthAt(FVector(X, Y, GroundAt(Pl->GetWorld(), Pl, X, Y))) > Min; }
+	// (the floor is traced down from just above the waves, like the boats do: GroundAt starts far above the water and would
+	//  stop on a cliff or an overhang over the lagoon)
+	bool Deep(const AXeniaPlanet* Pl, float X, float Y, float Min = 150.f)
+	{
+		if (!Pl) return false;
+		const float Sea = Pl->SeaZ(X, Y);
+		float Floor = Pl->LandZ(X, Y);
+		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaSeaFloor"), false, Pl);
+		if (Pl->GetWorld()->LineTraceSingleByObjectType(H, FVector(X, Y, Sea + 90.f), FVector(X, Y, Sea - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !H.bStartPenetrating) Floor = H.ImpactPoint.Z;
+		return Pl->WaterDepthAt(FVector(X, Y, Floor)) > Min;
+	}
 	bool Wet(const AXeniaPlanet* Pl, float X, float Y) { return Pl && Pl->WaterDepthAt(FVector(X, Y, GroundAt(Pl->GetWorld(), Pl, X, Y))) > 40.f; }
 }
 
@@ -878,10 +888,10 @@ void AXeniaWildlife::SpawnAll(UWorld* W)
 	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(55000.f, -270000.f),   1, TEXT("Bone Isles"));
 	AddSea(EXeniaSpecies::Lanternray, FVector2D(15000.f, -280000.f),   3, TEXT("Bone Isles"));
 	AddSea(EXeniaSpecies::Glintfin,   FVector2D(70000.f, -255000.f),   6, TEXT("Bone Isles"));
-	AddSea(EXeniaSpecies::Lanternray, FVector2D(-270000.f, -75000.f),  3, TEXT("Shale Fen coast"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(-285000.f, -50000.f),  6, TEXT("Shale Fen coast"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(285000.f, -95000.f),   7, TEXT("Salt Flats coast"));
-	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(300000.f, -110000.f),  1, TEXT("Salt Flats coast"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(-60000.f, -60000.f),   7, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Lanternray, FVector2D(-80000.f, -170000.f),  3, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(120000.f, -190000.f),  6, TEXT("Bone Isles"));
+	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(-50000.f, -210000.f),  1, TEXT("Bone Isles"));
 	UE_LOG(LogXeniaWild, Log, TEXT("XeniaSeaLife glintfin=%d lanternray=%d reefjaw=%d"), SeaFish, SeaRays, SeaJaws);
 	int32 Pred = 0; for (const FHerd& H : Wild->Herds) if (XeniaWild::Species(H.Species).bPredator) ++Pred;
 	UE_LOG(LogXeniaWild, Log, TEXT("XeniaWildlife herds=%d animals=%d predators=%d"), Wild->Herds.Num(), Wild->NumSpawned, Pred);

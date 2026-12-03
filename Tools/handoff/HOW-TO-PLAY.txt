@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.16)
+HOW TO PLAY XENIA  (version 0.17)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -95,6 +95,11 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - THE SEA (v0.17): Glintfin schools, Lanternrays and Reefjaw sharks live
+     in the southern sea. Shoot or ram one and press E next to it to harvest
+     (it works from a boat too). Sharks hunt swimmers and boat drivers outside
+     the safe zone. SEA DARTS are fast boats (133 km/h) moored out at sea,
+     shown as red squares on the world map. Same controls as the skiff.
    - SEA SKIFFS (v0.16): six boats are moored in open water south of the
      landing and off the coastal regions (orange squares on the world map).
      Wade or swim up and press E to get in. W/S throttle, A/D steer, Space

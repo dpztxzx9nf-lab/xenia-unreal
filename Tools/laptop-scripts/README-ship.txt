@@ -1,4 +1,4 @@
-XENIA v0.16 - Unreal Engine 5.8 build
+XENIA v0.17 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,6 +28,15 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.17: LIFE IN THE SEA
+  THE SEA IS ALIVE: silver Glintfin schools skim away from boats, big glowing
+  Lanternrays glide off, and the Reefjaw is a shark: a dark fin in the water
+  that hunts swimmers and anyone in a boat. Shoot or ram them, then press E
+  to harvest what floats (also from your boat): Raw Meat, Hide, Glass Shards.
+  THE SEA DART: a sleek fast boat, about 133 km/h against the skiff's 76.
+  Several are moored out across the southern sea (red squares on the world map).
+  A shark can't catch it. Driving a boat into an animal at speed hurts it.
 
 NEW IN v0.16: BOATS
   THE SEA SKIFF: six are moored in open water along the southern shore and

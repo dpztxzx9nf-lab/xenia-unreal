@@ -11,7 +11,6 @@
 //  - Anything you kill can be harvested (E): Raw Meat (eat it), Hide, Glass Shards and Stalkhorn Horns
 //    (trade goods that bank at your plot as ore).
 // The server simulates; creatures far from every player sleep. Clients smooth the replicated movement and animate.
-UENUM()
 // v0.17 THE SEA: Glintfin (silver schooling fish that skim away from boats), Lanternray (big glowing rays that glide and flee)
 // and the Reefjaw (a shark: a dark fin in the water, it hunts swimmers and boat drivers and the sea's grazers).
 // They are the same creature class as the land animals: same shooting, ramming, harvesting (E, also from a boat) and dormancy.

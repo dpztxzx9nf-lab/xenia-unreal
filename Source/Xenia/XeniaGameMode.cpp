@@ -539,7 +539,7 @@ void AXeniaGameMode::SpawnLootRun()
 	// v0.17: Sea Darts, the fast boat: one a few hundred metres out from the landing, the rest out across the sea
 	int32 Darts = 0;
 	{
-		const FVector2D DartAt[] = { FVector2D(9500, -16000), FVector2D(-32000, -80000), FVector2D(70000, -140000), FVector2D(50000, -250000), FVector2D(280000, -95000) };
+		const FVector2D DartAt[] = { FVector2D(9500, -16000), FVector2D(-32000, -80000), FVector2D(70000, -140000), FVector2D(50000, -250000), FVector2D(110000, -70000) };
 		for (int32 i = 0; i < UE_ARRAY_COUNT(DartAt); ++i)
 		{
 			FVector At;
