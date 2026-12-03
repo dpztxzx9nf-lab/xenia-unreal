@@ -79,7 +79,13 @@ void AXeniaVoxelField::SampleCore()
 			const float WX = OX + (CX0 + x + 0.5f) * CellCm, WY = OY + (CY0 + y + 0.5f) * CellCm;
 			FHitResult H;
 			float Z = 0.f;
-			if (Slice && Slice->LineTraceComponent(H, FVector(WX, WY, 20000.f), FVector(WX, WY, -20000.f), TQ)) { Z = H.ImpactPoint.Z; ++Hits; }
+			if (Slice && Slice->LineTraceComponent(H, FVector(WX, WY, 20000.f), FVector(WX, WY, -20000.f), TQ))
+			{
+				Z = H.ImpactPoint.Z; ++Hits;
+				// v0.23: the baked slice is shallow over the lagoon (the old basin mesh made it deep); keep the planet's basin there
+				if (WY < AXeniaPlanet::CoastY + AXeniaPlanet::BeachWidth)
+					if (const AXeniaPlanet* PlB = AXeniaPlanet::Get(GetWorld())) Z = FMath::Min(Z, PlB->LandZ(WX, WY));
+			}
 			else
 			{
 				CoreHole[x + CoreCells * y] = true;
@@ -365,7 +371,9 @@ UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide)
 	M->SetupAttachment(RootComponent);
 	M->SetCanEverAffectNavigation(false);
 	M->SetCastShadow(true);
-	M->bUseAsyncCooking = false;   // the first build cooks right away so nobody falls through; edits cook async
+	// the first build cooks right away so nobody falls through; once the world is up, streamed ground cooks off the game thread
+	// (v0.23 perf: sync cooking made driving into new land run at ~20 fps; new ground streams in 140-650 m ahead of you)
+	M->bUseAsyncCooking = GetWorld() && GetWorld()->GetTimeSeconds() > 15.f;
 	if (bCollide)
 	{
 		M->SetCollisionObjectType(ECC_WorldStatic);
@@ -694,7 +702,9 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 		}
 	}
 	int32 TB = bAll ? 1 << 30 : 4, NTiles = 0;
-	for (int32 T = 0; T < TileDirty.Num() && TB > 0; ++T) if (TileDirty[T]) { RebuildTile(T); --TB; ++NTiles; if (!bAll && FPlatformTime::Seconds() - TS0 > BudgetS * 2.0) { TB = 0; break; } }
+	const bool bColBacklog = ToLoad.Num() > Loaded;
+	for (int32 T = 0; T < TileDirty.Num() && TB > 0; ++T) if (TileDirty[T]) { if (!bAll && bColBacklog && TileMeshes.Contains(T) && TileFine[T]) continue;   // re-cut it once the columns are in
+		RebuildTile(T); --TB; ++NTiles; if (!bAll && FPlatformTime::Seconds() - TS0 > BudgetS * 2.0) { TB = 0; break; } }
 	if (TB <= 0) StreamT = 0.f;
 	const double TS2 = FPlatformTime::Seconds();
 	int32 SB = bAll ? 1 << 30 : 1, NSup = 0;
