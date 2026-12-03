@@ -701,7 +701,8 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 		const FLinearColor C = It->Kind == 0 ? FLinearColor(1.f, 0.6f, 0.3f) : (It->Kind == 1 ? FLinearColor(1.f, 0.85f, 0.35f) : FLinearColor(0.3f, 0.95f, 1.f));
 		DrawRect(FLinearColor(0, 0, 0, 0.8f), M.X - 7 * S, M.Y - 7 * S, 14 * S, 14 * S);
 		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
-		const FString N = FString(AXeniaSite::KindName(It->Kind)).ToUpper();
+		FString N = FString(AXeniaSite::KindName(It->Kind)).ToUpper();
+		if (It->LiveGuards > 0) N += TEXT("  · guarded");
 		DrawText(N, FLinearColor(0, 0, 0, 0.7f), M.X + 10 * S + 1 * S, M.Y - 9 * S + 1 * S, Med, S * 0.85f);
 		DrawText(N, C, M.X + 10 * S, M.Y - 9 * S, Med, S * 0.85f);
 	}

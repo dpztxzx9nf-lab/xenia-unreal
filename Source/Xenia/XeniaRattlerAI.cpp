@@ -3,6 +3,8 @@
 #include "XeniaRattler.h"
 #include "XeniaCharacter.h"
 #include "XeniaCamp.h"
+#include "XeniaTypes.h"
+#include "XeniaSites.h"
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BehaviorTreeComponent.h"
 #include "BehaviorTree/BlackboardComponent.h"
@@ -271,7 +273,12 @@ EBTNodeResult::Type UXBTTask_Wander::ExecuteTask(UBehaviorTreeComponent& OwnerCo
 	const FVector Home = OwnerComp.GetBlackboardComponent()->GetValueAsVector(XeniaBB::Home);
 	FNavLocation NL;
 	UNavigationSystemV1* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(AI->GetWorld());
-	if (Nav && Nav->GetRandomReachablePointInRadius(Home, 900.f, NL)) AI->MoveToLocation(NL.Location, 80.f);
+	if (Nav && Nav->GetRandomReachablePointInRadius(Home, 900.f, NL))
+	{
+		FVector Go = NL.Location;
+		if (Xenia::InSafeZone(Go)) Go = Home;   // v0.19: posted (and any) Rattlers never wander into the spawn safe zone
+		AI->MoveToLocation(Go, 80.f);
+	}
 	return EBTNodeResult::InProgress;
 }
 
@@ -451,7 +458,9 @@ void AXeniaRattlerAI::Tick(float Dt)
 	if (!Best)
 	{
 		const bool bCamp = R->CampIndex >= 0;
-		const float Range = R->bRaid ? (AXeniaRattler::bRaidIgnorePlayers ? 1.f : 1500.f) : (R->bAggro ? 6000.f : (bCamp ? 2300.f : 3200.f));
+		const bool bPosted = R->IsPosted();
+		const float Hold = (bPosted && R->Site.IsValid()) ? R->Site->Radius() : (bCamp ? 2300.f : 3200.f);
+		const float Range = R->bRaid ? (AXeniaRattler::bRaidIgnorePlayers ? 1.f : 1500.f) : (R->bAggro ? 6000.f : Hold);
 		Best = R->PickTarget(Dist, Range);
 	}
 	if (R->bRaid)
@@ -464,7 +473,10 @@ void AXeniaRattlerAI::Tick(float Dt)
 		}
 	}
 	// camp members are leashed to home unless something hurt them
-	if (Best && R->CampIndex >= 0 && FVector::Dist2D(Best->GetActorLocation(), Home) > 6500.f) Best = nullptr;
+	const FVector LeashAt = (R->IsPosted() && R->Site.IsValid()) ? R->Site->GetActorLocation() : Home;
+	if (Best && (R->CampIndex >= 0 || R->IsPosted()) && FVector::Dist2D(Best->GetActorLocation(), LeashAt) > 6500.f) Best = nullptr;
+	if (Best && R->IsPosted() && Xenia::InSafeZone(Best->GetActorLocation())) Best = nullptr;
+
 	Blackboard->SetValueAsObject(XeniaBB::Target, Best);
 	R->bChasing = Best != nullptr;
 	if (!Best) R->bAggro = false;

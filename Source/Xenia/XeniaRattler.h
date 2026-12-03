@@ -28,8 +28,11 @@ public:
 	UPROPERTY(Replicated) bool bFleeing = false;
 	UPROPERTY(Replicated) uint8 HealthPct = 100;   // for the Alpha's boss bar
 	UPROPERTY(Replicated) int32 CampIndex = -1;
+	UPROPERTY(ReplicatedUsing = OnRep_SiteKind) int32 SiteKind = -1;   // v0.19: posted at a hand-designed place (0-2), or -1
 
 	TWeakObjectPtr<class AXeniaCamp> Camp;   // server only
+	TWeakObjectPtr<class AXeniaSite> Site;   // server only
+	bool IsPosted() const { return SiteKind >= 0; }
 	bool bAggro = false;
 	// raids: a raider goes for the base (nearest pieces first) unless a player comes close
 	UPROPERTY(Replicated) bool bRaid = false;
@@ -42,7 +45,7 @@ public:
 	float Scale = 1.f;                       // co-op toughness
 
 	// server: set before FinishSpawning
-	void Setup(ERattlerKind InKind, float InScale, class AXeniaCamp* InCamp, int32 InCampIndex);
+	void Setup(ERattlerKind InKind, float InScale, class AXeniaCamp* InCamp, int32 InCampIndex, int32 InSiteKind = -1, class AXeniaSite* InSite = nullptr);
 
 	// --- actions used by the behavior tree tasks (server)
 	class AXeniaCharacter* PickTarget(float& OutDist, float MaxDist) const;
@@ -63,7 +66,9 @@ private:
 	UFUNCTION(NetMulticast, Unreliable) void MulticastBite();
 	UFUNCTION(NetMulticast, Reliable) void MulticastSlam(bool bHit);
 	UFUNCTION() void OnRep_Kind();
+	UFUNCTION() void OnRep_SiteKind();
 	void ApplyKind();
+	void ApplyGuardLook();
 	UStaticMeshComponent* Part(const TCHAR* Name, USceneComponent* Parent, UStaticMesh* InMesh, const FVector& Loc, const FVector& Sc, const FRotator& Rot, UMaterialInterface* Mat);
 
 	UPROPERTY() TObjectPtr<USceneComponent> Visual;
@@ -78,7 +83,7 @@ private:
 	FLinearColor BodyCol, GlowCol;
 
 	float Phase = 0.f, Flash = 0.f, Lunge = 0.f, RepathT = 0.f, HurtSndT = 0.f, SlamT = 0.f, SlamCd = 3.f, SlamFx = 0.f;
-	bool bBuilt = false, bDirect = false, bKindApplied = false;
+	bool bBuilt = false, bDirect = false, bKindApplied = false, bGuardMark = false;
 };
 
 // Acid glob. Both sides simulate the same arc from the replicated launch; the server decides hits.

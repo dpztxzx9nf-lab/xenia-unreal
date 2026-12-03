@@ -4,6 +4,8 @@
 #include "XeniaExtract.h"
 #include "XeniaFX.h"
 #include "XeniaLoot.h"
+#include "XeniaRattler.h"
+#include "XeniaRattlerAI.h"
 #include "XeniaPlanet.h"
 #include "XeniaTypes.h"
 #include "XeniaWorld.h"
@@ -42,6 +44,7 @@ void AXeniaSite::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(AXeniaSite, Kind, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AXeniaSite, FootDepth, COND_InitialOnly);
+	DOREPLIFETIME(AXeniaSite, LiveGuards);
 }
 
 const TCHAR* AXeniaSite::KindName(int32 K)
@@ -128,7 +131,7 @@ void AXeniaSite::BeginPlay()
 	Super::BeginPlay();
 	Build();
 	UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite %s at=%s boxes=%d foot=%.0f"), KindName(Kind), *GetActorLocation().ToCompactString(), NumBoxes, FootDepth);
-	if (HasAuthority()) SpawnLoot();
+	if (HasAuthority()) { SpawnLoot(); SpawnGuards(); }
 }
 
 void AXeniaSite::Build()
@@ -346,7 +349,7 @@ void AXeniaSite::Tick(float Dt)
 	if (HasAuthority())
 	{
 		Loot.RemoveAll([](const TWeakObjectPtr<AActor>& A) { return !A.IsValid(); });
-		if (Loot.Num() == 0) { LootT += Dt; if (LootT >= RestockSecs) { LootT = 0.f; SpawnLoot(); } }   // a picked-over place restocks after 9 minutes
+		if (Loot.Num() == 0) { LootT += Dt; if (LootT >= RestockSecs) { LootT = 0.f; SpawnLoot(); if (GuardCount() == 0) SpawnGuards(); } }   // a picked-over place restocks after 9 minutes, and so do its guards
 		else LootT = 0.f;
 		ScanT += Dt;
 		if (ScanT >= 0.5f)
@@ -358,10 +361,12 @@ void AXeniaSite::Tick(float Dt)
 				AXeniaCharacter* C = *It;
 				if (!XeniaHaul::IsHumanAlive(C) || FVector::Dist(C->GetActorLocation(), GetActorLocation()) > Radius() + TopHeight()) continue;
 				if (FVector::Dist2D(C->GetActorLocation(), GetActorLocation()) > Radius()) continue;
+				if (LiveGuards > 0) AlertGuards(C);
 				if (Found.Contains(C)) continue;
 				Found.Add(C);
-				C->ClientBaseMsg(FString::Printf(TEXT("DISCOVERED: %s. %s"), KindName(Kind), KindBlurb(Kind)), true);
-				UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite discovered %s by %s"), KindName(Kind), *C->DisplayName());
+				const TCHAR* GuardNote = LiveGuards > 0 ? TEXT(" It's guarded.") : TEXT("");
+				C->ClientBaseMsg(FString::Printf(TEXT("DISCOVERED: %s. %s%s"), KindName(Kind), KindBlurb(Kind), GuardNote), true);
+				UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite discovered %s by %s guarded=%d"), KindName(Kind), *C->DisplayName(), LiveGuards);
 			}
 		}
 	}
@@ -461,6 +466,70 @@ namespace
 				}
 		return false;
 	}
+}
+
+
+int32 AXeniaSite::GuardCount() const
+{
+	int32 N = 0;
+	UWorld* W = GetWorld();
+	if (!W) return 0;
+	for (TActorIterator<AXeniaRattler> It(const_cast<UWorld*>(W)); It; ++It)
+		if (It->SiteKind == Kind && It->Health > 0.f) ++N;
+	return N;
+}
+
+void AXeniaSite::RefreshLiveGuards()
+{
+	if (!HasAuthority()) return;
+	LiveGuards = (uint8)FMath::Clamp(GuardCount(), 0, 255);
+}
+
+void AXeniaSite::AlertGuards(AActor* Toward)
+{
+	if (!HasAuthority() || !Toward) return;
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+	{
+		if (It->SiteKind != Kind || It->Health <= 0.f) continue;
+		if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(It->GetController())) AI->Alert(Toward);
+	}
+}
+
+void AXeniaSite::SpawnGuards()
+{
+	if (!HasAuthority()) return;
+	// local posts: hold the approaches and the loot rooms. Z is above the floor so they land on the plinth, deck or pier.
+	struct FPost { FVector L; int32 Kind; };
+	TArray<FPost> Posts;
+	if (Kind == 0)   // the Marigold: pier, open deck, just outside the cabin
+	{
+		Posts = { {FVector(-3000.f, 80.f, 180.f), 0}, {FVector(-200.f, 220.f, 200.f), 1}, {FVector(-800.f, 80.f, 200.f), 0} };
+	}
+	else if (Kind == 1)   // Gilder's Rest: south gate, plaza, clinic, garage, office
+	{
+		Posts = {
+			{FVector(500.f, -2700.f, 90.f), 0}, {FVector(200.f, 200.f, 90.f), 1},
+			{FVector(0.f, 1550.f, 90.f), 0}, {FVector(-1700.f, 80.f, 90.f), 1}, {FVector(-600.f, -1550.f, 90.f), 0}
+		};
+	}
+	else   // Echo Spire: two at the foot, one on the mid landing
+	{
+		Posts = { {FVector(0.f, -1400.f, 90.f), 0}, {FVector(1100.f, 200.f, 90.f), 1}, {FVector(SpireHalf, -SpireHalf, 5 * RampRise + 90.f), 0} };
+	}
+	int32 N = 0;
+	for (const FPost& P : Posts)
+	{
+		FVector W = GetActorTransform().TransformPosition(P.L);
+		if (Xenia::InSafeZone(W)) continue;
+		const FTransform T(FRotator(0, FMath::FRand() * 360.f, 0), W);
+		AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+		if (!R) continue;
+		R->Setup((ERattlerKind)P.Kind, 1.f, nullptr, -1, Kind, this);
+		R->FinishSpawning(T);
+		++N;
+	}
+	RefreshLiveGuards();
+	UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite %s guards=%d"), KindName(Kind), N);
 }
 
 int32 AXeniaSite::SpawnAll(UWorld* W)

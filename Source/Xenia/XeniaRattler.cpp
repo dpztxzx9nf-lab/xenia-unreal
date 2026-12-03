@@ -7,6 +7,7 @@
 #include "XeniaFX.h"
 #include "XeniaRattlerAI.h"
 #include "XeniaCamp.h"
+#include "XeniaSites.h"
 #include "XeniaLoot.h"
 #include "XeniaGameState.h"
 #include "AIController.h"
@@ -151,14 +152,16 @@ void AXeniaRattler::BeginPlay()
 	ApplyKind();
 }
 
-void AXeniaRattler::Setup(ERattlerKind InKind, float InScale, AXeniaCamp* InCamp, int32 InCampIndex)
+void AXeniaRattler::Setup(ERattlerKind InKind, float InScale, AXeniaCamp* InCamp, int32 InCampIndex, int32 InSiteKind, AXeniaSite* InSite)
 {
 	Kind = InKind; Scale = InScale; Camp = InCamp; CampIndex = InCampIndex;
+	SiteKind = InSiteKind; Site = InSite;
 	MaxHealth = (Kind == ERattlerKind::Alpha ? 2600.f : (Kind == ERattlerKind::Spitter ? 70.f : 90.f)) * Scale;
 	Health = MaxHealth;
 }
 
 void AXeniaRattler::OnRep_Kind() { ApplyKind(); }
+void AXeniaRattler::OnRep_SiteKind() { ApplyGuardLook(); }
 
 void AXeniaRattler::ApplyKind()
 {
@@ -166,6 +169,7 @@ void AXeniaRattler::ApplyKind()
 	const bool bAlpha = Kind == ERattlerKind::Alpha;
 	BodyCol = bAlpha ? AlphaBody : (Kind == ERattlerKind::Spitter ? SpitterBody : RattlerBody);
 	GlowCol = bAlpha ? AlphaGlow : (Kind == ERattlerKind::Spitter ? SpitterGlow : RattlerGlow);
+	ApplyGuardLook();
 	if (bKindApplied || Kind == ERattlerKind::Biter) return;
 	bKindApplied = true;
 	UCharacterMovementComponent* M = GetCharacterMovement();
@@ -200,6 +204,25 @@ void AXeniaRattler::ApplyKind()
 	}
 }
 
+
+void AXeniaRattler::ApplyGuardLook()
+{
+	if (!bBuilt || SiteKind < 0) return;
+	// posted guards read as iron-dark with an amber rattle, and a banner on the back you can see from far off
+	BodyCol = FLinearColor(0.10f, 0.11f, 0.14f);
+	GlowCol = FLinearColor(1.f, 0.42f, 0.08f);
+	if (BodyMat) BodyMat->SetVectorParameterValue(TEXT("Color"), BodyCol);
+	if (bGuardMark) return;
+	bGuardMark = true;
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub) return;
+	UStaticMesh* Pole = Hub->Cylinder ? Hub->Cylinder.Get() : Hub->Sphere.Get();
+	UStaticMesh* Flag = Hub->Cube ? Hub->Cube.Get() : (Hub->Sphere ? Hub->Sphere.Get() : Pole);
+	UMaterialInstanceDynamic* FlagMat = AXeniaFX::Glow(this, FLinearColor(1.f, 0.35f, 0.06f), 1.6f);
+	Part(TEXT("GuardPole"), Visual, Pole, FVector(-18.f, 0, 70.f), FVector(0.12f, 0.12f, 1.15f), FRotator::ZeroRotator, BodyMat);
+	Part(TEXT("GuardFlag"), Visual, Flag, FVector(-18.f, 22.f, 112.f), FVector(0.08f, 0.72f, 0.48f), FRotator::ZeroRotator, FlagMat);
+}
+
 void AXeniaRattler::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -208,6 +231,7 @@ void AXeniaRattler::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(AXeniaRattler, bFleeing);
 	DOREPLIFETIME(AXeniaRattler, HealthPct);
 	DOREPLIFETIME(AXeniaRattler, CampIndex);
+	DOREPLIFETIME(AXeniaRattler, SiteKind);
 	DOREPLIFETIME(AXeniaRattler, bRaid);
 }
 
@@ -238,13 +262,16 @@ float AXeniaRattler::TakeDamage(float Amount, FDamageEvent const& Ev, AControlle
 	}
 	if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(GetController())) AI->OnHurt(Shooter);
 	if (Camp.IsValid()) Camp->OnMemberHurt(this, Shooter);
+	if (Site.IsValid()) Site->AlertGuards(Shooter);
 	if (Health <= 0.f)
 	{
 		if (Shooter) { Shooter->AddKill(); Shooter->LootRounds(Kind == ERattlerKind::Alpha ? 30 : 10, Kind == ERattlerKind::Alpha ? TEXT("Alpha") : TEXT("Rattler")); }
-		if (Shooter && Shooter->bItems && CampIndex < 0 && !bRaid) AXeniaLootDrop::DropItemFor(GetWorld(), GetActorLocation(), 0.12f, TEXT("rattler"));   // v0.8: roamers sometimes carry a heal
+		if (Shooter && Shooter->bItems && CampIndex < 0 && !bRaid && SiteKind < 0) AXeniaLootDrop::DropItemFor(GetWorld(), GetActorLocation(), 0.12f, TEXT("rattler"));   // v0.8: roamers sometimes carry a heal
+		if (Shooter && Shooter->bItems && SiteKind >= 0) AXeniaLootDrop::DropItemFor(GetWorld(), GetActorLocation(), 0.55f, TEXT("guard"));   // v0.19: posted guards often drop a heal or ammo
 		MulticastDie();
 		if (Camp.IsValid()) Camp->OnMemberDied(this, Shooter);
-		else AXeniaLootDrop::DropFor(GetWorld(), GetActorLocation(), 0, 0, 0.1f, TEXT("roamer"));
+		else if (SiteKind < 0) AXeniaLootDrop::DropFor(GetWorld(), GetActorLocation(), 0, 0, 0.1f, TEXT("roamer"));
+		if (Site.IsValid()) Site->RefreshLiveGuards();
 		DetachFromControllerPendingDestroy();
 		SetLifeSpan(0.05f);
 		SetActorEnableCollision(false);
