@@ -11,6 +11,11 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
+#include "XeniaObjects.h"
+#include "XeniaGameState.h"
+#include "XeniaPhysics.h"
+#include "XeniaSave.h"
+#include "Components/InstancedStaticMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaTest21, Log, All);
 
@@ -228,6 +233,108 @@ void AXeniaV21Test::Tick(float Dt)
 		Check(TEXT("exit_to_dry_land"), !P->bSwimming && !P->bWading && P->GetCharacterMovement() && P->GetCharacterMovement()->MovementMode != MOVE_Flying,
 			FString::Printf(TEXT("swim=%d wade=%d mode=%d"), P->bSwimming ? 1 : 0, P->bWading ? 1 : 0,
 				P->GetCharacterMovement() ? (int32)P->GetCharacterMovement()->MovementMode : -1));
+		Step = 30; return;
+	}
+	// ---------------------------------------------------------------- v0.21 the real world
+	UXeniaObjects* O = UXeniaObjects::Get(this);
+	auto OreSum = [&]() { return P->OreCount[0] + P->OreCount[1] + P->OreCount[2] + P->OreCount[3]; };
+	if (Step == 30)
+	{
+		Check(TEXT("world_objects_registered"), O && O->NumSets() >= 20 && O->NumInstances() >= 3000,
+			FString::Printf(TEXT("sets=%d instances=%d"), O ? O->NumSets() : 0, O ? O->NumInstances() : 0));
+		// the nearest loose rock to the landing: stand beside it and mine it with a real trace
+		UInstancedStaticMeshComponent* C = O ? O->FindSet(XeniaObj::K_Rock, 50) : nullptr;
+		float Best = 1e12f;
+		if (C) for (int32 i = 0; i < C->GetInstanceCount(); ++i)
+		{
+			FTransform Tr; C->GetInstanceTransform(i, Tr, true);
+			const float D = Tr.GetLocation().SizeSquared2D();
+			if (D < Best && Tr.GetScale3D().X < 1.6f) { Best = D; ObjI = i; ObjAt = Tr.GetLocation(); }
+		}
+		ObjC = C;
+		Check(TEXT("rock_found"), C && ObjI >= 0, FString::Printf(TEXT("idx=%d at=%s"), ObjI, *ObjAt.ToCompactString()));
+		if (C && ObjI >= 0) P->TeleportTo(ObjAt + FVector(-260.f, 0.f, 160.f), FRotator::ZeroRotator, false, true);
+		Ore0 = OreSum();
+		Step = 31; Wait = 0.6f; return;
+	}
+	if (Step == 31)
+	{
+		UInstancedStaticMeshComponent* C = ObjC.Get();
+		int32 Hits = 0; float Hp0 = -1.f, Hp1 = -1.f;
+		if (C && O)
+		{
+			Hp0 = O->HpOf(C, ObjI);
+			FTransform Tr; C->GetInstanceTransform(ObjI, Tr, true);
+			const FVector From = P->GetActorLocation() + FVector(0, 0, 40.f);
+			for (int32 k = 0; k < 6; ++k)
+			{
+				FHitResult H; FCollisionQueryParams Q(TEXT("V21Mine"), false, P);
+				if (GetWorld()->LineTraceSingleByChannel(H, From, Tr.GetLocation() + FVector(0, 0, 20.f), ECC_Visibility, Q) && H.GetComponent() == C && H.Item == ObjI)
+				{ XeniaObj::Damage(H, 60.f, P, true); ++Hits; }
+			}
+			Hp1 = O->HpOf(C, ObjI);
+		}
+		Check(TEXT("beam_trace_mines_rock"), Hits >= 1 && Hp1 < Hp0 && OreSum() > Ore0,
+			FString::Printf(TEXT("hits=%d hp %.0f->%.0f ore %d->%d"), Hits, Hp0, Hp1, Ore0, OreSum()));
+		// finish it with the beam: it breaks, disappears and drops chunks
+		if (C && O) O->Damage(C, ObjI, 100000.f, P, true, ObjAt, FVector::UpVector);
+		Step = 32; Wait = 0.8f; return;
+	}
+	if (Step == 32)
+	{
+		UInstancedStaticMeshComponent* C = ObjC.Get();
+		int32 Chunks = 0;
+		AXeniaDebris* Near = nullptr;
+		for (TActorIterator<AXeniaDebris> It(GetWorld()); It; ++It) if (It->YieldTier >= 0) { ++Chunks; Near = *It; }
+		FTransform Tr; if (C) C->GetInstanceTransform(ObjI, Tr, true);
+		Check(TEXT("rock_breaks"), C && O && O->IsGone(C, ObjI) && Tr.GetLocation().Z < ObjAt.Z - 10000.f, FString::Printf(TEXT("gone=%d z=%.0f"), C && O && O->IsGone(C, ObjI) ? 1 : 0, Tr.GetLocation().Z));
+		Check(TEXT("rock_drops_chunks"), Chunks >= 1, FString::Printf(TEXT("chunks=%d"), Chunks));
+		Ore0 = OreSum();
+		if (Near) P->TeleportTo(Near->GetActorLocation() + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true);
+		Step = 33; Wait = 1.2f; return;
+	}
+	if (Step == 33)
+	{
+		Check(TEXT("chunk_pickup"), OreSum() > Ore0, FString::Printf(TEXT("ore %d->%d"), Ore0, OreSum()));
+		// a plant is harvested, a tree is felled by gunfire, a site wall is broken by a blast
+		int32 Ok = 0; FString D;
+		for (uint8 K : { (uint8)XeniaObj::K_Plant, (uint8)XeniaObj::K_Tree, (uint8)XeniaObj::K_Crystal })
+		{
+			UInstancedStaticMeshComponent* C = O ? O->FindSet(K, 5) : nullptr;
+			const int32 Before = OreSum();
+			if (C) { O->Damage(C, 0, 100000.f, P, K != XeniaObj::K_Tree, FVector::ZeroVector, FVector::UpVector); }
+			const bool bGone = C && O->IsGone(C, 0);
+			Ok += bGone ? 1 : 0;
+			D += FString::Printf(TEXT("%s=%d(ore+%d) "), XeniaObj::Info(K).Name, bGone ? 1 : 0, OreSum() - Before);
+		}
+		Check(TEXT("plants_trees_reeds_break"), Ok == 3, D);
+		UInstancedStaticMeshComponent* Wall = O ? O->FindSet(XeniaObj::K_Stone, 10) : nullptr;
+		int32 Broke = 0, Hits = 0; float Hp0 = -1.f, Hp1 = -1.f;
+		if (Wall)
+		{
+			FTransform Tr; Wall->GetInstanceTransform(0, Tr, true);
+			const int32 Gone0 = O->NumGone();
+			Hp0 = O->HpOf(Wall, 0);
+			for (int32 k = 0; k < 40 && !O->IsGone(Wall, 0); ++k) Hits += XeniaObj::Radial(GetWorld(), Tr.GetLocation(), 500.f, 400.f, P);
+			Hp1 = O->HpOf(Wall, 0);
+			Broke = O->NumGone() - Gone0;
+		}
+		Check(TEXT("blast_breaks_walls"), Broke >= 1, FString::Printf(TEXT("walls_broken=%d hits=%d hp %.0f->%.0f set=%s"), Broke, Hits, Hp0, Hp1, Wall ? *Wall->GetName() : TEXT("none")));
+		if (O) O->SaveNow();
+		const UXeniaSave* Sv = UXeniaSave::Get();
+		Check(TEXT("changes_saved"), Sv && O && Sv->WorldObjects.Num() == O->NumChanged() && O->NumChanged() >= 5, FString::Printf(TEXT("saved=%d changed=%d"), Sv ? Sv->WorldObjects.Num() : -1, O ? O->NumChanged() : -1));
+		AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
+		Check(TEXT("changes_replicated_array"), GS && O && GS->ObjDeltas.Items.Num() == O->NumChanged(), FString::Printf(TEXT("deltas=%d"), GS ? GS->ObjDeltas.Items.Num() : -1));
+		P->TeleportTo(FVector(0, 0, 200.f), FRotator::ZeroRotator, false, true);
+		if (O) O->ForceRegrowAll();
+		Step = 34; Wait = 3.f; return;
+	}
+	if (Step == 34)
+	{
+		UInstancedStaticMeshComponent* C = ObjC.Get();
+		FTransform Tr; if (C) C->GetInstanceTransform(ObjI, Tr, true);
+		Check(TEXT("regrows"), O && O->NumChanged() == 0 && C && !O->IsGone(C, ObjI) && FVector::Dist(Tr.GetLocation(), ObjAt) < 5.f,
+			FString::Printf(TEXT("changed=%d z=%.0f"), O ? O->NumChanged() : -1, Tr.GetLocation().Z));
 		Step = 1000; return;
 	}
 	if (Step == 1000)

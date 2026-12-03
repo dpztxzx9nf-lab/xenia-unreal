@@ -13,6 +13,7 @@ void AXeniaGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaGameState, BannerUntil);
 	DOREPLIFETIME(AXeniaGameState, Feed);
 	DOREPLIFETIME(AXeniaGameState, FeedTime);
+	DOREPLIFETIME(AXeniaGameState, ObjDeltas);
 }
 
 void AXeniaGameState::AddFeed(const FString& S)

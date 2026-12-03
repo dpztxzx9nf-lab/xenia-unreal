@@ -3,7 +3,8 @@
 #include "GameFramework/Actor.h"
 #include "XeniaV21Test.generated.h"
 
-// v0.21: swimming and exiting water, including every ruin and site in or near water
+// v0.21: swimming and exiting water, including every ruin and site in or near water, and the real world
+// (world objects: mine, break, chunks to pick up, blasts, save, regrowth)
 // (-XeniaV21Test). Logs "XeniaV21Test PASS/FAIL <check> <detail>" and DONE.
 UCLASS()
 class XENIA_API AXeniaV21Test : public AActor
@@ -21,4 +22,8 @@ private:
 	FVector ProbeStart = FVector::ZeroVector;
 	TArray<FVector> Places;
 	TArray<FString> PlaceNames;
+	// v0.21 world objects
+	TWeakObjectPtr<class UInstancedStaticMeshComponent> ObjC;
+	int32 ObjI = -1, Ore0 = 0;
+	FVector ObjAt = FVector::ZeroVector;
 };

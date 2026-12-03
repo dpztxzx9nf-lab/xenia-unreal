@@ -5,6 +5,7 @@
 #include "XeniaLoot.h"
 #include "XeniaTypes.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "XeniaObjects.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -46,7 +47,14 @@ UInstancedStaticMeshComponent* XeniaKit::MakeIsm(AActor* Owner, const TCHAR* Nam
 		M->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		M->SetCollisionResponseToAllChannels(ECR_Block);
 	}
-	else M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	else
+	{
+		// v0.21: no decorative-only geometry. Trim and glow can be shot and mined, but people walk through it.
+		M->SetCollisionObjectType(ECC_WorldDynamic);
+		M->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		M->SetCollisionResponseToAllChannels(ECR_Ignore);
+		M->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	}
 	M->SetCastShadow(!bGlow);
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(Owner))
 	{
@@ -61,6 +69,11 @@ UInstancedStaticMeshComponent* XeniaKit::MakeIsm(AActor* Owner, const TCHAR* Nam
 		}
 	}
 	M->RegisterComponent();
+	{
+		// v0.21: every kit piece is a real world object. The set name is the same on every machine.
+		const FVector L = Owner->GetActorLocation();
+		XeniaObj::Register(M, XeniaObj::KindForIsmName(Name), FString::Printf(TEXT("%s@%d,%d,%d"), Name, FMath::RoundToInt(L.X / 100.f), FMath::RoundToInt(L.Y / 100.f), FMath::RoundToInt(L.Z / 100.f)));
+	}
 	return M;
 }
 

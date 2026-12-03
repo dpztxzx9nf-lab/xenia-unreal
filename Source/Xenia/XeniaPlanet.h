@@ -67,6 +67,7 @@ private:
 	void BuildWorld();
 	void BuildFar();
 	void BuildLandmarks();
+	void BuildFlora();
 	void OpenSliceWalls();
 	void BuildWater();
 	void BuildBasin();

@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
 #include "XeniaTypes.h"
+#include "XeniaObjects.h"
 #include "XeniaGameState.generated.h"
 
 UCLASS()
@@ -20,6 +21,7 @@ public:
 	UPROPERTY(Replicated) float BannerUntil = 0.f;
 	UPROPERTY(Replicated) TArray<FString> Feed;
 	UPROPERTY(Replicated) TArray<float> FeedTime;
+	UPROPERTY(Replicated) FXeniaObjDeltas ObjDeltas;   // v0.21: world objects that are damaged or gone (XeniaObjects.h)
 
 	void AddFeed(const FString& S);
 	void ShowBanner(const FString& S, float Seconds);

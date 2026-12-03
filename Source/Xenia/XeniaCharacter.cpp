@@ -1,4 +1,5 @@
 #include "XeniaCharacter.h"
+#include "XeniaObjects.h"
 #include "XeniaWorld.h"
 #include "XeniaBuggy.h"
 #include "XeniaRattler.h"
@@ -805,8 +806,10 @@ void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVecto
 		if (W.Blast > 0.f)
 		{
 			TArray<AActor*> Ignore;
+			XeniaObj::Radial(GetWorld(), E - D * 30.f, W.Blast, W.Damage * Over * DamageMult(), this);   // v0.21
 			Dealt += UGameplayStatics::ApplyRadialDamage(this, W.Damage * Over * DamageMult(), E - D * 30.f, W.Blast, UXeniaBlastDamage::StaticClass(), Ignore, this, GetController(), true, ECC_Visibility) ? W.Damage : 0.f;
 		}
+		else if (bHit && XeniaObj::Damage(H, W.Damage * Over * DamageMult(), this, false)) {}   // v0.21: a world object
 		else if (bHit && H.GetActor())
 			Dealt += UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage * Over * DamageMult(), D, H, GetController(), this, nullptr);
 	}
@@ -945,6 +948,15 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 		}
 	}
 	BeamEnd = End; bBeamOn = true;
+	if (bHit && Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("XeniaObj")))
+	{
+		// v0.21: the beam mines and harvests every world object, and wears like it does on ore
+		const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
+		if (!bIsBot && !InfiniteRounds()) BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
+		const float Rate = 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn;
+		XeniaObj::Damage(Hit, Rate * Dt, this, true);
+		return;
+	}
 	if (bHit && Hit.GetActor())
 	{
 		if (AXeniaPiece* Pc = Cast<AXeniaPiece>(Hit.GetActor()))

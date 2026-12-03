@@ -1,4 +1,5 @@
 #include "XeniaPhysics.h"
+#include "XeniaCharacter.h"
 #include "XeniaPlanet.h"
 #include "XeniaVoxels.h"
 #include "XeniaAssetHub.h"
@@ -214,6 +215,20 @@ void AXeniaDebris::Tick(float Dt)
 		Destroy();
 		return;
 	}
+	if (YieldTier >= 0 && Mesh && Life < 89.4f)   // short grace so the burst can scatter first
+	{
+		const FVector Loc = Mesh->GetComponentLocation();
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		{
+			AXeniaCharacter* P = *It;
+			if (P->bDead || P->bIsBot || !P->IsPlayerControlled() || P->Vehicle) continue;
+			if (FVector::DistSquared(P->GetActorLocation(), Loc) > 160.f * 160.f) continue;
+			P->AddOre(1, YieldTier);
+			UE_LOG(LogXeniaPhys, Log, TEXT("XeniaDebris pickup tier=%d by=%s"), YieldTier, *P->DisplayName());
+			Destroy();
+			return;
+		}
+	}
 	if (Mesh && Mesh->IsSimulatingPhysics())
 	{
 		const FVector Loc = Mesh->GetComponentLocation();
@@ -223,6 +238,8 @@ void AXeniaDebris::Tick(float Dt)
 			Mesh->PutRigidBodyToSleep();
 	}
 }
+
+void AXeniaDebris::MakePickup(int32 Tier) { YieldTier = Tier; Life = 90.f; }
 
 AXeniaDebris* AXeniaDebris::SpawnChunk(UWorld* W, const FVector& At, uint8 Mat, const FVector& Impulse)
 {
