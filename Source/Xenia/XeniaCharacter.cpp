@@ -1762,9 +1762,7 @@ static int32 GunIdentity(const FXeniaLoadout& L) { return L.bLootGun ? (int32)(H
 
 bool AXeniaCharacter::InfiniteRounds() const
 {
-	if (bIsBot) return true;
-	const AXeniaGameState* GS = GetWorld() ? GetWorld()->GetGameState<AXeniaGameState>() : nullptr;
-	return GS && GS->bRange;   // the test range is for practice
+	return bIsBot;
 }
 
 int32 AXeniaCharacter::ShownMag() const

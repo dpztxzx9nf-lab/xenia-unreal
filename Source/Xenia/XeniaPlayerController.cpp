@@ -18,7 +18,7 @@
 #include "XeniaV21Test.h"
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
-#include "XeniaRange.h"
+#include "XeniaV06Test.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
 #include "XeniaMenu.h"
@@ -266,7 +266,6 @@ void AXeniaPlayerController::ClosePause()
 	SetShowMouseCursor(false);
 }
 
-void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); XeniaTelemetry::TravelStarted(); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo?range=1")); }
 void AXeniaPlayerController::JoinServer()
 {
 	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }

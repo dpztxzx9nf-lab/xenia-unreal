@@ -123,12 +123,12 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - XeniaSettings rewrite: Sens_LookH/V, AdsH/V, ScopeH/V, StickCurve, DeadInner_k/DeadOuter_k, LookAccel, AccelStrength, InvertY,
   RawMouse, AdsToggle. Old "Sensitivity" migrates once and is removed. SETTINGS > CONTROLS screen. Gamepad bindings + Pad* axes.
 - XeniaFeel: world look, camera post, impact sparks, Rajdhani font (Content/Slate/Fonts staged as UFS).
-- XeniaRange: AXeniaTarget test range (mode=solo?range=1) and AXeniaV06Test automated checks:
+- XeniaV06Test (was XeniaRange; the AXeniaTarget test range was removed in v0.21): AXeniaV06Test automated checks:
   -XeniaV06Test / -XeniaV06Verify (standalone, -userdir isolated) and -XeniaV06Net (client on a -XeniaServer).
   Laptop: v06test.ps1, srvtest.ps1 + srvtest\mock-accounts.mjs (node stand-in for the accounts Worker on 8799).
 - Everybody on the same world: PLAY SOLO, INVITE FRIEND (listen host + direct connect + firewall helper/.bat), the 1v1 duel
   (KESTREL bot, XeniaBotController) and the client profile claim (ServerSyncProfile) are removed. EXeniaMode::Solo now only
-  means the offline test range / automated tests. -XeniaMode=coop / ?listen still exist for the headless editor server tests.
+  means offline automated tests (the test range was removed in v0.21). -XeniaMode=coop / ?listen still exist for the headless editor server tests.
 
 ## v0.7 (Dec 2, 2026)
 - Open PvP: GameState bPvP (server world, or -XeniaPvP / -XeniaV07Test). Xenia::InSafeZone (3200 cm round 0,0): neither

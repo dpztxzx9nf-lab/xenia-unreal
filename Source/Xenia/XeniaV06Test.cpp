@@ -1,4 +1,4 @@
-#include "XeniaRange.h"
+#include "XeniaV06Test.h"
 #include "HAL/FileManager.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
@@ -24,56 +24,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaTest, Log, All);
 
-// ------------------------------------------------------------------ range target
-AXeniaTarget::AXeniaTarget()
-{
-	PrimaryActorTick.bCanEverTick = true;
-	bReplicates = false;
-	Post = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Post"));
-	RootComponent = Post;
-	Plate = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Plate"));
-	Plate->SetupAttachment(Post);
-	Head = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Head"));
-	Head->SetupAttachment(Post);
-	for (UStaticMeshComponent* C : { Post.Get(), Plate.Get(), Head.Get() })
-	{
-		C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-		C->SetCollisionResponseToAllChannels(ECR_Block);
-		C->SetCanEverAffectNavigation(false);
-	}
-}
-
-void AXeniaTarget::BeginPlay()
-{
-	Super::BeginPlay();
-	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
-	if (!Hub) return;
-	Post->SetStaticMesh(Hub->Cylinder); Post->SetRelativeScale3D(FVector(0.12f, 0.12f, 1.f));
-	Plate->SetStaticMesh(Hub->Cube); Plate->SetRelativeLocation(FVector(0, 0, 50.f)); Plate->SetAbsolute(false, false, true); Plate->SetWorldScale3D(FVector(0.12f, 0.75f, 1.f));
-	Head->SetStaticMesh(Hub->Sphere); Head->SetRelativeLocation(FVector(0, 0, 105.f)); Head->SetAbsolute(false, false, true); Head->SetWorldScale3D(FVector(0.38f));
-	Mat = AXeniaFX::Glow(this, FLinearColor(0.25f, 0.95f, 1.f), 1.2f);
-	if (Mat) { Plate->SetMaterial(0, Mat); Head->SetMaterial(0, Mat); }
-}
-
-float AXeniaTarget::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
-{
-	if (Amount <= 0.f) return 0.f;
-	++Hits; Flash = 0.25f; Swing = 1.f;
-	bool bCrit = false; FVector At = GetActorLocation();
-	if (Ev.IsOfType(FPointDamageEvent::ClassID)) { At = static_cast<const FPointDamageEvent&>(Ev).HitInfo.ImpactPoint; bCrit = At.Z > Head->GetComponentLocation().Z - 20.f; }
-	if (AXeniaCharacter* P = Cast<AXeniaCharacter>(Causer)) if (P->IsPlayerControlled()) P->ClientHitConfirmed(bCrit, false, At, this, Amount, 0);
-	return Amount;
-}
-
-void AXeniaTarget::Tick(float Dt)
-{
-	Super::Tick(Dt);
-	Flash = FMath::Max(0.f, Flash - Dt); Swing = FMath::Max(0.f, Swing - Dt * 3.f);
-	if (Mat) Mat->SetVectorParameterValue(TEXT("Color"), FMath::Lerp(FLinearColor(0.25f, 0.95f, 1.f) * 1.2f, FLinearColor(1.f, 0.5f, 0.15f) * 6.f, Flash * 4.f));
-	SetActorRotation(FRotator(0, GetActorRotation().Yaw, FMath::Sin(Swing * 18.f) * 9.f * Swing));   // a little wobble when hit
-}
-
-// ------------------------------------------------------------------ automated v0.6 checks
+// ------------------------------------------------------------------ v0.6 checks
 AXeniaV06Test::AXeniaV06Test() { PrimaryActorTick.bCanEverTick = true; bReplicates = false; }
 
 void AXeniaV06Test::MaybeStart(APlayerController* PC)

@@ -267,8 +267,6 @@ TSharedRef<SWidget> SXeniaMenu::BuildMain()
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("SETTINGS"), [this]() { Show(EScreen::Settings); }, 140, 56) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("RANGE"), [O]() { if (O.IsValid()) O->PlayRange(); }, 110, 56) ]
-				+ SHorizontalBox::Slot().AutoWidth()[ Gap(10) ]
 				+ SHorizontalBox::Slot().AutoWidth()[ Button(TEXT("QUIT"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 98, 56, 3) ]
 			]
 		];
