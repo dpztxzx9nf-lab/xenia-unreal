@@ -16,6 +16,7 @@
 #include "XeniaPhysics.h"
 #include "XeniaSave.h"
 #include "XeniaLoot.h"
+#include "XeniaBuggy.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaTest21, Log, All);
@@ -373,8 +374,29 @@ void AXeniaV21Test::Tick(float Dt)
 		Check(TEXT("loot_falls_and_settles"), A && Gap > -5.f && Gap < 60.f && A->IsSettled(), FString::Printf(TEXT("gap=%.0f settled=%d dropped=%.0f land=%s"), Gap, A && A->IsSettled() ? 1 : 0, A ? LootGround.Z + 400.f - A->GetActorLocation().Z : -1.f, *LootGround.ToCompactString()));
 		const float Above = B && Pz ? B->GetActorLocation().Z - Pz->SeaZ(B->GetActorLocation().X, B->GetActorLocation().Y) : -9999.f;
 		Check(TEXT("loot_floats_on_sea"), B && Above > -40.f && Above < 60.f, FString::Printf(TEXT("above_sea=%.0f"), Above));
-		if (A) A->Destroy();
 		if (B) B->Destroy();
+		int32 Parked = 0, Asleep = 0;
+		for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It)
+		{
+			if (It->Driver) continue;
+			++Parked;
+			if (!It->IsActorTickEnabled()) ++Asleep;
+		}
+		Check(TEXT("parked_vehicles_stop_tick"), Parked > 0 && Asleep >= Parked - 2, FString::Printf(TEXT("asleep=%d parked=%d"), Asleep, Parked));
+		Check(TEXT("settled_loot_stops_tick"), A && A->IsTickAsleep() && A->IsSettled(), FString::Printf(TEXT("tick=%d settled=%d"), A && A->IsActorTickEnabled() ? 1 : 0, A && A->IsSettled() ? 1 : 0));
+		if (A && P)
+		{
+			A->ItemKind = Xenia::IT_Stim;
+			A->ItemCount = 1;
+			P->TeleportTo(A->GetActorLocation() + FVector(0, 0, 90.f), P->GetActorRotation(), false, true);
+		}
+		Step = 36; Wait = 1.5f; return;
+	}
+	if (Step == 36)
+	{
+		AXeniaLootDrop* A = Cast<AXeniaLootDrop>(LootA.Get());
+		Check(TEXT("loot_pickup_from_overlap"), !IsValid(A), FString::Printf(TEXT("loot_still=%s"), *GetNameSafe(A)));
+		if (IsValid(A)) A->Destroy();
 		Step = 1000; return;
 	}
 	if (Step == 1000)

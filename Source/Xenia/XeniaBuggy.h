@@ -64,6 +64,7 @@ public:
 	void StopDead();
 	void TestDrive(float Throttle, float Steer, bool bBrake, float Secs);
 	bool IsSimulating() const;
+	void WakeSim();   // v0.22: turn Tick back on when a driver, a hit or a test needs the body
 
 private:
 	void Build();
@@ -72,6 +73,7 @@ private:
 	void SettleOnGround();
 	void SetupBody(bool bSim);
 	UFUNCTION() void OnBoxHit(UPrimitiveComponent* Me, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit);
+	UFUNCTION() void OnBoxWake(UPrimitiveComponent* Comp, FName Bone);
 	FVector NetLoc = FVector::ZeroVector, NetVel = FVector::ZeroVector, PrevVel = FVector::ZeroVector;
 	FRotator NetRot = FRotator::ZeroRotator;
 	FVector Anchor = FVector::ZeroVector;

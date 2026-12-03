@@ -27,7 +27,8 @@ AXeniaLootDrop::AXeniaLootDrop()
 	B->SetCollisionObjectType(ECC_WorldDynamic);   // the level's own meshes block WorldDynamic bodies (as they do the vehicles)
 	B->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	B->SetCollisionResponseToAllChannels(ECR_Block);
-	B->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);      // walk over it, never shoved
+	B->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);     // walk over it, never shoved; overlap fires pickup
+	B->SetGenerateOverlapEvents(true);
 	B->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	B->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	B->SetCanEverAffectNavigation(false);
@@ -69,6 +70,7 @@ void AXeniaLootDrop::BeginPlay()
 {
 	Super::BeginPlay();
 	Build();
+	if (Body) Body->OnComponentBeginOverlap.AddDynamic(this, &AXeniaLootDrop::OnBodyOverlap);
 	if (HasAuthority() && Body)
 	{
 		XeniaPhysics::ApplyMaterial(Body, XeniaPhysics::PM_Wood, 60.f * 60.f * 24.f * 0.25f);   // a light case: ~5 kg, floats
@@ -112,50 +114,78 @@ void AXeniaLootDrop::Build()
 	Light->SetIntensity(4000.f + 3000.f * Gun.Rarity);
 }
 
+void AXeniaLootDrop::TryPickup(AXeniaCharacter* P)
+{
+	if (!HasAuthority() || PickT > 0.f || !P) return;
+	if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) return;
+	if (For && For != P) return;
+	if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) return;
+	if (P->bItems)
+	{
+		// v0.8: a real item goes in your hotbar / backpack (and drops if you go down); a full backpack leaves it here
+		const FXeniaItem Got = !Full.IsEmpty() ? Full : (ItemKind ? Xenia::MakeItem(ItemKind, ItemCount) : Xenia::MakeGunItem(Gun));
+		if (!P->AddItem(Got, TEXT("pickup"))) { if (P->FullMsgT <= 0.f) { P->FullMsgT = 4.f; P->ClientBaseMsg(TEXT("Backpack full: store items in your Storage Crate or drop one (Tab)"), false); } return; }
+		if (Got.Kind == Xenia::IT_Gun) P->NoteKnownGun(Got.Gun);
+		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s by %s"), *Xenia::ItemLabel(Got), *P->DisplayName());
+		Destroy();
+		return;
+	}
+	if (ItemKind) return;   // heals and gadgets only exist for players on real items
+	const bool bCarry = AXeniaBase::Get(GetWorld()) != nullptr;
+	if (bCarry) P->CarryGuns.Add(Gun);
+	P->NoteKnownGun(Gun);
+	P->ClientGetLoot(Gun, bCarry);
+	UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s %s %s %s by %s"), Xenia::RarityName(Gun.Rarity), *Xenia::GunName(Gun), Xenia::GunPerkName(Gun.Perk), *GetName(), *P->DisplayName());
+	Destroy();
+}
+
+void AXeniaLootDrop::ScanOverlaps()
+{
+	if (!HasAuthority() || PickT > 0.f || !Body) return;
+	TArray<AActor*> Hit;
+	Body->GetOverlappingActors(Hit, AXeniaCharacter::StaticClass());
+	for (AActor* A : Hit)
+	{
+		TryPickup(Cast<AXeniaCharacter>(A));
+		if (!IsValid(this)) return;
+	}
+}
+
+void AXeniaLootDrop::OnBodyOverlap(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp, int32 BodyIndex, bool bFromSweep, const FHitResult& Sweep)
+{
+	(void)Overlapped; (void)OtherComp; (void)BodyIndex; (void)bFromSweep; (void)Sweep;
+	TryPickup(Cast<AXeniaCharacter>(Other));
+}
+
 void AXeniaLootDrop::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	T += Dt; PickT -= Dt;
-	Pivot->SetRelativeRotation(FRotator(0, T * 70.f, 0));
-	Pivot->SetRelativeLocation(FVector(0, 0, FMath::Sin(T * 2.2f) * 10.f));
+	if (Pivot)
+	{
+		Pivot->SetRelativeRotation(FRotator(0, T * 70.f, 0));
+		Pivot->SetRelativeLocation(FVector(0, 0, FMath::Sin(T * 2.2f) * 10.f));
+	}
 	// a listen-server host still has the second player's instanced drop in its world: hide it locally
 	const bool bMine = !For || For->IsLocallyControlled();
 	if (bMine != !IsHidden()) SetActorHiddenInGame(!bMine);
-	if (HasAuthority() && Body && Body->IsSimulatingPhysics() && Body->RigidBodyIsAwake())   // asleep on the ground: nothing to do
+	bool bAwake = false;
+	if (HasAuthority() && Body && Body->IsSimulatingPhysics() && Body->RigidBodyIsAwake())
 	{
+		bAwake = true;
 		XeniaPhysics::ApplyBodyForces(Body, Body->GetComponentLocation(), 15.f, Dt, 0.55f);
 		const FVector BL = Body->GetComponentLocation();
 		const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
 		const bool bWet = Pl && Pl->WaterDepthAt(BL) > 0.f;
 		// at rest on dry ground for half a second: sleep (in the water it keeps bobbing)
-		if (!bWet && T > 1.f && Body->GetPhysicsLinearVelocity().SizeSquared() < 15.f * 15.f) { StillT += Dt; if (StillT > 0.5f) Body->PutRigidBodyToSleep(); } else StillT = 0.f;
+		if (!bWet && T > 1.f && Body->GetPhysicsLinearVelocity().SizeSquared() < 15.f * 15.f) { StillT += Dt; if (StillT > 0.5f) { Body->PutRigidBodyToSleep(); bAwake = false; } } else StillT = 0.f;
 		if (Pl && BL.Z < Pl->LandZ(BL.X, BL.Y) - 5000.f) { UE_LOG(LogXeniaLoot, Warning, TEXT("XeniaLoot fell out of the world at=%s"), *BL.ToCompactString()); Destroy(); return; }
 	}
-	if (!HasAuthority() || PickT > 0.f) return;
-	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+	if (HasAuthority() && PickT <= 0.f) ScanOverlaps();
+	// v0.22: once it has settled on dry ground, stop Ticking; pickup is overlap-driven, not a world scan
+	if (HasAuthority() && !bAwake && PickT <= 0.f && Body && (!Body->IsSimulatingPhysics() || !Body->RigidBodyIsAwake()))
 	{
-		AXeniaCharacter* P = *It;
-		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
-		if (For && For != P) continue;
-		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 170.f * 170.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
-		if (P->bItems)
-		{
-			// v0.8: a real item goes in your hotbar / backpack (and drops if you go down); a full backpack leaves it here
-			const FXeniaItem Got = !Full.IsEmpty() ? Full : (ItemKind ? Xenia::MakeItem(ItemKind, ItemCount) : Xenia::MakeGunItem(Gun));
-			if (!P->AddItem(Got, TEXT("pickup"))) { if (P->FullMsgT <= 0.f) { P->FullMsgT = 4.f; P->ClientBaseMsg(TEXT("Backpack full: store items in your Storage Crate or drop one (Tab)"), false); } continue; }
-			if (Got.Kind == Xenia::IT_Gun) P->NoteKnownGun(Got.Gun);
-			UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s by %s"), *Xenia::ItemLabel(Got), *P->DisplayName());
-			Destroy();
-			return;
-		}
-		if (ItemKind) continue;   // heals and gadgets only exist for players on real items
-		const bool bCarry = AXeniaBase::Get(GetWorld()) != nullptr;
-		if (bCarry) P->CarryGuns.Add(Gun);
-		P->NoteKnownGun(Gun);
-		P->ClientGetLoot(Gun, bCarry);
-		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot pickup %s %s %s %s by %s"), Xenia::RarityName(Gun.Rarity), *Xenia::GunName(Gun), Xenia::GunPerkName(Gun.Perk), *GetName(), *P->DisplayName());
-		Destroy();
-		return;
+		SetActorTickEnabled(false);
 	}
 }
 
