@@ -192,7 +192,7 @@ namespace Xenia
 	XENIA_API FString ServerAddressFallback();
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
 	// ---- open PvP (v0.7): players can hurt each other anywhere except the safe zone around the landing site
-	constexpr float SafeZoneRadius = 3200.f;   // 32 m around the world spawn (0, 0)
+	constexpr float SafeZoneRadius = 5000.f;   // v0.23: 50 m around the world spawn (0, 0): the buggies and the first walk are safe (camps start ~70 m out)
 	inline bool InSafeZone(const FVector& P) { return FVector2D(P.X, P.Y).SizeSquared() < SafeZoneRadius * SafeZoneRadius; }
 
 	XENIA_API const FXeniaWeapon& Weapon(int32 I);

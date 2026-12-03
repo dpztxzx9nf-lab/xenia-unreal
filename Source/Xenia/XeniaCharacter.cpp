@@ -239,8 +239,19 @@ void AXeniaCharacter::ApplyLook()
 	const int32 WT = FMath::Clamp<int32>(WeaponType(), 0, Xenia::NumWeapons - 1);
 	if (WT == Xenia::W_Thumper && Launcher) Gun->SetStaticMesh(Launcher);
 	else if (Hub->GunMesh) Gun->SetStaticMesh(Hub->GunMesh);
-	Gun->SetRelativeLocation(FVector::ZeroVector);
-	Gun->SetRelativeRotation(FRotator::ZeroRotator);
+	// v0.23 playtest: the body mesh has no HandGrip_R socket, so the gun hung from the feet like a stick.
+	// Put it in the right hand bone instead (pointing forward along the hand).
+	if (GetMesh()->GetSkeletalMeshAsset() && !GetMesh()->DoesSocketExist(TEXT("HandGrip_R")) && GetMesh()->GetBoneIndex(TEXT("hand_r")) != INDEX_NONE)
+	{
+		if (Gun->GetAttachSocketName() != FName(TEXT("hand_r"))) Gun->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+		Gun->SetRelativeLocation(FVector(-8.f, 4.f, 2.f));
+		Gun->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
+	}
+	else
+	{
+		Gun->SetRelativeLocation(FVector::ZeroVector);
+		Gun->SetRelativeRotation(FRotator::ZeroRotator);
+	}
 	// v0.10: one silhouette per job: stubby scattergun, long bolt rifle, compact SMG, chunky caster, fat launcher
 	const FVector GunScale[Xenia::NumWeapons] = { FVector(1.f), FVector(1.35f, 0.78f, 1.3f), FVector(0.85f, 1.5f, 0.9f), FVector(0.8f, 0.62f, 0.85f), FVector(1.25f, 0.95f, 1.25f), Launcher ? FVector(1.f) : FVector(1.6f, 0.9f, 1.6f) };
 	Gun->SetRelativeScale3D(GunScale[WT]);
