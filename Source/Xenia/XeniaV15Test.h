@@ -21,7 +21,7 @@ private:
 	int32 Step = 0, Pass = 0, Fail = 0, Shot = 0;
 	float T = 0.f, Wait = 0.f, PollT = 0.f, HpBefore = 0.f, DistBefore = 0.f;
 	bool bHunted = false;
-	FVector TrapSpot = FVector::ZeroVector;
+	FVector TrapSpot = FVector::ZeroVector, FleeP = FVector::ZeroVector;
 	TArray<FVector> Before;
 	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
 	TWeakObjectPtr<class AXeniaCharacter> Dummy;

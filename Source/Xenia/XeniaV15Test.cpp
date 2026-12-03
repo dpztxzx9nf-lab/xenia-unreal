@@ -50,6 +50,19 @@ static TArray<AXeniaCreature*> HerdOf(AXeniaWildlife* Wild, int32 H)
 	return Out;
 }
 
+// a spot about R from A on A's own level (animals can stand on mesas; don't drop the player off the edge)
+static FVector LevelSpotNear(const AXeniaPlanet* Pl, const AActor* A, float R)
+{
+	const FVector L = A->GetActorLocation();
+	for (int32 d = 0; d < 16; ++d)
+	{
+		const float B = d * PI / 8.f;
+		const FVector C = L + FVector(FMath::Cos(B), FMath::Sin(B), 0.f) * R;
+		if (FMath::Abs(Pl->FloorZ(C.X, C.Y) - Pl->FloorZ(L.X, L.Y)) < 80.f) return FVector(C.X, C.Y, L.Z + 120.f);
+	}
+	return L + FVector(R, 0, 150.f);
+}
+
 static int32 Fleeing(const TArray<AXeniaCreature*>& Hs) { int32 N = 0; for (const AXeniaCreature* C : Hs) if (C->State == AXeniaCreature::S_Flee) ++N; return N; }
 
 static int32 CountKind(const AXeniaCharacter* P, int32 K) { int32 N = 0; for (const FXeniaItem& It : P->Inv) if (It.Kind == K) N += It.Count; return N; }
@@ -79,6 +92,24 @@ void AXeniaV15Test::Tick(float Dt)
 	if (!Pl) return;
 	auto Ground = [&](const FVector2D& XY) { FVector G = Pl->DryLandNear(XY, 100.f); G.Z = Pl->FloorZ(G.X, G.Y); return G; };
 	AXeniaCharacter* D = Dummy.Get();
+
+	// ---- as a network client: the animals near us replicate, move and are built (not just invisible capsules)
+	if (Step == 0 && GetNetMode() == NM_Client)
+	{
+		Before.Reset();
+		int32 N = 0, Built = 0;
+		for (TActorIterator<AXeniaCreature> It(W); It; ++It) { ++N; Before.Add(It->GetActorLocation()); Built += It->GetComponents().Num() > 10; }
+		Check(TEXT("net_animals_replicated"), N >= 5, FString::Printf(TEXT("n=%d"), N));
+		Check(TEXT("net_animals_have_bodies"), N > 0 && Built == N, FString::Printf(TEXT("built=%d/%d"), Built, N));
+		Step = 100; Wait = 12.f; return;
+	}
+	if (Step == 100)
+	{
+		int32 i = 0, Moved = 0;
+		for (TActorIterator<AXeniaCreature> It(W); It; ++It, ++i) if (Before.IsValidIndex(i) && FVector::Dist2D(Before[i], It->GetActorLocation()) > 100.f) ++Moved;
+		Check(TEXT("net_animals_move"), Moved >= 1, FString::Printf(TEXT("moved=%d/%d"), Moved, i));
+		Step = 1000; return;
+	}
 
 	switch (Step)
 	{
@@ -198,6 +229,7 @@ void AXeniaV15Test::Tick(float Dt)
 	{
 		TArray<AXeniaCreature*> H = HerdOf(Wild, 0);
 		Check(TEXT("herd_bolts_from_player"), Fleeing(H) >= FMath::Min(3, H.Num()), FString::Printf(TEXT("fleeing=%d/%d"), Fleeing(H), H.Num()));
+		FleeP = P->GetActorLocation();
 		DistBefore = 0.f; for (AXeniaCreature* A : H) DistBefore += FVector::Dist2D(A->GetActorLocation(), P->GetActorLocation()) / FMath::Max(1, H.Num());
 		Wait = 3.f; Step = 7; return;
 	}
@@ -205,7 +237,7 @@ void AXeniaV15Test::Tick(float Dt)
 	{
 		TArray<AXeniaCreature*> H = HerdOf(Wild, 0);
 		float After = 0.f; for (AXeniaCreature* A : H) After += FVector::Dist2D(A->GetActorLocation(), P->GetActorLocation()) / FMath::Max(1, H.Num());
-		FString St; for (AXeniaCreature* A : H) St += FString::Printf(TEXT("%d/%.0f "), A->State, A->Speed);
+		FString St = FString::Printf(TEXT("p_moved=%.0f "), FVector::Dist2D(FleeP, P->GetActorLocation())); for (AXeniaCreature* A : H) St += FString::Printf(TEXT("%d/%.0f/%.0f "), A->State, A->Speed, FVector::Dist2D(A->GetActorLocation(), P->GetActorLocation()) / 100.f);
 		Check(TEXT("herd_runs_away"), After > DistBefore + 1000.f, FString::Printf(TEXT("avg_dist_m %.0f -> %.0f state/speed %s"), DistBefore / 100.f, After / 100.f, *St));
 		// the other landing herd: 35 m off, then a gunshot
 		const FVector C = Wild->Herds.IsValidIndex(1) ? Wild->Herds[1].Center : FVector::ZeroVector;
@@ -251,7 +283,7 @@ void AXeniaV15Test::Tick(float Dt)
 			if (G && !G->bDead) G->Die(Pr);
 			// walk up to it (outside the safe zone)
 			P->Health = P->MaxHealth; P->Shield = 0.f; HpBefore = P->Health;
-			Put(P, Pr->GetActorLocation() + FVector(600, 0, 140));
+			Put(P, LevelSpotNear(Pl, Pr, 600.f));
 			PollT = 0.f; Step = 11;
 		}
 		return;
@@ -273,7 +305,7 @@ void AXeniaV15Test::Tick(float Dt)
 			Check(TEXT("predator_dies"), Pr->bDead && Pr->State == AXeniaCreature::S_Dead, TEXT(""));
 			// harvest: stand next to it, look at it
 			P->bItems = true; P->Inv.Reset(); P->Inv.SetNum(P->InvSize()); P->HotSel = 0;
-			Put(P, Pr->GetActorLocation() + FVector(-200, 0, 120));
+			Put(P, LevelSpotNear(Pl, Pr, 200.f));
 			if (PC) PC->SetControlRotation((Pr->GetActorLocation() - P->GetActorLocation()).Rotation());
 			Wait = 0.8f; Step = 12;
 		}

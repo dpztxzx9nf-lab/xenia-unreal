@@ -67,8 +67,22 @@ namespace
 		return M;
 	}
 	bool HumanOk(const AXeniaCharacter* H) { return H && !H->bDead && !H->IsHidden(); }
+	// the real ground under X,Y: like AXeniaPlanet::FloorZ, but an object query for static world geometry only.
+	// (FloorZ traces the Visibility channel, which hits animals and players: an animal standing under its own
+	// trace climbed on top of itself, step after step, up into the sky.)
+	float GroundAt(const UWorld* W, const AXeniaPlanet* Pl, float X, float Y, const AActor* Ignore = nullptr)
+	{
+		if (W && Pl)
+		{
+			FHitResult H; FCollisionQueryParams Q(TEXT("XeniaWildFloor"), false, Pl);
+			if (Ignore) Q.AddIgnoredActor(Ignore);
+			const float L = Pl->LandZ(X, Y);   // the regions sit far above and below the landing (highlands at +220 m)
+			if (W->LineTraceSingleByObjectType(H, FVector(X, Y, FMath::Max(9000.f, L + 6000.f)), FVector(X, Y, FMath::Min(-4000.f, L - 6000.f)), FCollisionObjectQueryParams(ECC_WorldStatic), Q)) return H.ImpactPoint.Z;
+		}
+		return Pl ? Pl->LandZ(X, Y) : 0.f;
+	}
 	// deeper than 40 cm of water (the landing basin sits below the planet's sea sphere but is dry: ask the planet)
-	bool Wet(const AXeniaPlanet* Pl, float X, float Y) { return Pl && Pl->WaterDepthAt(FVector(X, Y, Pl->FloorZ(X, Y))) > 40.f; }
+	bool Wet(const AXeniaPlanet* Pl, float X, float Y) { return Pl && Pl->WaterDepthAt(FVector(X, Y, GroundAt(Pl->GetWorld(), Pl, X, Y))) > 40.f; }
 }
 
 // ------------------------------------------------------------------ creature
@@ -423,26 +437,22 @@ void AXeniaCreature::MoveServer(float Dt)
 	{
 		Next = Me + FRotator(0, Yaw, 0).Vector() * Speed * Dt;
 		// no swimming, no climbing cliffs (mesas, crater walls), and predators keep out of the safe zone unless chasing
-		const float Rise = Pl->FloorZ(Next.X, Next.Y) + GroundFix - Me.Z;
+		const float GZ = GroundAt(GetWorld(), Pl, Next.X, Next.Y, this);
+		const float Rise = GZ - Me.Z;
 		if (WetAt(Next) || Rise > 45.f + 1.2f * FVector::Dist2D(Next, Me) || (IsPredator() && Xenia::InSafeZone(Next) && State != S_Hunt))
 		{
 			Next = Me; Speed = FMath::Max(0.f, Speed - Sp.Run * 4.f * Dt);   // frame-rate independent
-			Goal = State == S_Flee ? Me + (Home - Me).GetSafeNormal2D() * 2000.f : PickWander();
+			Goal = State == S_Flee ? Me + (Me - FleeFrom).GetSafeNormal2D().RotateAngleAxis((GetUniqueID() & 1) ? 80.f : -80.f, FVector::UpVector) * 2500.f : PickWander();   // fleeing into a wall or water: break sideways
 		}
+		else Next.Z = GZ;
 		const float Lim = XeniaWorld::WorldHalf - 2500.f;
 		Next.X = FMath::Clamp(Next.X, -Lim, Lim); Next.Y = FMath::Clamp(Next.Y, -Lim, Lim);
 	}
-	GroundT -= Dt;
-	if (GroundT <= 0.f)
+	else
 	{
-		GroundT = 0.35f;
-		const float FZ = Pl->FloorZ(Next.X, Next.Y);
-		// only the ground and rocks (an object query: player capsules and buggies block the WorldStatic *channel*)
-		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaWildGround"), false, this);
-		if (GetWorld()->LineTraceSingleByObjectType(H, FVector(Next.X, Next.Y, FZ + 400.f), FVector(Next.X, Next.Y, FZ - 800.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
-			GroundFix = FMath::Clamp(FMath::Lerp(GroundFix, H.ImpactPoint.Z - FZ, 0.75f), -300.f, 300.f);
+		GroundT -= Dt;   // standing: re-settle on the ground now and then (dug voxels, a buggy parked on the spot)
+		if (GroundT <= 0.f) { GroundT = 1.f; Next.Z = GroundAt(GetWorld(), Pl, Me.X, Me.Y, this); }
 	}
-	Next.Z = Pl->FloorZ(Next.X, Next.Y) + GroundFix;
 	SetActorLocationAndRotation(Next, FRotator(0, Yaw, 0));
 }
 
@@ -613,7 +623,7 @@ AXeniaCreature* AXeniaWildlife::SpawnOne(EXeniaSpecies S, const FVector& At, int
 	UWorld* W = GetWorld();
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
 	FVector P = At;
-	if (Pl) P.Z = Pl->FloorZ(P.X, P.Y);
+	if (Pl) P.Z = GroundAt(W, Pl, P.X, P.Y);
 	AXeniaCreature* C = W->SpawnActorDeferred<AXeniaCreature>(AXeniaCreature::StaticClass(), FTransform(FRotator(0, FMath::FRandRange(0.f, 360.f), 0), P), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!C) return nullptr;
 	C->Species = S; C->Herd = HerdIdx; C->Home = Herds.IsValidIndex(HerdIdx) ? Herds[HerdIdx].Home : P;
@@ -633,7 +643,17 @@ void AXeniaWildlife::SpawnAll(UWorld* W)
 	FRandomStream R(15015);
 	auto AddHerd = [&](EXeniaSpecies S, const FVector2D& XY, int32 N, const TCHAR* Where)
 	{
-		const FVector Home = Pl->DryLandNear(XY, 200.f);
+		// a dry, fairly flat home (not a mesa top or a crater wall): spiral out until the ground around is level
+		FVector Home = Pl->DryLandNear(XY, 200.f);
+		for (int32 k = 0; k < 24; ++k)
+		{
+			const float A = k * 2.4f, Rr = 1500.f * k;
+			const FVector C = k == 0 ? Home : Pl->DryLandNear(XY + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Rr, 200.f);
+			const float Z0 = GroundAt(W, Pl, C.X, C.Y);
+			float MaxD = 0.f;
+			for (int32 d = 0; d < 8; ++d) { const float B = d * PI / 4.f; MaxD = FMath::Max(MaxD, FMath::Abs(GroundAt(W, Pl, C.X + FMath::Cos(B) * 1500.f, C.Y + FMath::Sin(B) * 1500.f) - Z0)); }
+			if (MaxD < 300.f && !Wet(Pl, C.X, C.Y)) { Home = C; break; }
+		}
 		FHerd H{ S, Home, Home, N, 0.f, Where };
 		const int32 Idx = Wild->Herds.Add(H);
 		const float Spread = XeniaWild::Species(S).bPredator ? 0.f : 900.f;
