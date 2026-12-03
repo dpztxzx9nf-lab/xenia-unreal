@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.21)
+HOW TO PLAY XENIA  (version 0.22)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -36,17 +36,20 @@ There is nothing to host and nothing to set up.
      the Longshot works a bolt, the Arc Caster vents heat, the Thumper loads
      one rocket. Ammo drops from Rattlers and camps; craft more at a Workbench.
    - V (or LB) swings the gun butt. Left Ctrl (or B) crouches.
-   - DIGGING (since 0.9): walk east of the landing site to the DIG SITE
-     (it's on the M map). Hold E (the mining beam) to carve the ground.
-     Holes stay after a restart. Ore you mine (Ferrite, Cobaltine, Emberite,
-     Voidstone) goes into your hotbar or backpack and banks when you walk
-     onto your plot. Digging makes noise.
+   - DIGGING (since 0.22 everywhere around the landing): the ground for
+     150 m around the landing is real. Hold E (the mining beam) to dig it.
+     Holes stay, for everybody, after a restart. Ore runs in veins in the
+     rock (Ferrite, Cobaltine, Emberite, Voidstone: deeper is rarer) and goes
+     into your hotbar or backpack; it banks when you walk onto your plot.
+     Mine the base of something and what it held falls. Digging makes noise.
+   - FIRE (since 0.22): brush, wood and wooden building pieces burn and fire
+     spreads. Throw a Water Flask (Workbench) to put it out.
    - THE PLANET (since 0.10): the world is curved. Look out from the landing
      site and you'll see a real horizon. South of landing is a beach: wade
      out, then swim upright (hold Space to rise). A sunken ruin with loot
      sits just offshore. Inland (north) a mountain pass runs between two
-     ridges. At the dig site, a cave shaft under the mesa joins Glimmer
-     Hollow. All three are marked on the map (M).
+     ridges. Caves open under the landing ground. They are marked on the
+     map (M).
    - REAL ITEMS (since 0.8): what you carry is what you have.
      1-6 or the mouse wheel pick a hotbar slot: guns, heals (Med Kit, Stim,
      Shield Cell) and gadgets (Grenade, Deployable Cover). Click to use a

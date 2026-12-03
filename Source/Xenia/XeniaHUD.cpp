@@ -315,7 +315,12 @@ void AXeniaHUD::DrawHUD()
 	}
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 		if (Vox->IsNear(P->GetActorLocation(), 1600.f))
-			DrawCentered(FString::Printf(TEXT("DIG SITE  -  hold the mining beam (%s) to dig the ground. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f));
+		{
+			// v0.22: the whole landing area is diggable, so this is a short hello after you land, not a sign that never goes away
+			const float Since = P->GetGameTimeSinceCreation();
+			if (Since < 18.f)
+				DrawCentered(FString::Printf(TEXT("THE GROUND IS REAL  -  hold the mining beam (%s) to dig anywhere around the landing. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f, FMath::Clamp(18.f - Since, 0.f, 1.f)));
+		}
 	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
 	{
 		if (Planet->IsInShaft(P->GetActorLocation()))
