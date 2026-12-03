@@ -1,4 +1,5 @@
 #include "XeniaAssetHub.h"
+#include "XeniaSettings.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -34,5 +35,5 @@ void AXeniaAssetHub::Play(const UObject* Ctx, USoundBase* S, const FVector& Loc,
 		A.AttenuationShapeExtents = FVector(500.f, 0, 0);
 		A.FalloffDistance = 5000.f;
 	}
-	UGameplayStatics::PlaySoundAtLocation(H, S, Loc, Vol, FMath::FRandRange(1.f - Jitter, 1.f + Jitter), 0.f, H->Atten);
+	UGameplayStatics::PlaySoundAtLocation(H, S, Loc, Vol * XeniaSettings::VolSfx(), FMath::FRandRange(1.f - Jitter, 1.f + Jitter), 0.f, H->Atten);
 }

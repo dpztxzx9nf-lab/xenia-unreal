@@ -24,6 +24,9 @@ public:
 	EScreen Current() const { return Screen; }
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& G, const FKeyEvent& E) override;
+	virtual FReply OnMouseButtonDown(const FGeometry& G, const FPointerEvent& E) override;
+	virtual FReply OnDrop(const FGeometry& G, const FDragDropEvent& E) override;
+	bool TryRebind(const FKey& K);
 
 private:
 	TSharedRef<SWidget> BuildMain();
@@ -44,12 +47,14 @@ private:
 	EScreen Screen = EScreen::Main;
 	bool bPause = false;
 	FSlateBrush MapBrush;
-	int32 RebindAction = -1;   // Settings: waiting for a key press for this action (-1 = none)
+	int32 RebindAction = -1;   // Controls: waiting for a key or mouse button (-1 = none)
+	double RebindMouseOkAt = 0.0;
 	FString SettingsNote;
 	// Account page (the strings survive re-layouts; codes are cleared once used)
 	FString AcctEmail, AcctCode, AcctName, NewName, NewEmail, NewEmailCode;
 	bool bCodeSent = false, bEmailCodeSent = false;
 	uint32 SeenAcctVersion = 0;
-	int32 InvPick = -1;   // Inventory: slot picked up to move (-1 = none)
+	int32 InvPick = -1;
+	int32 InvHover = -1;  // v0.10: inventory slot under the mouse (Q drops it)   // Inventory: slot picked up to move (-1 = none)
 	int32 BenchTab = 0;
 };

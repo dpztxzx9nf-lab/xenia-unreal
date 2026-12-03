@@ -1,6 +1,7 @@
 #include "XeniaRattler.h"
 #include "XeniaBase.h"
 #include "XeniaCave.h"
+#include "XeniaPhysics.h"
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
 #include "XeniaFX.h"
@@ -390,6 +391,7 @@ void AXeniaRattler::SetFleeing(bool b)
 void AXeniaRattler::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	XeniaPhysics::ApplyPawnGravity(this);
 	if (!bBuilt) return;
 	AttackCd -= Dt; SpitCd -= Dt; SlamCd -= Dt; Flash -= Dt; Lunge -= Dt; HurtSndT -= Dt;
 	if (HasAuthority() && bRaid && bSieging && Health > 0.f) TickSiege(Dt);

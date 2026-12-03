@@ -39,9 +39,11 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 | Left click | Shoot (also chips ore); uses a heal or gadget when you hold one |
 | Right click | Aim down sights (hold) |
 | 1–6 / Mouse wheel | Hotbar: pick a gun, heal or gadget |
-| Tab | Inventory: backpack, Storage Crate, Gear Bench, players |
-| R | Reload (loot rounds from Rattlers, or craft them at a Gear Bench) |
-| E | Mining beam; also repairs your base |
+| Tab | Inventory: drag and drop, split, sort, ammo pouch, players |
+| R | Reload (each gun reloads its own way; craft ammo at a Workbench) |
+| E | Use the station or loot capsule you’re looking at; otherwise the mining beam (also repairs your base) |
+| V | Gun-butt melee |
+| Left Ctrl | Crouch |
 | M | Map (camps, caves, the dig site, claim sites, your loot capsule) |
 | B | Build mode (first click claims a plot) |
 | Mouse wheel / Q (in build mode) | Pick a build piece |
@@ -50,16 +52,21 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 | F | Base menu on your plot (upgrades, repair, forge) |
 | H | Controls card |
 | Esc | Menu (loadout, settings, main menu, quit) |
-| Controller | RT shoot, LT aim, X reload, RB beam, A jump, L3 sprint, Y interact, Start menu |
+| Controller | RT shoot, LT aim, X reload, RB beam / use, LB melee, B crouch, A jump, L3 sprint, Y interact, Start menu |
 
 ## What’s new in the latest release
 
-The current playable build is **v0.9.1**. Highlights:
+The current playable build is **v0.10**. Highlights:
 
-- **Dig the ground.** East of the landing site is a dig site. Hold the mining beam (**E**) to carve the rock. Holes stay after a restart, and everyone sees the same terrain.
-- **Ore in the ground.** Ferrite, Cobaltine, Emberite and Voidstone veins become real items in your hotbar or backpack. Walk onto your plot to bank them.
-- **Updates close the game themselves.** If a new version is ready, Xenia shuts itself down, installs into a staging folder and swaps it in, then opens again and rejoins. A failed copy never launches a second window over the one you are still playing. If you’re already on v0.8.1 or later, you don’t have to close anything.
-- Plus everything from v0.8 and v0.8.1: a six-slot hotbar, real items, the loot capsule, the Gear Bench, and hands-free updates.
+- **A curved home world.** From the landing site you can see a real horizon — the ground and the ocean fall away on a 16 km sphere. (A later update grows this toward 64 km.)
+- **The coast and a swim.** South of the landing site is a coastline. Wade out, then swim upright (hold Space to rise). A sunken ruin with loot sits just offshore.
+- **New places for the first hour.** Inland, a mountain pass runs between two ridges. At the dig site, a cave shaft under the mesa joins Glimmer Hollow.
+- **Six guns that each feel different.** Rifle, Scattergun, Longshot bolt rifle, Wasp SMG, Arc Caster and Thumper launcher, each with its own ammo, its own reload and its own sound. See [docs/arsenal.md](docs/arsenal.md).
+- **Real ammo.** Light, heavy, shells, energy cells and rockets. Craft them, loot them, and keep an eye on your pouch.
+- **Stations you walk up to.** Press E at a Workbench, Weapon bench, Refinery, Storage Crate, Med station or loot capsule.
+- **An easy inventory.** Drag and drop, split stacks, sort, take all, and real icons for everything.
+- **Simple settings.** Invert look, sensitivity, field of view, volume sliders, subtitles and one graphics preset. Controller look is fixed.
+- Plus everything from v0.9 and v0.9.1: digging and ore, and hands-free updates. If you’re already on v0.8.1 or later, you don’t have to close anything — Xenia installs the new version when the server restarts and puts you back in the world.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

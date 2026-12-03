@@ -82,6 +82,7 @@ struct FXeniaLedger
 	UPROPERTY() int32 Ammo = 0;                // Charged Rounds packs
 	UPROPERTY() int32 Rounds = -1;             // reserve rounds (-1: a record from before v0.6, starts with Xenia::StartRounds)
 	UPROPERTY() int32 MagRounds = -1;          // rounds in the magazine
+	UPROPERTY() TArray<int32> Pouch;           // v0.10 ammo pouch per Xenia::EAmmo (empty: from before v0.10)
 	UPROPERTY() float BeamWear = -1.f;         // mining beam condition 0..100 (-1: new)
 	UPROPERTY() uint8 Tut = 0;
 	UPROPERTY() int64 LastSeenUnix = 0;
@@ -138,6 +139,15 @@ struct FXeniaWeapon
 	int32 Mag = 30;        // magazine size
 	float Reload = 2.f;    // seconds
 	float Zoom = 1.3f;     // aim-down-sights zoom (FOV divisor); 2+ counts as a scope
+	// v0.10 arsenal: each gun has its own ammo, reload style and feel
+	uint8 Ammo = 0;        // Xenia::EAmmo
+	uint8 ReloadStyle = 0; // Xenia::EReload
+	float TacReload = 0.f; // magazine guns: reload time when the mag still has a round in it (0 = same as Reload)
+	float Blast = 0.f;     // launcher: splash radius (cm)
+	float Pitch = 1.f;     // shot sound pitch
+	float Vol = 0.5f;      // shot sound volume
+	FLinearColor Tracer = FLinearColor(0.25f, 0.95f, 1.0f);
+	const TCHAR* Role = TEXT("");
 };
 
 struct FXeniaRegion
@@ -151,8 +161,13 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.9.1");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
-	constexpr int32 NumWeapons = 3;
+	constexpr const TCHAR* Version = TEXT("0.10");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr int32 NumWeapons = 6;
+	// v0.10 ammo: physical item types carried in the ammo pouch (drops on death, lootable, craftable)
+	enum EAmmo : uint8 { AM_Light, AM_Heavy, AM_Shells, AM_Cells, AM_Rockets, NumAmmo };
+	// v0.10 reload styles
+	enum EReload : uint8 { RS_Mag, RS_Shell, RS_Bolt, RS_Heat, RS_Single };
+	enum EWeaponType : uint8 { W_Rifle, W_Scatter, W_Longshot, W_Wasp, W_Arc, W_Thumper };
 	constexpr int32 NumPerks = 4;
 	constexpr int32 NumColors = 8;
 	constexpr int32 NumRegions = 6;
@@ -191,7 +206,17 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, NumItemKinds };
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, NumItemKinds };
+	inline bool IsAmmoItem(int32 K) { return K >= IT_AmmoLight && K <= IT_AmmoRockets; }
+	inline int32 AmmoOfItem(int32 K) { return IsAmmoItem(K) ? K - IT_AmmoLight : -1; }
+	inline int32 ItemOfAmmo(int32 A) { return IT_AmmoLight + FMath::Clamp(A, 0, (int32)NumAmmo - 1); }
+	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && !(K >= IT_Ferrite && K <= IT_Voidstone); }
+	XENIA_API const TCHAR* AmmoName(int32 A);
+	XENIA_API int32 PouchCap(int32 A);
+	XENIA_API int32 AmmoCraftCount(int32 A);   // rounds per craft
+	XENIA_API int32 StarterAmmo(int32 A);
+	inline int32 RefineIn(int32 FromTier) { return FromTier >= 2 ? 6 : 5; }   // Refinery: this many of a tier make one of the next
+	XENIA_API const TCHAR* ReloadStyleName(int32 S);
 	inline bool IsOreItem(int32 K) { return K >= IT_Ferrite && K <= IT_Voidstone; }
 	inline int32 OreTierOfItem(int32 K) { return IsOreItem(K) ? K - IT_Ferrite : -1; }
 	inline int32 ItemOfOreTier(int32 T) { return IT_Ferrite + FMath::Clamp(T, 0, 3); }
@@ -208,6 +233,7 @@ namespace Xenia
 	XENIA_API int32 ItemStack(int32 Kind);
 	XENIA_API void ItemCost(int32 Kind, int32 Out[4]);
 	XENIA_API FString ItemLabel(const FXeniaItem& It);
+	XENIA_API FString ItemTooltip(const FXeniaItem& It);
 	XENIA_API FLinearColor ItemColor(const FXeniaItem& It);
 	XENIA_API const TCHAR* AttachName(int32 A);
 	XENIA_API const TCHAR* AttachBlurb(int32 A);

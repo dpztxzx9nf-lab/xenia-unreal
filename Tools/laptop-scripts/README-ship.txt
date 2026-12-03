@@ -1,4 +1,4 @@
-XENIA v0.9.1 - Unreal Engine 5.8 build
+XENIA v0.10 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,6 +27,16 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.10
+  A CURVED HOME WORLD: from the landing site you can see a real horizon. The
+  ground and the ocean fall away on a 16 km sphere (a later update grows this
+  toward 64 km). Gravity on the landing patch is still straight down.
+  THE COAST: walk south of the landing site to a beach. Wade out, then swim
+  upright (hold Space to rise, walk back up the beach to get out).
+  FIRST-HOUR PLACES: a sunken ruin with loot just offshore; a mountain pass
+  inland (north, between two ridges); and a cave shaft under the mesa at the
+  dig site that joins Glimmer Hollow. They are marked on the map (M).
 
 NEW IN v0.9.1
   UPDATES CLOSE THE GAME THEMSELVES: if a new version is ready, Xenia shuts

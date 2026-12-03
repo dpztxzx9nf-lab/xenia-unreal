@@ -1,0 +1,247 @@
+"""Xenia item icons (v0.10). Flat silhouettes drawn with Pillow, CC0, no external art.
+
+Writes 256x256 RGBA PNGs to Content/Xenia/UI/Icons. The game loads them at runtime and draws the
+rarity-coloured frame around them, so the icons themselves stay neutral.
+Run:  python Tools/generators/gen_icons.py
+"""
+import math
+import os
+from PIL import Image, ImageDraw, ImageFilter
+
+SS = 4                     # supersampling
+N = 256 * SS
+OUT = os.path.join(os.path.dirname(__file__), "..", "..", "Content", "Xenia", "UI", "Icons")
+BODY = (226, 232, 240, 255)
+DARK = (70, 78, 92, 255)
+MID = (150, 160, 175, 255)
+
+
+def S(v):
+    return int(v * SS)
+
+
+def canvas():
+    return Image.new("RGBA", (N, N), (0, 0, 0, 0))
+
+
+def finish(img, name):
+    # soft drop shadow, then downsample
+    alpha = img.split()[3]
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    shadow.putalpha(alpha.point(lambda a: int(a * 0.55)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(S(4)))
+    base = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    base.alpha_composite(shadow, (S(4), S(6)))
+    base.alpha_composite(img)
+    out = base.resize((256, 256), Image.LANCZOS)
+    os.makedirs(OUT, exist_ok=True)
+    out.save(os.path.join(OUT, name + ".png"))
+
+
+def poly(d, pts, fill=BODY, outline=DARK, w=3):
+    d.polygon([(S(x), S(y)) for x, y in pts], fill=fill, outline=outline, width=S(w))
+
+
+def rect(d, x0, y0, x1, y1, fill=BODY, outline=DARK, w=3, r=0):
+    if r:
+        d.rounded_rectangle([S(x0), S(y0), S(x1), S(y1)], radius=S(r), fill=fill, outline=outline, width=S(w))
+    else:
+        d.rectangle([S(x0), S(y0), S(x1), S(y1)], fill=fill, outline=outline, width=S(w))
+
+
+def ell(d, x0, y0, x1, y1, fill=BODY, outline=DARK, w=3):
+    d.ellipse([S(x0), S(y0), S(x1), S(y1)], fill=fill, outline=outline, width=S(w))
+
+
+def gun_rifle():
+    img = canvas(); d = ImageDraw.Draw(img)
+    poly(d, [(18, 118), (70, 110), (78, 130), (60, 150), (22, 150)])            # stock
+    rect(d, 70, 104, 168, 134, r=4)                                             # receiver
+    rect(d, 168, 112, 236, 122)                                                 # barrel
+    rect(d, 150, 106, 178, 128, fill=MID)                                       # handguard
+    poly(d, [(112, 134), (130, 134), (138, 178), (120, 182)])                   # curved mag
+    poly(d, [(88, 134), (102, 134), (98, 164), (84, 164)])                      # grip
+    rect(d, 96, 92, 140, 104, fill=MID, r=3)                                    # optic
+    finish(img, "gun_rifle")
+
+
+def gun_scatter():
+    img = canvas(); d = ImageDraw.Draw(img)
+    poly(d, [(14, 112), (78, 104), (84, 132), (60, 160), (16, 156)])
+    rect(d, 76, 100, 150, 134, r=5)
+    rect(d, 150, 104, 228, 122)
+    rect(d, 150, 124, 212, 138, fill=MID, r=4)                                  # pump
+    poly(d, [(92, 134), (108, 134), (104, 166), (88, 166)])
+    for x in (160, 176, 192):
+        d.line([S(x), S(126), S(x), S(136)], fill=DARK, width=S(2))
+    finish(img, "gun_scatter")
+
+
+def gun_longshot():
+    img = canvas(); d = ImageDraw.Draw(img)
+    poly(d, [(8, 122), (58, 114), (64, 134), (48, 150), (10, 148)])
+    rect(d, 58, 112, 128, 134, r=4)
+    rect(d, 128, 117, 246, 125)                                                 # long barrel
+    rect(d, 72, 90, 132, 106, fill=MID, r=6)                                    # big scope
+    ell(d, 66, 90, 80, 106, fill=MID); ell(d, 124, 88, 140, 108, fill=MID)
+    rect(d, 94, 106, 102, 112, fill=MID, w=2)
+    ell(d, 108, 130, 122, 144, fill=MID)                                        # bolt knob
+    poly(d, [(80, 134), (94, 134), (90, 162), (76, 162)])
+    rect(d, 100, 134, 118, 150, fill=MID, w=2)                                  # small mag
+    finish(img, "gun_longshot")
+
+
+def gun_wasp():
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 34, 116, 70, 124, fill=MID, w=2)                                    # folded stock bar
+    rect(d, 62, 104, 158, 132, r=6)
+    rect(d, 158, 110, 204, 122)
+    rect(d, 196, 108, 214, 124, fill=MID, r=2)                                  # muzzle
+    rect(d, 112, 132, 130, 196, r=2)                                            # long straight mag
+    poly(d, [(78, 132), (94, 132), (90, 166), (74, 166)])
+    rect(d, 140, 132, 152, 156, fill=MID, w=2, r=3)                             # foregrip
+    finish(img, "gun_wasp")
+
+
+def gun_arc():
+    img = canvas(); d = ImageDraw.Draw(img)
+    poly(d, [(18, 118), (64, 108), (70, 138), (24, 152)])
+    rect(d, 62, 96, 152, 142, r=18)                                             # rounded body
+    ell(d, 92, 106, 124, 132, fill=(190, 120, 255, 255), outline=DARK)          # glowing core
+    rect(d, 150, 110, 222, 126)
+    for x in (162, 182, 202):
+        ell(d, x, 100, x + 12, 136, fill=MID)                                   # coils
+    poly(d, [(80, 142), (96, 142), (92, 172), (76, 172)])
+    finish(img, "gun_arc")
+
+
+def gun_thumper():
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 40, 100, 200, 140, r=10)                                            # tube
+    rect(d, 196, 92, 232, 148, fill=MID, r=8)                                   # fat muzzle
+    rect(d, 20, 108, 44, 132, fill=MID, r=4)
+    poly(d, [(84, 140), (102, 140), (98, 176), (80, 176)])
+    rect(d, 126, 140, 146, 166, fill=MID, w=2, r=4)
+    rect(d, 90, 86, 130, 100, fill=MID, r=3)                                    # sight
+    finish(img, "gun_thumper")
+
+
+def bullet(d, x, y, w, h, tip=(214, 168, 72, 255), case=(196, 150, 60, 255)):
+    rect(d, x, y + h * 0.35, x + w, y + h, fill=case, r=2)
+    poly(d, [(x, y + h * 0.36), (x + w * 0.5, y), (x + w, y + h * 0.36)], fill=tip)
+
+
+def ammo_light():
+    img = canvas(); d = ImageDraw.Draw(img)
+    for i, x in enumerate((80, 112, 144)):
+        bullet(d, x, 64 + (i % 2) * 10, 30, 120)
+    finish(img, "ammo_light")
+
+
+def ammo_heavy():
+    img = canvas(); d = ImageDraw.Draw(img)
+    for x in (92, 134):
+        bullet(d, x, 40, 34, 176, tip=(170, 220, 200, 255), case=(120, 170, 150, 255))
+    finish(img, "ammo_heavy")
+
+
+def ammo_shells():
+    img = canvas(); d = ImageDraw.Draw(img)
+    for x in (82, 132):
+        rect(d, x, 60, x + 44, 160, fill=(220, 80, 70, 255), r=6)
+        rect(d, x - 2, 160, x + 46, 196, fill=(214, 168, 72, 255), r=3)
+    finish(img, "ammo_shells")
+
+
+def ammo_cells():
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 76, 64, 180, 204, fill=(200, 150, 255, 255), r=12)
+    rect(d, 108, 48, 148, 64, fill=MID, r=3)
+    poly(d, [(134, 84), (102, 140), (126, 140), (114, 188), (154, 124), (130, 124), (146, 84)], fill=(255, 255, 255, 255))
+    finish(img, "ammo_cells")
+
+
+def ammo_rockets():
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 104, 70, 152, 200, fill=(230, 120, 60, 255), r=6)
+    poly(d, [(104, 72), (128, 26), (152, 72)], fill=(240, 240, 240, 255))
+    poly(d, [(104, 170), (80, 214), (104, 204)], fill=MID)
+    poly(d, [(152, 170), (176, 214), (152, 204)], fill=MID)
+    finish(img, "ammo_rockets")
+
+
+def item_medkit():
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 52, 70, 204, 196, r=16)
+    rect(d, 104, 50, 152, 70, fill=MID, r=4)
+    rect(d, 114, 96, 142, 172, fill=(225, 60, 60, 255), outline=(225, 60, 60, 255))
+    rect(d, 90, 120, 166, 148, fill=(225, 60, 60, 255), outline=(225, 60, 60, 255))
+    finish(img, "item_medkit")
+
+
+def item_stim():
+    img = canvas(); d = ImageDraw.Draw(img)
+    img2 = canvas(); d2 = ImageDraw.Draw(img2)
+    rect(d2, 96, 70, 160, 170, fill=(255, 215, 80, 255), r=8)
+    rect(d2, 88, 58, 168, 72, fill=MID)
+    rect(d2, 120, 30, 136, 58, fill=MID)
+    rect(d2, 124, 170, 132, 226, fill=(200, 205, 215, 255), w=2)
+    img2 = img2.rotate(-35, resample=Image.BICUBIC, center=(N / 2, N / 2))
+    img.alpha_composite(img2)
+    finish(img, "item_stim")
+
+
+def item_shield():
+    img = canvas(); d = ImageDraw.Draw(img)
+    pts = [(128 + 88 * math.cos(math.radians(a)), 128 + 88 * math.sin(math.radians(a))) for a in range(30, 390, 60)]
+    poly(d, pts, fill=(90, 160, 255, 255))
+    pts2 = [(128 + 52 * math.cos(math.radians(a)), 128 + 52 * math.sin(math.radians(a))) for a in range(30, 390, 60)]
+    poly(d, pts2, fill=(190, 220, 255, 255), w=2)
+    finish(img, "item_shield")
+
+
+def item_grenade():
+    img = canvas(); d = ImageDraw.Draw(img)
+    ell(d, 66, 82, 190, 212, fill=(110, 140, 90, 255))
+    rect(d, 106, 56, 150, 88, fill=MID, r=4)
+    poly(d, [(146, 60), (196, 76), (188, 92), (146, 80)], fill=MID)
+    ell(d, 92, 44, 116, 68, fill=(0, 0, 0, 0))
+    for y in (120, 150, 180):
+        d.line([S(76), S(y), S(180), S(y)], fill=DARK, width=S(3))
+    finish(img, "item_grenade")
+
+
+def item_cover():
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 40, 70, 216, 176, r=6)
+    for x in (84, 128, 172):
+        d.line([S(x), S(72), S(x), S(174)], fill=DARK, width=S(3))
+    rect(d, 60, 176, 80, 206, fill=MID); rect(d, 176, 176, 196, 206, fill=MID)
+    finish(img, "item_cover")
+
+
+def ore(name, col):
+    img = canvas(); d = ImageDraw.Draw(img)
+    c = tuple(col) + (255,)
+    lite = tuple(min(255, int(v * 1.35 + 40)) for v in col) + (255,)
+    poly(d, [(70, 200), (88, 96), (112, 70), (124, 200)], fill=c)
+    poly(d, [(112, 206), (126, 52), (148, 30), (170, 206)], fill=lite)
+    poly(d, [(156, 204), (172, 118), (196, 104), (204, 204)], fill=c)
+    rect(d, 52, 200, 214, 214, fill=MID, r=4)
+    finish(img, name)
+
+
+def main():
+    for f in (gun_rifle, gun_scatter, gun_longshot, gun_wasp, gun_arc, gun_thumper,
+              ammo_light, ammo_heavy, ammo_shells, ammo_cells, ammo_rockets,
+              item_medkit, item_stim, item_shield, item_grenade, item_cover):
+        f()
+    ore("ore_ferrite", (150, 150, 160))
+    ore("ore_cobaltine", (60, 120, 230))
+    ore("ore_emberite", (235, 110, 40))
+    ore("ore_voidstone", (130, 60, 200))
+    print("icons ->", os.path.abspath(OUT))
+
+
+if __name__ == "__main__":
+    main()

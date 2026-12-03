@@ -1,4 +1,5 @@
 #include "XeniaCave.h"
+#include "XeniaPlanet.h"
 #include "XeniaCaveData.h"
 #include "XeniaTypes.h"
 #include "XeniaAssetHub.h"
@@ -28,8 +29,12 @@ float XeniaCaves::CaveFactor(const UWorld* W, const FVector& P)
 	if (!W) return 0.f;
 	FHitResult H;
 	FCollisionQueryParams Q(TEXT("XeniaCaveUp"), true);
+	if (const AXeniaPlanet* Planet = AXeniaPlanet::Get(W); Planet && Planet->IsInShaft(P)) return 1.f;
 	if (W->LineTraceSingleByObjectType(H, P, P + FVector(0, 0, 3000), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && H.GetActor())
-		return H.GetActor()->ActorHasTag(TEXT("XeniaCave")) ? 1.f : 0.f;
+	{
+		if (H.GetActor()->ActorHasTag(TEXT("XeniaCave"))) return 1.f;
+		if (H.GetComponent() && H.GetComponent()->ComponentHasTag(TEXT("XeniaCave"))) return 1.f;
+	}
 	return 0.f;
 }
 

@@ -1,13 +1,13 @@
-HOW TO PLAY XENIA  (version 0.9.1)
+HOW TO PLAY XENIA  (version 0.10)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
 There is nothing to host and nothing to set up.
 
 1. INSTALL (5 minutes)
-   - Download Xenia-v0.9.1.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
+   - Download Xenia-v0.10.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
    - Right-click it > Extract All... > pick a folder such as C:\Games > Extract.
-   - Open the Xenia-v0.9.1 folder and double-click Xenia.exe.
+   - Open the Xenia-v0.10 folder and double-click Xenia.exe.
    - You only do this once. From v0.8.1 on, Xenia UPDATES ITSELF while you
      play: new versions download in the background, and when the server
      restarts for an update Xenia installs it, opens again and puts you back
@@ -31,30 +31,45 @@ There is nothing to host and nothing to set up.
 3. IN THE GAME
    - H shows the controls. Esc is the menu.
    - Right click (or left trigger) aims. R (or X on a controller) reloads.
-     Rounds drop from Rattlers and camps; craft more at a Gear Bench (F menu).
+     Each gun has its own ammo (light, heavy, shells, energy cells, rockets)
+     and its own reload: the Scattergun loads shell by shell (shoot to stop),
+     the Longshot works a bolt, the Arc Caster vents heat, the Thumper loads
+     one rocket. Ammo drops from Rattlers and camps; craft more at a Workbench.
+   - V (or LB) swings the gun butt. Left Ctrl (or B) crouches.
    - DIGGING (since 0.9): walk east of the landing site to the DIG SITE
      (it's on the M map). Hold E (the mining beam) to carve the ground.
      Holes stay after a restart. Ore you mine (Ferrite, Cobaltine, Emberite,
      Voidstone) goes into your hotbar or backpack and banks when you walk
      onto your plot. Digging makes noise.
+   - THE PLANET (since 0.10): the world is curved. Look out from the landing
+     site and you'll see a real horizon. South of landing is a beach: wade
+     out, then swim upright (hold Space to rise). A sunken ruin with loot
+     sits just offshore. Inland (north) a mountain pass runs between two
+     ridges. At the dig site, a cave shaft under the mesa joins Glimmer
+     Hollow. All three are marked on the map (M).
    - REAL ITEMS (since 0.8): what you carry is what you have.
      1-6 or the mouse wheel pick a hotbar slot: guns, heals (Med Kit, Stim,
      Shield Cell) and gadgets (Grenade, Deployable Cover). Click to use a
-     heal or gadget. Tab opens your inventory (backpack, Storage Crate,
-     Gear Bench and who's online).
+     heal or gadget. Tab opens your inventory: drag items to move them,
+     drag outside to drop (or hover and press Q), shift-click to move between
+     hotbar and backpack, right-click to split a stack, SORT to tidy up.
    - Slot 1 is INSURED: it never drops. Everything else you carry goes in your
-     LOOT CAPSULE (glowing cyan, marked on the map) when you go down.
-   - Build a STORAGE CRATE at base (B) to keep spare items safe. At the
-     GEAR BENCH you craft heals and gadgets, fit attachments (Extended Mag,
-     Grip, Scope), upgrade a gun's rarity, make your backpack bigger and save
-     your hotbar as a loadout blueprint (RESTOCK refills it from the crate,
-     or crafts what's missing).
+     LOOT CAPSULE (glowing cyan, marked on the map) when you go down,
+     ammo included.
+   - STATIONS (since 0.10): walk up and press E. Build them at base (B).
+     STORAGE CRATE: keep spare items safe (TAKE ALL, SORT).
+     WORKBENCH: craft heals, gadgets and ammo; make your backpack bigger.
+     WEAPON BENCH: upgrade a gun's rarity, fit attachments (Extended Mag,
+     Grip, Scope), save your hotbar as a blueprint (RESTOCK refills it).
+     REFINERY: turn banked ore into the next tier. MED STATION: patch up.
+     A station closes if you walk away or get hurt.
+   - LOOT CAPSULES open with E too: take one item or TAKE ALL.
    - New players are PROTECTED from other players for their first hour of
      play. Shooting at another player ends your protection early.
    - Follow the OBJECTIVE box (top left): mine ore, clear a Rattler camp,
      claim a plot, build walls and a turret, then survive a Rattler night.
    - Mined ore is carried until you walk back onto the base. If you die it
-     goes in your loot capsule: run back and grab it within 5:00. If nobody
+     goes in your loot capsule: run back and open it (E) within 5:00. If nobody
      opens it in time it seals and goes home to your Storage Crate.
    - PvP IS ON outside the SAFE ZONE (32 m round the landing site; the top of
      the screen says which one you're in). Other players can shoot you out
@@ -63,7 +78,9 @@ There is nothing to host and nothing to set up.
      in PvP: loot rarity, Charged Rounds and plating don't count.
    - Switching guns doesn't refill the magazine: each gun keeps what's left
      in it, and a new gun reloads on the clock from your reserve.
-   - SETTINGS > CONTROLS has sensitivity, controller curves and deadzones.
+   - SETTINGS has invert look, mouse and controller sensitivity, sprint and
+     crouch toggle-or-hold, field of view, motion blur and shake, volume,
+     subtitles and graphics. SETTINGS > CONTROLS rebinds keys and mouse buttons.
      RANGE on the main menu is a small offline range to try them out.
 
 4. IF IT DOESN'T CONNECT

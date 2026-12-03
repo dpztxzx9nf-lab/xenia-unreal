@@ -1,4 +1,5 @@
 #include "XeniaVoxels.h"
+#include "XeniaPhysics.h"
 #include "XeniaAssetHub.h"
 #include "XeniaBase.h"
 #include "XeniaCharacter.h"
@@ -451,7 +452,12 @@ bool AXeniaVoxelField::DigIndex(int32 Index, AXeniaCharacter* Who, float Damage,
 	NotifyNoise(At, Who, M);
 	PersistSoon();
 	if (Tier >= 0 && Who && !Who->bIsBot) Who->AddOre(1, Tier);
-	if (UWorld* W = GetWorld()) AXeniaFX::Burst(W, At, VoxelColor(M), 40.f, 0.2f, 3);
+	if (UWorld* W = GetWorld())
+	{
+		AXeniaFX::Burst(W, At, VoxelColor(M), 40.f, 0.2f, 3);
+		const FVector Kick = FVector(FMath::FRandRange(-80.f, 80.f), FMath::FRandRange(-80.f, 80.f), 220.f);
+		AXeniaDebris::SpawnChunk(W, At, M, Kick);
+	}
 	return true;
 }
 

@@ -68,6 +68,11 @@ private:
 	void SpawnCamps();
 	void SpawnCaves();
 	void SpawnVoxelField();
+	void SpawnPlanet();
+	void TickDeferredSpawn();
+	int32 CampSpawnI = -1;
+	int32 RattlerLeft = 0, RattlerPair = 0;
+	bool bDeferBase = false;
 	void TickCaveTest(float Dt);
 	void TickBaseTest(float Dt);
 	void BaseView(class AXeniaCharacter* P, class APlayerController* PC, class AXeniaBase* B);
@@ -88,7 +93,7 @@ private:
 	bool bDemo = false;
 	float DemoT = 0.f, DemoLogT = 0.f;
 	float RespawnT = 0.f;
-	float NavCheckT = 6.f;
+	float NavCheckT = 18.f;   // v0.10: wait until camps and the planet have settled
 	int32 TargetRattlers = 6;
 	// optional input-lag self test (-XeniaLagTest), same method as the earlier engine test
 	enum class EPhase : uint8 { Off, Warmup, IdleWait, ArmPending, Armed, Done };
