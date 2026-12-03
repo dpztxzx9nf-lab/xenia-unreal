@@ -35,7 +35,7 @@ float core = pow(f, 2.2);
 float3 p = WP / 60.0; p.z -= T * 2.2;
 float n = sin(p.x * 3.1 + sin(p.z * 2.3)) * sin(p.y * 2.7 + p.z * 1.9) * 0.5 + 0.5;
 float a = core * lerp(0.55, 1.0, n);
-float3 hot = lerp(C.rgb, float3(1.0, 0.85, 0.5), core * core);
+float3 hot = lerp(C.rgb, float3(1.0, 0.62, 0.22), core * core * 0.7);   // v0.23b: an orange core, not white
 return hot * a * G;
 """)
 ins = []
