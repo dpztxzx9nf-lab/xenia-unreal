@@ -210,7 +210,7 @@ void AXeniaGameMode::TickIdle(float Dt)
 	if (IConsoleVariable* CV = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"))) CV->Set((float)Want, ECVF_SetByConsole);
 	UE_LOG(LogXenia, Log, TEXT("XeniaIdle %s fps_cap=%d"), Want < 30 ? TEXT("world empty: resting") : TEXT("full rate"), Want);
 	if (Want < 30)
-		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0 && !It->bRaid) It->Destroy();
+		for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0 && !It->IsPosted() && !It->bRaid) It->Destroy();
 	IdleFpsCap = Want;
 }
 
@@ -649,7 +649,7 @@ void AXeniaGameMode::Tick(float Dt)
 			{
 				RespawnT = 4.f;
 				int32 N = 0;
-				for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0) ++N;   // camp packs don't count as roamers
+				for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) if (It->CampIndex < 0 && !It->IsPosted()) ++N;   // camp packs and posted site guards don't count as roamers
 				if (N < TargetRattlers) SpawnRattler(true);
 			}
 		}

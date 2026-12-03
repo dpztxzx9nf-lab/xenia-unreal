@@ -23,6 +23,7 @@ public:
 
 	UPROPERTY(Replicated) uint8 Kind = 0;
 	UPROPERTY(Replicated) float FootDepth = 200.f;   // how far the foundation / keel reaches below the actor's origin
+	UPROPERTY(Replicated) uint8 LiveGuards = 0;     // v0.19: how many posted defenders are still up (for the map)
 	static constexpr int32 NumKinds = 3;
 	static const TCHAR* KindName(int32 K);
 	static const TCHAR* KindBlurb(int32 K);
@@ -30,8 +31,11 @@ public:
 	float TopHeight() const;               // the highest walkable point above the origin (cm)
 	int32 LootSpawns = 0;
 	int32 LootCount() const { return Loot.Num(); }
-	bool HasFound(const AXeniaCharacter* C) const { return Found.Contains(const_cast<AXeniaCharacter*>(C)); }
+	int32 GuardCount() const;
+	void AlertGuards(class AActor* Toward);
+	void RefreshLiveGuards();
 	void TestClearLoot();             // test only: take everything
+	bool HasFound(const AXeniaCharacter* C) const { return Found.Contains(const_cast<AXeniaCharacter*>(C)); }
 	static float RestockSecs;         // a picked-over place restocks after this long
 	int32 NumBoxes = 0;
 	FVector2D LastPlaceInfo = FVector2D::ZeroVector;   // server: (flatness, search ring) the spot was found with
@@ -54,6 +58,7 @@ private:
 	void BuildWreck(); void BuildTown(); void BuildSpire();
 	void Plinth(float SX, float SY);
 	void SpawnLoot();
+	void SpawnGuards();
 	void AddLight(const FVector& At, const FLinearColor& C, float I, float R);
 	void B(UInstancedStaticMeshComponent* M, float X, float Y, float Z, float SX, float SY, float SZ, float Yaw = 0.f, float Pitch = 0.f, float Roll = 0.f);
 	void Hut(float CX, float CY, float SX, float SY, float H, int32 DoorSide, float DoorW, UInstancedStaticMeshComponent* Walls, UInstancedStaticMeshComponent* RoofM);

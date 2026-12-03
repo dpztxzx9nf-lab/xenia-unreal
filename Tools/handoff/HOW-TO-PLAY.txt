@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.18)
+HOW TO PLAY XENIA  (version 0.19)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -95,6 +95,10 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - GUARDS (v0.19): The Marigold, Gilder's Rest and the Echo Spire are
+     guarded. Posted Rattlers with a banner hold the loot rooms and come for
+     you when you walk in or shoot. The map labels a place as guarded. They
+     stay out of the spawn safe zone.
    - PLACES (v0.18): THE MARIGOLD is a wrecked ship on the southern sea (walk
      out its pier, or swim or boat to it), GILDER'S REST is a town in the Ash
      Dunes with a water tower you can climb, and THE ECHO SPIRE is a black tower

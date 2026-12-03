@@ -57,7 +57,14 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.18: hand-designed places**. Highlights:
+The current playable build is **v0.19: tension at the places**. Highlights:
+
+- **The places are guarded.** Rattlers with iron-dark hides and a banner on their back hold The Marigold, Gilder's Rest and the Echo Spire. You can see them from a distance. They stay quiet until you walk in or shoot, then the post comes for you. Fight them, then take the loot. A place's guards come back about nine minutes after the loot restocks.
+- **You'll know before you walk in.** The first time you find a guarded place you get a message that it's guarded, and the whole-world map labels it that way until the post is cleared.
+- They never wander into the spawn safe zone.
+
+### Before that: v0.18, hand-designed places
+
 
 - **Three places you can see from far away, walk into and loot.** Each one is built by hand, not generated, and each is on the whole-world map.
   - **The Marigold**, a wrecked ship on the southern sea, with a lantern on its leaning mast. Swim or boat out to it, or walk the long pier out to its stern and in through the captain's cabin: a chest with a good gun, a part, cargo and supplies.
