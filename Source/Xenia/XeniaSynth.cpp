@@ -95,6 +95,56 @@ namespace
 			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; Lp += 0.12f * (N.Next() - Lp); F[i] = (t < 0.05f ? FMath::Sin(Tau * 90.f * t) : 0.f) + FMath::Exp(-t * 2.f) * Lp * 2.5f; }
 			break;
 		}
+		// ---- v0.12 gun feel
+		case ShotCrack:   // the close layer: a supersonic crack (bright, very short)
+		{
+			Len(0.12f); float Hp = 0.f, Prev = 0.f;
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; const float n = N.Next(); Hp = 0.7f * (Hp + n - Prev); Prev = n;
+				F[i] = FMath::Exp(-t * 70.f) * (Hp * 1.4f + 0.5f * FMath::Sin(Tau * 2600.f * t)); }
+			break;
+		}
+		case ShotTail:   // the far layer: low boom, then the valley throws it back twice
+		{
+			Len(1.6f); float Lp = 0.f;
+			TArray<float> Dry; Dry.SetNumZeroed(F.Num());
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; Lp += 0.04f * (N.Next() - Lp);
+				Dry[i] = FMath::Exp(-t * 7.f) * (Lp * 4.f + 0.7f * FMath::Sin(Tau * FMath::Lerp(70.f, 38.f, FMath::Min(1.f, t * 3.f)) * t)); }
+			const int32 E1 = FMath::RoundToInt(0.31f * SR), E2 = FMath::RoundToInt(0.67f * SR);
+			for (int32 i = 0; i < F.Num(); ++i) F[i] = Dry[i] + (i >= E1 ? 0.38f * Dry[i - E1] : 0.f) + (i >= E2 ? 0.18f * Dry[i - E2] : 0.f);
+			break;
+		}
+		case ShotMech:   // the shooter's own gun: bolt clack + a bass thump in the chest
+			Len(0.18f);
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR;
+				F[i] = 0.9f * FMath::Exp(-t * 28.f) * FMath::Sin(Tau * FMath::Lerp(95.f, 50.f, FMath::Min(1.f, t * 8.f)) * t) + (t > 0.05f && t < 0.075f ? 0.45f * N.Next() * FMath::Exp(-(t - 0.05f) * 120.f) : 0.f); }
+			break;
+		case HitStone:   // chip: hard tick + gritty spray
+			Len(0.22f);
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; F[i] = FMath::Exp(-t * 45.f) * (0.8f * N.Next() + 0.5f * FMath::Sin(Tau * 1900.f * t)) + 0.25f * FMath::Exp(-t * 14.f) * N.Next() * (FMath::Frac(t * 90.f) < 0.3f ? 1.f : 0.f); }
+			break;
+		case HitMetal:   // ping: ringing partials
+			Len(0.5f);
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; F[i] = FMath::Exp(-t * 9.f) * (FMath::Sin(Tau * 2350.f * t) + 0.6f * FMath::Sin(Tau * 3710.f * t) + 0.3f * FMath::Sin(Tau * 5230.f * t)) + FMath::Exp(-t * 80.f) * N.Next(); }
+			break;
+		case HitDirt:   // thud: soft, low, a puff of grit
+		{
+			Len(0.25f); float Lp = 0.f;
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; Lp += 0.15f * (N.Next() - Lp); F[i] = FMath::Exp(-t * 22.f) * (Lp * 2.2f + 0.6f * FMath::Sin(Tau * 120.f * t)); }
+			break;
+		}
+		case HitWater:   // plip + splash hiss
+		{
+			Len(0.35f); float Hp = 0.f, Prev = 0.f;
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; const float n = N.Next(); Hp = 0.8f * (Hp + n - Prev); Prev = n;
+				F[i] = 0.6f * FMath::Exp(-t * 40.f) * FMath::Sin(Tau * FMath::Lerp(1400.f, 600.f, FMath::Min(1.f, t * 12.f)) * t) + 0.5f * FMath::Exp(-t * 9.f) * Hp; }
+			break;
+		}
+		case HitFlesh:   // a wet thwack
+		{
+			Len(0.2f); float Lp = 0.f;
+			for (int32 i = 0; i < F.Num(); ++i) { const float t = (float)i / SR; Lp += 0.3f * (N.Next() - Lp); F[i] = FMath::Exp(-t * 35.f) * (Lp * 1.8f + 0.7f * FMath::Sin(Tau * 210.f * t)); }
+			break;
+		}
 		default: Len(0.05f); break;
 		}
 		Out(B, F);

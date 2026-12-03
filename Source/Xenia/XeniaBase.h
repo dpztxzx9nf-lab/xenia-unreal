@@ -155,9 +155,8 @@ public:
 	UPROPERTY(Replicated) float RaidResultUntil = 0.f;
 	void StartRaidWarning(float Seconds = 30.f);     // server (also the test hook)
 	// always-on server: raids keep coming while nobody is online (less often); the results wait for the next player
-	TArray<FString> AwayNews;
-	void ShowAwayNews();
 	bool bAutoRaids = true;
+	int32 RaidBroken = 0, RaidStolen = 0;            // v0.12 raid alerts: this raid so far (server)
 
 	// geometry
 	FVector CellWorld(int32 X, int32 Y) const { return FVector(Center.X + X * XeniaBase::Cell, Center.Y + Y * XeniaBase::Cell, Center.Z); }

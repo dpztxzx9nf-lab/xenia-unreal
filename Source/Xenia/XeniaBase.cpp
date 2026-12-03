@@ -1,5 +1,6 @@
 #include "XeniaBase.h"
 #include "XeniaLoot.h"
+#include "XeniaBag.h"
 #include "XeniaRattlerAI.h"
 #include "XeniaCharacter.h"
 #include "XeniaGameState.h"
@@ -299,13 +300,14 @@ void AXeniaPiece::BuildVisual()
 		{
 			const float OX = bTwin ? (tw ? 110.f : -110.f) : 0.f;
 			const float Sc = bTwin ? 0.7f : 1.f;
-			for (int32 k = 0; k < 4; ++k) Add(Cyl, FVector(OX + ((k & 1) ? 110 : -110) * Sc, ((k & 2) ? 110 : -110) * Sc, 200), FVector(0.22f, 0.22f, 4.f), FRotator::ZeroRotator, MSteel);
-			Add(Cube, FVector(OX, 0, 420 + tw * 60), FVector(1.8f * Sc, 1.8f * Sc, 0.7f), FRotator::ZeroRotator, MHull);
-			Add(Cyl, FVector(OX, 0, 250), FVector(0.35f, 0.35f, 3.f), FRotator::ZeroRotator, MGlow, false);
-			UStaticMeshComponent* B = Add(Cone, FVector(OX, 0, 70), FVector(0.9f * Sc, 0.9f * Sc, 1.2f), FRotator(180, 0, 0), MSteel, false);
+			// v0.12 tidy: a squat drill rig (short braced legs and a low housing) instead of four tall grey stilts
+			for (int32 k = 0; k < 4; ++k) Add(Cube, FVector(OX + ((k & 1) ? 105 : -105) * Sc, ((k & 2) ? 105 : -105) * Sc, 80), FVector(0.3f, 0.3f, 1.5f), FRotator::ZeroRotator, MDark);
+			Add(Cube, FVector(OX, 0, 175 + tw * 30), FVector(2.4f * Sc, 2.4f * Sc, 0.9f), FRotator::ZeroRotator, MHull);
+			Add(Cyl, FVector(OX, 0, 120), FVector(0.3f, 0.3f, 1.2f), FRotator::ZeroRotator, MGlow, false);
+			UStaticMeshComponent* B = Add(Cone, FVector(OX, 0, 40), FVector(0.8f * Sc, 0.8f * Sc, 0.7f), FRotator(180, 0, 0), MSteel, false);
 			if (!Spin) Spin = B;
 		}
-		if (bTwin) Add(Cube, FVector(0, 0, 470), FVector(2.2f, 0.25f, 0.25f), FRotator::ZeroRotator, MGlow, false);
+		if (bTwin) Add(Cube, FVector(0, 0, 230), FVector(2.2f, 0.25f, 0.25f), FRotator::ZeroRotator, MGlow, false);
 		for (int32 i = 0; i < FMath::Min<int32>(Level, 10); ++i) Add(Cube, FVector(-160, -175 + i * 35, 30), FVector(0.2f, 0.2f, 0.4f), FRotator::ZeroRotator, MGlow, false);   // level pips
 		Pile = Add(Sph, FVector(230, 0, 20), FVector(0.4f, 0.4f, 0.2f), FRotator::ZeroRotator, AXeniaFX::Glow(this, Acc, 1.2f), false);
 		Light->SetRelativeLocation(FVector(0, 0, 120)); Light->SetIntensity(2500.f); Light->SetAttenuationRadius(800.f);
@@ -557,23 +559,46 @@ static bool GroundZ(const UWorld* W, const FVector& At, float& OutZ, const AActo
 	return false;
 }
 
+// v0.12: the real ground (or seabed) under a spot, looking through the base's own pieces, bags and loot
+static bool TerrainZ(const UWorld* W, const FVector& At, float& OutZ)
+{
+	TArray<FHitResult> Hs; FCollisionQueryParams Q(TEXT("XeniaBaseTerrain"), true);
+	W->LineTraceMultiByObjectType(Hs, FVector(At.X, At.Y, At.Z + 900.f), FVector(At.X, At.Y, At.Z - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q);
+	for (const FHitResult& H : Hs)
+	{
+		const AActor* A = H.GetActor();
+		if (A && (A->IsA<AXeniaPiece>() || A->IsA<AXeniaLootDrop>() || A->IsA<AXeniaBag>())) continue;
+		OutZ = H.ImpactPoint.Z; return true;
+	}
+	return false;
+}
+
+// v0.12: floors, walls and furniture sit on the real ground. Where the plot runs down into the water they go down to the
+// seabed instead of hanging in the air at the plot's height (that left crates floating over the sea).
+static float SnapZ(const UWorld* W, const FVector& At, float PlotZ)
+{
+	float G;
+	if (!TerrainZ(W, At, G)) return PlotZ;
+	return G < PlotZ - 60.f ? G : PlotZ;   // only ever down: on a rise the plot height stays (the piece digs in)
+}
+
 void AXeniaBase::PieceTransform(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector& Loc, float& Yaw) const
 {
 	Loc = CellWorld(X, Y);
 	Yaw = Rot * 90.f;
 	switch (XeniaBase::Layer(Type))
 	{
-	case XeniaBase::L_Floor: Loc.Z = Center.Z + 10.f; break;
+	case XeniaBase::L_Floor: Loc.Z = SnapZ(GetWorld(), Loc, Center.Z) + 10.f; break;
 	case XeniaBase::L_Edge:
 		Loc += Rot == 0 ? FVector(XeniaBase::Cell * 0.5f, 0, 0) : FVector(0, XeniaBase::Cell * 0.5f, 0);
 		Yaw = Rot == 0 ? 0.f : 90.f;
-		Loc.Z = Center.Z + 10.f;
+		Loc.Z = SnapZ(GetWorld(), Loc, Center.Z) + 10.f;
 		break;
 	default:
 	{
-		// sits on a floor tile if there is one, else on the ground
-		if (FindAt(XeniaBase::P_Floor, X, Y, 0)) Loc.Z = Center.Z + 10.f;
-		else { float Z; if (GroundZ(GetWorld(), Loc, Z)) Loc.Z = Z; }
+		// sits on a floor tile if there is one, else on the ground (or seabed)
+		if (const AXeniaPiece* Fl = FindAt(XeniaBase::P_Floor, X, Y, 0)) Loc.Z = Fl->GetActorLocation().Z;
+		else { float Z; if (TerrainZ(GetWorld(), Loc, Z)) Loc.Z = Z; }
 		if (Type == XeniaBase::P_Core) Loc.Z = Center.Z;
 		break;
 	}
@@ -992,6 +1017,7 @@ void AXeniaBase::BeamRepair(AXeniaCharacter* By, AXeniaPiece* P, float Dt)
 void AXeniaBase::OnPieceBroken(AXeniaPiece* P)
 {
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase broken type=%s cell=%d,%d"), XeniaBase::Def(P->Type).Name, P->CellX, P->CellY);
+	if (RaidState == 2) ++RaidBroken;
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("Rattlers broke a %s"), XeniaBase::Def(P->Type).Name));
 	AXeniaFX::Burst(GetWorld(), P->GetActorLocation() + FVector(0, 0, 120), FLinearColor(0.6f, 0.6f, 0.65f), 160.f, 0.5f, 14);
 	Pieces.Remove(P);
@@ -1005,6 +1031,7 @@ void AXeniaBase::OnCoreDown()
 	int32 Lost = 0;
 	for (AXeniaPiece* P : Pieces) if (P) { for (float& V : P->Stored) { Lost += FMath::FloorToInt(V); V = 0.f; } if (P->Type == XeniaBase::P_Core) P->HP = P->MaxHP() * 0.3f; }
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaBase core_down lost=%d"), Lost);
+	RaidStolen += Lost;
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(FString::Printf(TEXT("The core went down - Rattlers stole %d stored ore"), Lost));
 	CoreDownRaid();
 	SaveNow();
@@ -1028,6 +1055,7 @@ void AXeniaBase::StartRaidWarning(float Seconds)
 {
 	if (!HasAuthority() || !bClaimed || RaidState != 0) return;
 	RaidState = 1; RaidAt = RaidNow(GetWorld()) + Seconds; RaidWave = 0; bRaidLost = false; Raiders.Reset();
+	RaidBroken = 0; RaidStolen = 0;
 	const int32 H = FMath::Max(1, RaidHumans());
 	RaidWaves = CoreTier >= 3 || H >= 2 ? 3 : 2;
 	if (RaidNum == 0 && CoreTier < 3) RaidWaves = 2;   // the very first night is a gentle one
@@ -1117,14 +1145,6 @@ void AXeniaBase::SpawnWave()
 	UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaid wave=%d/%d spawned=%d want=%d humans=%d scale=%.2f"), RaidWave, RaidWaves, Made, N, H, Scale);
 }
 
-void AXeniaBase::ShowAwayNews()
-{
-	if (!HasAuthority() || AwayNews.Num() == 0) return;
-	OfflineReport = FString::Printf(TEXT("WHILE EVERYONE WAS AWAY: %d Rattler raid%s hit the base (%s)"), AwayNews.Num(), AwayNews.Num() == 1 ? TEXT("") : TEXT("s"), *FString::Join(AwayNews, TEXT(", ")));
-	OfflineReportUntil = GetWorld()->GetTimeSeconds() + 14.f;
-	AwayNews.Reset();
-}
-
 void AXeniaBase::CoreDownRaid() { if (RaidState == 2) bRaidLost = true; }
 
 void AXeniaBase::EndRaid(bool bHeld)
@@ -1150,11 +1170,18 @@ void AXeniaBase::EndRaid(bool bHeld)
 	RaidResult = Res; RaidResultUntil = RaidNow(GetWorld()) + 8.f;
 	NextRaidAt = RaidNow(GetWorld()) + FMath::FRandRange(480.f, 600.f);
 	if (AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) GS->AddFeed(bHeld ? TEXT("Raid held") : TEXT("Raid lost"));
+	// v0.12 raid alerts: every raid is remembered for a day, so anyone who was away hears about it when they join
+	if (UXeniaSave* Sv = UXeniaSave::Get())
+	{
+		FXeniaRaidNews N; N.Utc = FDateTime::UtcNow().ToUnixTimestamp(); N.Held = bHeld ? 1 : 0; N.Broken = RaidBroken; N.Stolen = RaidStolen;
+		Sv->RaidNews.Add(N);
+		const int64 Cut = N.Utc - 86400;
+		Sv->RaidNews.RemoveAll([Cut](const FXeniaRaidNews& R) { return R.Utc < Cut; });
+		while (Sv->RaidNews.Num() > 12) Sv->RaidNews.RemoveAt(0);
+		UE_LOG(LogXeniaBase, Log, TEXT("XeniaRaidNews held=%d broken=%d stolen=%d kept=%d"), N.Held, N.Broken, N.Stolen, Sv->RaidNews.Num());
+	}
 	if (Xenia::IsServerProcess() && RaidHumans() == 0)
 	{
-		const FDateTime T = FDateTime::UtcNow();
-		AwayNews.Add(FString::Printf(TEXT("%s raid %s"), bHeld ? TEXT("held") : TEXT("LOST"), *T.ToString(TEXT("%H:%M UTC"))));
-		if (AwayNews.Num() > 6) AwayNews.RemoveAt(0);
 		bAwayGap = false;   // pick the next away gap fresh
 	}
 	SaveNow();

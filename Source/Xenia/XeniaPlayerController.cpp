@@ -6,6 +6,7 @@
 #include "XeniaV09Test.h"
 #include "XeniaV10Test.h"
 #include "XeniaV11Test.h"
+#include "XeniaV12Test.h"
 #include "XeniaPlanet.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
@@ -146,6 +147,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
 	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
 	AXeniaV10Test::MaybeStart(this);
+	AXeniaV12Test::MaybeStart(this);   // -XeniaV12Test: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
 	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));

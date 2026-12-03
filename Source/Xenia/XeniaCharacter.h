@@ -212,6 +212,21 @@ public:
 	void TickDeathCam(float Dt);
 	static constexpr float WastedTime = 1.4f;
 	static constexpr float KillCamTime = 3.6f;
+	// --- v0.12 death and respawn rules: pick where you come back, see what you lost and kept
+	UPROPERTY(Replicated) uint8 SpawnPick = 0;     // 0 base (or the landing site if there is none), 1 landing site, 2 your Sleeping Bag
+	UPROPERTY(Replicated) bool bHasBedroll = false;
+	UPROPERTY(Replicated) FVector_NetQuantize BedrollAt;
+	UFUNCTION(Server, Reliable) void ServerPickSpawn(uint8 Pick);
+	UFUNCTION(Client, Reliable) void ClientDeathSummary(const FString& Lost, const FString& Kept);
+	FString DeathLost, DeathKept;                  // local: shown on the death screen
+	void EnsureStarterAmmo(bool bTell);            // server: never come back with a gun and nothing to shoot
+	// --- v0.12 raid alerts: what happened to the base while you were away (times sent as UTC, shown in local time)
+	UFUNCTION(Client, Reliable) void ClientRaidAlert(const TArray<int64>& Utc, const TArray<uint8>& Held, const TArray<int32>& Broken, const TArray<int32>& Stolen);
+	FString RaidAlertText; float RaidAlertT = 0.f; // local
+	// --- v0.12 gun feel: a camera punch on big hits (your screen only)
+	float FovPunch = 0.f, FovPunchApplied = 0.f;
+	void PlayShotLayers(const FVector& Muzzle);
+	static uint8 SurfaceOf(const UWorld* W, bool bHit, const FHitResult& H);   // 0 miss 1 stone 2 flesh 3 metal 4 ore 5 dirt 6 water
 	UFUNCTION() void OnRep_Attach() { RefreshWeapon(); }
 	float ItemCd = 0.f, ItemLocalNext = 0.f; int32 EquippedUid = 0; bool bProtectWarned = false;
 

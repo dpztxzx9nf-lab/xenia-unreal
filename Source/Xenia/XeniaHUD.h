@@ -17,6 +17,7 @@ private:
 	void DrawMapOverlay(class AXeniaCharacter* P, float S);
 	void DrawNameTags(class AXeniaCharacter* P, float S);
 	void DrawHurtArrow(class AXeniaCharacter* P, float S);
+	void DrawDeathRules(class AXeniaCharacter* P, float S, float A);
 	void DrawBase(class AXeniaCharacter* P, float S);
 	double SmoothMs = 0.0;
 	float HelpT = 0.f;

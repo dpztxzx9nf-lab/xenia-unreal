@@ -86,7 +86,7 @@ void AXeniaV11Test::Tick(float Dt)
 	{
 	case 0:
 	{
-		Check(TEXT("version"), FString(Xenia::Version) == TEXT("0.11"), Xenia::Version);
+		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.11")) >= 0, Xenia::Version);
 		// ---- the world: two pads, the vault with its portal, four ruins
 		int32 Pads = 0, Ruins = 0;
 		for (TActorIterator<AXeniaRocketPad> It(W); It; ++It) ++Pads;

@@ -22,6 +22,17 @@ struct FXeniaVoxelSave
 	UPROPERTY() TArray<FXeniaVoxelEdit> Edits;
 };
 
+// v0.12 raid alerts: one finished Rattler raid on the base (kept for a day, shown to whoever was away)
+USTRUCT()
+struct FXeniaRaidNews
+{
+	GENERATED_BODY()
+	UPROPERTY() int64 Utc = 0;
+	UPROPERTY() uint8 Held = 0;
+	UPROPERTY() int32 Broken = 0;
+	UPROPERTY() int32 Stolen = 0;
+};
+
 UCLASS()
 class XENIA_API UXeniaSave : public USaveGame
 {
@@ -55,7 +66,10 @@ public:
 	// on the always-on server itself: every player's record, keyed by account id
 	UPROPERTY() TMap<FString, FXeniaLedger> Ledger;
 	UPROPERTY() TMap<FString, FString> Bans;   // server: banned account id -> reason (v0.8 admin "ban")
-	UPROPERTY() FXeniaVoxelSave VoxelWorld;    // v0.9 starter dig site (seed + edits); empty until first spawn
+	UPROPERTY() FXeniaVoxelSave VoxelWorld;
+	UPROPERTY() TMap<FString, FVector> Bedrolls;      // v0.12 server: account id -> where that player's Sleeping Bag lies
+	UPROPERTY() TArray<FXeniaRaidNews> RaidNews;      // v0.12 server: recent raids, newest last (max 12, 24 h)
+	UPROPERTY() TMap<FString, int64> LastSeen;        // v0.12 server: account id -> UTC unix seconds they were last online    // v0.9 starter dig site (seed + edits); empty until first spawn
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
 	FString CurrentSeal() const;                    // sent along with the claim

@@ -248,7 +248,7 @@ FString Xenia::ServerAddressFallback()
 const TCHAR* Xenia::ItemName(int32 K)
 {
 	static const TCHAR* N[NumItemKinds] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover"), TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone"),
-		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part") };
+		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag") };
 	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
 }
 
@@ -273,20 +273,21 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_Mine: return TEXT("Place on the ground: arms after 3 s, then blows when anyone else walks within 2.5 m (it clicks first). Stacks to 3.");
 	case IT_Turret: return TEXT("Place it: a sentry that shoots anyone else in sight within 25 m for 75 s. Loud and easy to spot. Stacks to 1.");
 	case IT_Part: return TEXT("A weapon part. Fit it to a gun at the Weapon bench; every part is a trade.");
+	case IT_Bedroll: return TEXT("Place it out in the world: when you go down you can come back here instead of at your base. One per player; others can shoot it to pieces.");
 	default: return TEXT("");
 	}
 }
 
 int32 Xenia::ItemStack(int32 K)
 {
-	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
+	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Smoke: return 3; case IT_Mine: return 3; case IT_Turret: return 1; case IT_Part: return 1; case IT_Bedroll: return 1; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50;
 	case IT_AmmoLight: return 120; case IT_AmmoHeavy: return 30; case IT_AmmoShells: return 32; case IT_AmmoCells: return 12; case IT_AmmoRockets: return 6; default: return 1; }
 }
 
 void Xenia::ItemCost(int32 K, int32 Out[4])
 {
 	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0},
-		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0} };
+		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0}, {30,8,0,0} };
 	const int32 i = FMath::Clamp(K, 0, NumItemKinds - 1);
 	for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
 }
@@ -348,6 +349,7 @@ FLinearColor Xenia::ItemColor(const FXeniaItem& It)
 	case IT_Mine: return FLinearColor(1.f, 0.3f, 0.25f);
 	case IT_Turret: return FLinearColor(0.95f, 0.75f, 0.3f);
 	case IT_Part: return FLinearColor(0.55f, 0.9f, 1.f);
+	case IT_Bedroll: return FLinearColor(0.6f, 0.75f, 0.45f);
 	default: return FLinearColor(1, 1, 1, 0.3f);
 	}
 }

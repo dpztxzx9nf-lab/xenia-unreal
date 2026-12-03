@@ -57,17 +57,15 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.11: the loot run**. Highlights:
+The current playable build is **v0.12: the loot run, deeper**. Highlights:
 
-- **Get your loot home.** Load your haul onto one of two rocket pads. The engines boot for 60–120 seconds, loudly and with smoke everyone can see. Hold the pad until liftoff, because whoever holds it at liftoff gets the rocket.
-- **Fake launches** to bait raiders into your mines and turrets.
-- **The Ashfall Vault.** A big two-floor ruin with several ways in, the best loot, and a hidden portal home. Four smaller ruins are scattered around the world.
-- **Smoke, mines and turrets** to beat campers. Gunshots carry and you can tell which way they came from.
-- **Dark nights and caves.** Your lamp (L) helps you see and gives you away. The map shows only you.
-- **Weapon parts** with clear trade-offs, fitted at the Weapon bench.
-- **Hit feedback** (damage numbers, headshot ding, shield crack, kill thump) that you can tune in Settings, and a **WASTED** death screen that shows who got you.
-- **A clearer picture.** Motion blur, film grain, colour fringing and depth of field are off.
-- Plus a safer updater. See [docs/loot-run.md](docs/loot-run.md) for how it all works.
+- **Sleeping Bag.** Craft one at a Workbench and put it down out in the world. When you go down, choose where you come back: your base, the landing site or your bag (keys 1–3 on the death screen). Others can destroy it.
+- **Know what you lose.** The death screen says exactly what you dropped (in your loot capsule for 5 minutes) and what you kept (slot 1, your base, banked ore and your Storage Crate).
+- **Never stuck with an empty gun.** You get starter ammo for your guns when you join or come back.
+- **Raid alerts.** If Rattlers hit your base while you were away, you're told when you sign in: when, whether it held, what broke and what was taken. During a raid you're told how far away the base is and which way to go.
+- **Guns feel better.** Bullets kick up stone, dirt, sparks or water depending on what they hit. Shots have a sharp crack and a far-off echo that arrives late at a distance. Big hits punch the view for a moment, and recoil settles faster.
+- **Fixes.** Crates and other base pieces now sit on the ground or the seabed instead of floating on the water. Drills are squat rigs instead of tall grey stilts, and their labels only show when you're close.
+- Earlier: the loot run (rocket pads, the Ashfall Vault, smoke, mines, turrets, weapon parts). See [docs/loot-run.md](docs/loot-run.md).
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 
