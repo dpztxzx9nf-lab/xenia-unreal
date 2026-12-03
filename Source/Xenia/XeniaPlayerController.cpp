@@ -72,12 +72,14 @@ static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const F
 	}
 	UXeniaSave::PendingNotice() = M;
 	UE_LOG(LogTemp, Warning, TEXT("XeniaNetFail type=%d %s"), (int32)T, *M);
+	XeniaUpdate::NoteNetFailure((int32)T, Err);   // v0.8.1: a restarting or updating server isn't an error: update if needed, then reconnect by itself
 	XeniaTelemetry::Event(TEXT("net_fail"), { { TEXT("type"), FString::FromInt((int32)T) }, { TEXT("error"), Err.Left(160) } });
 }
 static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
 {
 	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't reach the Xenia server: %s. Try again in a minute."), *Err);
 	UE_LOG(LogTemp, Warning, TEXT("XeniaTravelFail type=%d %s"), (int32)T, *Err);
+	XeniaUpdate::NoteNetFailure(-1, Err);
 	XeniaTelemetry::Event(TEXT("travel_fail"), { { TEXT("type"), FString::FromInt((int32)T) }, { TEXT("error"), Err.Left(160) } });
 }
 
@@ -99,14 +101,21 @@ void AXeniaPlayerController::BeginPlay()
 	bTour = FParse::Param(FCommandLine::Get(), TEXT("XeniaMenuTour"));
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
+	else XeniaUpdate::NoteJoined();   // inside the server world
 	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
 	AXeniaV07Test::MaybeStart(this);
+	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV081Test")))   // -XeniaV081Test: the hands-free updater's pure logic (no network, nothing installed)
+	{
+		static bool bDone = false;
+		if (!bDone) { bDone = true; XeniaUpdate::SelfTest(); if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
+	}
 	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)
 	{
-		XeniaUpdate::StartCheck();   // automatic updates: a newer release on GitHub installs itself from the menu
+		XeniaUpdate::OnMenuReady(this);   // v0.8.1: the Updating / Reconnecting screen and the automatic rejoin carry on from here
+		XeniaUpdate::StartCheck();   // automatic updates: a newer release on GitHub installs itself (the game keeps checking while it runs)
 		SetupShowcase();
 		OpenMenu(false);
 		static bool bJoinTried = false;
@@ -201,6 +210,7 @@ void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); Xeni
 void AXeniaPlayerController::JoinServer()
 {
 	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }
+	XeniaUpdate::NoteJoinStarted();
 	TWeakObjectPtr<AXeniaPlayerController> Self(this);
 	XeniaAccount::GetTicket([Self](bool bOk, const FString& Ticket)
 	{
@@ -220,7 +230,8 @@ void AXeniaPlayerController::OpenAccountScreen()
 	if (!Menu.IsValid()) OpenMenu(CurrentMode() != EXeniaMode::Menu);
 	if (Menu.IsValid()) Menu->Show(SXeniaMenu::EScreen::Account);
 }
-void AXeniaPlayerController::ToMainMenu() { if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=menu")); }
+void AXeniaPlayerController::ToMainMenu(bool bKeepRejoin) { if (!bKeepRejoin && GetNetMode() == NM_Client) XeniaUpdate::NoteLeft();   // leaving on purpose: no automatic rejoin
+	if (IsPaused()) SetPause(false); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=menu")); }
 void AXeniaPlayerController::QuitXenia() { UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
 
 // ---------------------------------------------------------------- showcase (main menu backdrop)
@@ -330,6 +341,11 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 	Super::PlayerTick(Dt);
 	if (!IsLocalController() || Xenia::IsServerProcess()) return;
 	UXeniaSave::FlushIfDirty(Dt);
+	if (GetNetMode() == NM_Client)
+	{
+		// the server tells us what version it runs and when it plans to restart (v0.8.1 hands-free updates)
+		if (const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>()) XeniaUpdate::NoteServer(this, GS->ServerVersion, GS->RestartSecs);
+	}
 	if (ShowCam) TickShowcase(Dt);
 	if (bAuto) TickAutopilot(Dt);
 	if (bTour) TickMenuTour(Dt);

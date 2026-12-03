@@ -1,16 +1,17 @@
-HOW TO PLAY XENIA  (version 0.8)
+HOW TO PLAY XENIA  (version 0.8.1)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
 There is nothing to host and nothing to set up.
 
 1. INSTALL (5 minutes)
-   - Download Xenia-v0.8.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
+   - Download Xenia-v0.8.1.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
    - Right-click it > Extract All... > pick a folder such as C:\Games > Extract.
-   - Open the Xenia-v0.8 folder and double-click Xenia.exe.
-   - You only do this once. From v0.7 on, Xenia UPDATES ITSELF: when a new
-     version is out, the main menu says so, Xenia closes, installs it and
-     opens again by itself (a minute or two). Your progress is never touched.
+   - Open the Xenia-v0.8.1 folder and double-click Xenia.exe.
+   - You only do this once. From v0.8.1 on, Xenia UPDATES ITSELF while you
+     play: new versions download in the background, and when the server
+     restarts for an update Xenia installs it, opens again and puts you back
+     in the game. You never have to close it. Your progress is never touched.
    - If Windows says "Windows protected your PC": click More info > Run anyway.
      (The game isn't signed by a big studio, so Windows doesn't know it yet.)
    - Needs Windows 10 or 11 (64-bit) and a gaming graphics card.
@@ -31,7 +32,7 @@ There is nothing to host and nothing to set up.
    - H shows the controls. Esc is the menu.
    - Right click (or left trigger) aims. R (or X on a controller) reloads.
      Rounds drop from Rattlers and camps; craft more at a Gear Bench (F menu).
-   - NEW IN 0.8 - REAL ITEMS: what you carry is what you have.
+   - REAL ITEMS (since 0.8): what you carry is what you have.
      1-6 or the mouse wheel pick a hotbar slot: guns, heals (Med Kit, Stim,
      Shield Cell) and gadgets (Grenade, Deployable Cover). Click to use a
      heal or gadget. Tab opens your inventory (backpack, Storage Crate,
@@ -61,10 +62,10 @@ There is nothing to host and nothing to set up.
      RANGE on the main menu is a small offline range to try them out.
 
 4. IF IT DOESN'T CONNECT
-   - Wait a minute and try again (the server restarts itself after updates,
-     with a 60-second warning in the game).
-   - "Different version": restart Xenia - it updates itself from the main
-     menu. Still on an old version? Download the newest zip from the releases
-     page (the version is under the XENIA title on the main menu).
+   - Xenia reconnects by itself when the server restarts (it shows
+     "Reconnecting to Xenia"). Press CANCEL if you'd rather stop.
+   - "Different version": Xenia updates itself. If it ever can't, download the
+     newest zip from the releases page (the version is under the XENIA title on
+     the main menu).
 
 Have fun! Afterwards, fill in "Feedback checklist.txt".

@@ -1,4 +1,5 @@
 #include "XeniaGameMode.h"
+#include "XeniaUpdate.h"
 #include "XeniaRange.h"
 #include "XeniaCharacter.h"
 #include "XeniaRattler.h"
@@ -148,6 +149,7 @@ void AXeniaGameMode::TickRestart(float Dt)
 	};
 	if (RestartWarned == (1 << 30)) { RestartWarned = FMath::CeilToInt(RestartLeft); Warn(RestartWarned); }
 	RestartLeft -= Dt;
+	if (AXeniaGameState* GS = XGS()) GS->RestartSecs = FMath::Max(0, FMath::CeilToInt(RestartLeft));   // v0.8.1: clients check for the new version and get ready
 	for (const int32 M : { 30, 10 })
 		if (RestartLeft <= M && RestartWarned > M) { RestartWarned = M; Warn(M); break; }
 	if (RestartLeft <= 0.f)
@@ -344,6 +346,7 @@ void AXeniaGameMode::StartPlay()
 		GS->Mode = Mode;
 		GS->Humans = HumanCount();
 		GS->bRange = bRange && !bServerWorld;
+		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
 		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")));
 	}
 	// ore nodes in a loose ring around the landing site, plus a few farther out
