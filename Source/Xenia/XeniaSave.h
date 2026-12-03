@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
 #include "XeniaTypes.h"
+#include "XeniaObjects.h"
 #include "XeniaSave.generated.h"
 
 // v0.9: one edited cell in the starter dig site (index into the voxel field, new material)
@@ -67,6 +68,7 @@ public:
 	UPROPERTY() TMap<FString, FXeniaLedger> Ledger;
 	UPROPERTY() TMap<FString, FString> Bans;   // server: banned account id -> reason (v0.8 admin "ban")
 	UPROPERTY() FXeniaVoxelSave VoxelWorld;
+	UPROPERTY() TArray<FXeniaObjSave> WorldObjects;   // v0.21 server: world objects that are damaged or gone, until they regrow
 	UPROPERTY() TMap<FString, FVector> Bedrolls;      // v0.12 server: account id -> where that player's Sleeping Bag lies
 	UPROPERTY() TArray<FXeniaRaidNews> RaidNews;      // v0.12 server: recent raids, newest last (max 12, 24 h)
 	UPROPERTY() TMap<FString, int64> LastSeen;        // v0.12 server: account id -> UTC unix seconds they were last online    // v0.9 starter dig site (seed + edits); empty until first spawn

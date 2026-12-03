@@ -1,4 +1,5 @@
 #include "XeniaItems.h"
+#include "XeniaObjects.h"
 #include "XeniaExtract.h"
 #include "XeniaCharacter.h"
 #include "XeniaRattler.h"
@@ -97,6 +98,7 @@ void AXeniaGrenade::Explode()
 		A->TakeDamage(Amount, Ev, Inst, By ? (AActor*)By : (AActor*)this);
 		++Hits;
 	};
+	XeniaObj::Radial(GetWorld(), At, Radius, Damage, By);   // v0.21: blasts break the world too
 	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It) Blast(*It, It->GetActorLocation());
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bDead) Blast(*It, It->GetActorLocation());
 	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->ReportNoise(At, 3200.f, By);

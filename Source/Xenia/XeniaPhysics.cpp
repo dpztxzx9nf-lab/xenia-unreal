@@ -1,4 +1,5 @@
 #include "XeniaPhysics.h"
+#include "XeniaCharacter.h"
 #include "XeniaPlanet.h"
 #include "XeniaVoxels.h"
 #include "XeniaAssetHub.h"
@@ -43,11 +44,12 @@ void XeniaPhysics::ApplyPawnGravity(ACharacter* Who)
 
 void XeniaPhysics::ApplyBodyForces(UPrimitiveComponent* Body, const FVector& Loc, float Radius, float Dt, float Density)
 {
-	if (!Body || !Body->IsSimulatingPhysics()) return;
+	// a sleeping body costs nothing (forces would wake it every frame)
+	if (!Body || !Body->IsSimulatingPhysics() || !Body->RigidBodyIsAwake()) return;
 	const UWorld* W = Body->GetWorld();
 	const FVector G = GravityDir(W, Loc);
 	// Chaos: engine world gravity is Z-down; we drive planet-center gravity ourselves
-	Body->SetEnableGravity(false);
+	if (Body->IsGravityEnabled()) Body->SetEnableGravity(false);
 	Body->AddForce(G * GravityCm, NAME_None, true);
 
 	const AXeniaPlanet* Planet = AXeniaPlanet::Get(W);
@@ -214,7 +216,21 @@ void AXeniaDebris::Tick(float Dt)
 		Destroy();
 		return;
 	}
-	if (Mesh && Mesh->IsSimulatingPhysics())
+	if (YieldTier >= 0 && Mesh && Life < 89.f)   // a second of grace so the burst can scatter first
+	{
+		const FVector Loc = Mesh->GetComponentLocation();
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		{
+			AXeniaCharacter* P = *It;
+			if (P->bDead || P->bIsBot || !P->IsPlayerControlled() || P->Vehicle) continue;
+			if (FVector::DistSquared(P->GetActorLocation(), Loc) > 160.f * 160.f) continue;
+			P->AddOre(1, YieldTier);
+			UE_LOG(LogXeniaPhys, Log, TEXT("XeniaDebris pickup tier=%d by=%s"), YieldTier, *P->DisplayName());
+			Destroy();
+			return;
+		}
+	}
+	if (Mesh && Mesh->IsSimulatingPhysics() && Mesh->RigidBodyIsAwake())
 	{
 		const FVector Loc = Mesh->GetComponentLocation();
 		XeniaPhysics::ApplyBodyForces(Mesh, Loc, 30.f, Dt, Density);
@@ -223,6 +239,8 @@ void AXeniaDebris::Tick(float Dt)
 			Mesh->PutRigidBodyToSleep();
 	}
 }
+
+void AXeniaDebris::MakePickup(int32 Tier) { YieldTier = Tier; Life = 90.f; }
 
 AXeniaDebris* AXeniaDebris::SpawnChunk(UWorld* W, const FVector& At, uint8 Mat, const FVector& Impulse)
 {

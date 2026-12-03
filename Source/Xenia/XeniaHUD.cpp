@@ -64,7 +64,7 @@ void AXeniaHUD::DrawHUD()
 	if (!P) return;
 	// v0.13 THE NEW WORLD: say which region you just walked into
 	AreaT += Dt; AreaCheckT -= Dt;
-	if (AreaCheckT <= 0.f && !(GS && GS->bRange))
+	if (AreaCheckT <= 0.f)
 	{
 		AreaCheckT = 0.5f;
 		const FString A = XeniaWorld::AreaName(P->GetActorLocation());
@@ -76,7 +76,6 @@ void AXeniaHUD::DrawHUD()
 		DrawCentered(AreaNow.ToUpper(), H * 0.16f, Big, S * 1.25f, FLinearColor(0.92f, 0.88f, 0.8f, Al));
 		DrawCentered(FString::Printf(TEXT("%.1f km from the landing"), FVector2D(P->GetActorLocation()).Size() / 100000.f), H * 0.16f + 44 * S, Med, S * 0.95f, FLinearColor(0.8f, 0.78f, 0.72f, Al * 0.85f));
 	}
-	if (GS && GS->bRange) DrawCentered(TEXT("TEST RANGE  -  targets at 10 / 25 / 50 / 80 m   -   Esc > MAIN MENU to leave"), 20 * S, Med, S * 1.0f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	// open PvP: always show whether other players can hurt you right here
 	if (GS && GS->bPvP && !P->bDead)

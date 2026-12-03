@@ -20,7 +20,6 @@ public:
 	void InjectW(bool bDown);
 
 	// menu actions
-	void PlayRange();   // the test range (sensitivity and ADS practice)
 	void JoinServer();                // the always-on Xenia world (Xenia::ServerAddress): needs a signed-in account
 	// server: who this connection is (from the checked game ticket); empty on the menu or the test range
 	FString AccountId, AccountName;

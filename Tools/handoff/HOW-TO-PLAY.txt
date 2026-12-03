@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.20)
+HOW TO PLAY XENIA  (version 0.21)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -81,7 +81,6 @@ There is nothing to host and nothing to set up.
    - SETTINGS has invert look, mouse and controller sensitivity, sprint and
      crouch toggle-or-hold, field of view, motion blur and shake, volume,
      subtitles and graphics. SETTINGS > CONTROLS rebinds keys and mouse buttons.
-     RANGE on the main menu is a small offline range to try them out.
 
    - THE LOOT RUN (v0.11): your haul (ore you carry + your backpack) only
      counts once it's home. Take it to a ROCKET PAD (on the map), press E,
@@ -95,6 +94,13 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - THE REAL WORLD (v0.21): rocks, bluffs, plants, trees, glass reeds and
+     the walls of ruins and places are real objects. Aim at one and the HUD
+     names it. Hold the beam to mine it for ore, or shoot or blast it to
+     break it. Hard things break into chunks you can walk over to pick up.
+     Things grow back after a while, never while you're standing there.
+     Buggies, boats and loot drops are real physics bodies now: they settle
+     on the ground and float on the sea.
    - WORKSHOPS (v0.20): a tin workshop at the landing (inside the safe zone)
      and another in Gilder's Rest. Each has a Workbench, a Weapon bench and a
      Storage Crate. Walk up and press E. Forge a gun up to Rare, craft ammo or

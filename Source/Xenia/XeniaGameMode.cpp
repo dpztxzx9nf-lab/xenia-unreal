@@ -5,7 +5,7 @@
 #include "XeniaExtract.h"
 #include "XeniaPOI.h"
 #include "XeniaUpdate.h"
-#include "XeniaRange.h"
+#include "XeniaV06Test.h"
 #include "XeniaCharacter.h"
 #include "XeniaRattler.h"
 #include "XeniaOreNode.h"
@@ -69,8 +69,7 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV21Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPerfTour"));
 	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
@@ -395,9 +394,8 @@ void AXeniaGameMode::StartPlay()
 	{
 		GS->Mode = Mode;
 		GS->Humans = HumanCount();
-		GS->bRange = bRange && !bServerWorld;
 		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
-		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV15Test")));
+		GS->bPvP = (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV15Test")));
 	}
 	SpawnPlanet();
 	// ore nodes in a loose ring around the landing site, plus a few farther out
@@ -415,14 +413,14 @@ void AXeniaGameMode::StartPlay()
 		++i;
 	}
 	SpawnCaves();
-	if (Mode != EXeniaMode::Menu && !bRange) SpawnLootRun();
-	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop || bServerWorld) && !bRange) SpawnVoxelField();
+	if (Mode != EXeniaMode::Menu) SpawnLootRun();
+	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop || bServerWorld)) SpawnVoxelField();
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
 	bCampTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest"));
 	bCaveTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
 	if (bCampTest || bCaveTest) bDemo = true;
-	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop) && !bRange && !bQuietTest)
+	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop) && !bQuietTest)
 	{
 		// v0.10: spread camps, the base and rattlers across the first second so the first tick is not a 50 ms spike
 		CampSpawnI = 0;
@@ -436,7 +434,7 @@ void AXeniaGameMode::StartPlay()
 		// a couple of distant Rattlers wander for atmosphere
 		for (int32 r = 0; r < 2; ++r) SpawnRattler(false);
 	}
-	else if (!bLag && !bDemo && !bRange && !bQuietTest)
+	else if (!bLag && !bDemo && !bQuietTest)
 	{
 		RattlerLeft = FMath::Max(0, TargetRattlers - 2);
 		RattlerPair = 2;
@@ -641,8 +639,7 @@ void AXeniaGameMode::Tick(float Dt)
 	if (bCaveTest) { TickCaveTest(Dt); return; }
 	if (bDemo) { TickDemo(Dt); return; }
 	if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount();
-	TargetRattlers = Mode == EXeniaMode::Menu || bRange || bQuietTest || (bServerWorld && RealHumans() == 0) ? 0 : 6 + 4 * (HumanCount() - 1);
-	if (bRange && !bRangeBuilt) BuildRange();
+	TargetRattlers = Mode == EXeniaMode::Menu || bQuietTest || (bServerWorld && RealHumans() == 0) ? 0 : 6 + 4 * (HumanCount() - 1);
 	if (Phase == EPhase::Off || Phase == EPhase::Done)
 	{
 		if (Phase == EPhase::Off)
@@ -696,28 +693,6 @@ void AXeniaGameMode::Tick(float Dt)
 			PC->InjectW(true);
 		});
 	}
-}
-
-// The test range: four targets straight ahead of where the player lands (10, 25, 50 and 80 m), no Rattlers, no base.
-void AXeniaGameMode::BuildRange()
-{
-	APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	APawn* P = PC ? PC->GetPawn() : nullptr;
-	if (!P) return;
-	bRangeBuilt = true;
-	const FVector From = P->GetActorLocation();
-	const FRotator Yaw(0, PC->GetControlRotation().Yaw, 0);
-	const FVector Fwd = Yaw.Vector(), Right = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
-	const int32 Meters[] = { 10, 25, 50, 80 };
-	for (int32 i = 0; i < 4; ++i)
-	{
-		const FVector XY = From + Fwd * Meters[i] * 100.f + Right * (i % 2 ? 160.f : -160.f);
-		FVector G; if (!GroundAt(FVector2D(XY), G)) G = FVector(XY.X, XY.Y, From.Z - 90.f);
-		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (AXeniaTarget* T = GetWorld()->SpawnActor<AXeniaTarget>(G + FVector(0, 0, 50), FRotator(0, Yaw.Yaw + 180.f, 0), SP)) T->Meters = Meters[i];
-	}
-	if (AXeniaGameState* GS = XGS()) GS->ShowBanner(TEXT("TEST RANGE"), 2.5f);
-	UE_LOG(LogXenia, Log, TEXT("XeniaRange built at %s"), *From.ToCompactString());
 }
 
 void AXeniaGameMode::WriteLagResults()

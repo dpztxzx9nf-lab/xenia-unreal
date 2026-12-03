@@ -52,6 +52,10 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Mat) uint8 Mat = 1;
 	UFUNCTION() void OnRep_Mat();
 	float MassKg = 0.f;   // server, from the material (test / debug)
+	// v0.21: a chunk of a broken world object. It lies around for a while; walk over it to pick it up (one ore of
+	// this tier), or shove it around - it is a real Chaos body.
+	void MakePickup(int32 Tier);
+	int32 YieldTier = -1;
 
 private:
 	void ApplyLook();

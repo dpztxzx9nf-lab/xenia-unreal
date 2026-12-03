@@ -34,11 +34,6 @@ void AXeniaV17Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 	XENIA_TLOG(LogXeniaTest17, Log, TEXT("XeniaV17Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
-static void Drive(AXeniaBuggy* B, float Th, float St, bool bBr, float Secs)
-{
-	for (int32 i = 0; i < FMath::RoundToInt(Secs * 60.f); ++i) { B->SetInput(Th, St, bBr); B->Simulate(1.f / 60.f); }
-}
-
 static float WaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, float Yaw, float Max)
 {
 	const FVector Dir = FRotator(0, Yaw, 0).Vector();
@@ -80,6 +75,7 @@ void AXeniaV17Test::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	T += Dt; Wait -= Dt;
+	if (Seq.Tick(Dt)) return;   // v0.21: a driving sequence is running in real time
 	if (FMath::FloorToInt(T / 3.f) != FMath::FloorToInt((T - Dt) / 3.f)) Xenia::TestFileLog(FString::Printf(TEXT("XeniaV17Test tick T=%.0f step=%d"), T, Step));
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
@@ -222,7 +218,7 @@ void AXeniaV17Test::Tick(float Dt)
 		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (*It != B) It->SetActorEnableCollision(false);
 		const FVector At = G->GetActorLocation() + FVector(450.f, 0, 0);
 		B->SetActorLocationAndRotation(FVector(At.X, At.Y, Sea(At) + 22.f), FRotator(0, 90.f, 0));
-		B->Vel = FVector::ZeroVector;
+		B->StopDead();
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);
 		MeatBefore = CountKind(P, Xenia::IT_Meat);
@@ -270,7 +266,7 @@ void AXeniaV17Test::Tick(float Dt)
 		Jaw = J;
 		const FVector At = J->GetActorLocation() + FVector(2800.f, 0, 0);
 		B->SetActorLocationAndRotation(FVector(At.X, At.Y, Sea(At) + 22.f), FRotator(0, 0.f, 0));
-		B->Vel = FVector::ZeroVector;
+		B->StopDead();
 		P->Health = P->MaxHealth; P->Shield = 0.f; HpBefore = P->Health;
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);
@@ -296,11 +292,12 @@ void AXeniaV17Test::Tick(float Dt)
 		if (!K || !D) { Check(TEXT("dart_escape_setup"), false, TEXT("")); Step = 1000; return; }
 		Jaw2 = K; Dart = D; Boat = D;
 		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (*It != D) It->SetActorEnableCollision(false);
+		D->SetActorEnableCollision(true);   // v0.21: a real body needs its collision (an earlier leg switched it off)
 		float By = 0.f, Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, K->GetActorLocation(), k * 30.f, 16000.f); if (R > Br) { Br = R; By = k * 30.f; } }
 		const FVector Dir = FRotator(0, By, 0).Vector();
 		const FVector At = K->GetActorLocation() + Dir * 2500.f;
 		D->SetActorLocationAndRotation(FVector(At.X, At.Y, Sea(At) + 22.f), FRotator(0, By, 0));
-		D->Vel = FVector::ZeroVector;
+		D->StopDead();
 		P->Health = P->MaxHealth; HpBefore = P->Health;
 		P->TeleportTo(D->GetActorLocation() - D->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(D);
@@ -333,49 +330,69 @@ void AXeniaV17Test::Tick(float Dt)
 		AXeniaBuggy* S = Nearest(W, 1, O);
 		if (!S) { Step = 1000; return; }
 		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (*It != D && *It != S) It->SetActorEnableCollision(false);
+		D->SetActorEnableCollision(true); S->SetActorEnableCollision(true);
 		const FVector Spot(O.X, O.Y, Sea(O) + 22.f);
 		// the dart, with the player aboard
-		D->SetActorLocationAndRotation(Spot, FRotator(0, By, 0)); D->Vel = FVector::ZeroVector;
-		P->TeleportTo(D->GetActorLocation() - D->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
-		P->ServerBuggyUse_Implementation(D);
-		Check(TEXT("board_dart"), P->Vehicle == D && D->Driver == P && D->IsDart() && D->IsBoat(), FString::Printf(TEXT("vehicle=%d dart=%d"), P->Vehicle == D, D->IsDart()));
+		// v0.21: both boats are Chaos bodies, so each run happens in real time
+		struct FV17 { FVector D0, S0; float DMoved = 0.f, DKmh = 0.f, Y0 = 0.f; };
+		TSharedRef<FV17> R = MakeShared<FV17>();
 		const float T3 = FMath::Clamp(FMath::Sqrt(Br * 0.8f / 650.f), 1.f, 3.f);
-		Drive(D, 0.f, 0.f, true, 0.4f);
-		const FVector D0 = D->GetActorLocation();
-		Drive(D, 1.f, 0.f, false, T3);
-		const float DMoved = FVector::Dist2D(D0, D->GetActorLocation()), DKmh = D->SpeedKmh();
-		// the skiff, same spot, same time
-		S->SetActorLocationAndRotation(Spot, FRotator(0, By, 0)); S->Vel = FVector::ZeroVector;
-		Drive(S, 0.f, 0.f, true, 0.4f);
-		const FVector S0 = S->GetActorLocation();
-		Drive(S, 1.f, 0.f, false, T3);
-		const float SMoved = FVector::Dist2D(S0, S->GetActorLocation()), SKmh = S->SpeedKmh();
-		Check(TEXT("dart_clearly_faster_than_skiff"), DMoved > SMoved * 1.35f && DKmh > SKmh + 25.f && DKmh > 100.f, FString::Printf(TEXT("dart_m=%.1f %.0fkmh skiff_m=%.1f %.0fkmh over %.1fs run_m=%.0f"), DMoved / 100.f, DKmh, SMoved / 100.f, SKmh, T3, Br / 100.f));
-		Drive(D, 0.f, 0.f, true, 3.f);
-		const float Y0 = D->GetActorRotation().Yaw;
-		Drive(D, 1.f, 1.f, false, 1.2f);
-		Check(TEXT("dart_steers"), FMath::Abs(FMath::FindDeltaAngleDegrees(Y0, D->GetActorRotation().Yaw)) > 25.f, FString::Printf(TEXT("yaw %.0f -> %.0f"), Y0, D->GetActorRotation().Yaw));
-		Drive(D, 0.f, 0.f, true, 3.f);
-		Check(TEXT("dart_brakes"), D->SpeedKmh() < 5.f, FString::Printf(TEXT("kmh=%.1f"), D->SpeedKmh()));
-		// the server's checks use the dart's own top speed: an honest sync is accepted, a teleport is clamped
-		D->SetActorLocationAndRotation(Spot, FRotator(0, By, 0));
-		D->ServerSync_Implementation(Spot, By, 0.f, 0.f, FVector::ZeroVector);   // resets the sync clock
-		const FVector Before = D->GetActorLocation();
-		D->ServerSync_Implementation(Before + FVector(1000000.f, 0, 0), 0.f, 0.f, 0.f, FVector::ZeroVector);
-		const float Jump = FVector::Dist2D(Before, D->GetActorLocation());
-		Check(TEXT("server_clamps_dart_teleport"), Jump < AXeniaBuggy::DartSpeed * 1.5f * 0.5f + 400.f, FString::Printf(TEXT("moved=%.0f"), Jump));
-		D->SetActorLocationAndRotation(Spot, FRotator(0, By, 0));
-		D->ServerSync_Implementation(Spot, By, 0.f, 0.f, FVector::ZeroVector);
-		D->ServerSync_Implementation(Spot + FVector(0, 200.f, 0), By, 0.f, 0.f, FVector(0, 3000.f, 0));
-		const float Honest = FVector::Dist2D(Spot, D->GetActorLocation());
-		Check(TEXT("server_accepts_honest_dart_move"), Honest > 100.f && Honest < 300.f, FString::Printf(TEXT("moved=%.0f"), Honest));
-		P->ServerBuggyUse_Implementation(nullptr);
-		P->TeleportTo(D->GetActorLocation() + FVector(3000.f, 0, 400.f), FRotator::ZeroRotator, false, true);
-		P->ServerBuggyUse_Implementation(D);
-		Check(TEXT("dart_boarding_range_enforced"), !P->Vehicle && !D->Driver, FString::Printf(TEXT("vehicle=%d"), P->Vehicle != nullptr));
-		int32 Skiffs = 0, Buggies = 0; for (TActorIterator<AXeniaBuggy> It(W); It; ++It) { Skiffs += It->Craft == 1; Buggies += It->Craft == 0; }
-		Check(TEXT("other_vehicles_still_there"), Skiffs >= 4 && Buggies >= 12, FString::Printf(TEXT("skiffs=%d buggies=%d"), Skiffs, Buggies));
-		Boat = D;
+		Seq.Reset();
+		Seq.Add([this, D, P, Spot, By]()
+		{
+			D->SetActorLocationAndRotation(Spot, FRotator(0, By, 0)); D->StopDead();
+			P->TeleportTo(D->GetActorLocation() - D->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
+			P->ServerBuggyUse_Implementation(D);
+			Check(TEXT("board_dart"), P->Vehicle == D && D->Driver == P && D->IsDart() && D->IsBoat(), FString::Printf(TEXT("vehicle=%d dart=%d"), P->Vehicle == D, D->IsDart()));
+			D->TestDrive(0.f, 0.f, true, 1.f); return 1.f;
+		});
+		Seq.Add([D, R, T3]() { R->D0 = D->GetActorLocation(); D->TestDrive(1.f, 0.f, false, T3); return T3; });
+		Seq.Add([D, S, R, Spot, By]()
+		{
+			R->DMoved = FVector::Dist2D(R->D0, D->GetActorLocation()); R->DKmh = D->SpeedKmh();
+			D->TestDrive(0.f, 0.f, true, 30.f);   // hold it while the skiff runs
+			// the skiff, same spot, same time
+			S->SetActorLocationAndRotation(Spot, FRotator(0, By, 0)); S->StopDead();
+			S->TestDrive(0.f, 0.f, true, 1.f); return 1.f;
+		});
+		Seq.Add([S, R, T3]() { R->S0 = S->GetActorLocation(); S->TestDrive(1.f, 0.f, false, T3); return T3; });
+		Seq.Add([this, D, S, R, T3, Br]()
+		{
+			const float SMoved = FVector::Dist2D(R->S0, S->GetActorLocation()), SKmh = S->SpeedKmh();
+			Check(TEXT("dart_clearly_faster_than_skiff"), R->DMoved > SMoved * 1.35f && R->DKmh > SKmh + 25.f && R->DKmh > 100.f, FString::Printf(TEXT("dart_m=%.1f %.0fkmh skiff_m=%.1f %.0fkmh over %.1fs run_m=%.0f"), R->DMoved / 100.f, R->DKmh, SMoved / 100.f, SKmh, T3, Br / 100.f));
+			S->TestDrive(0.f, 0.f, true, 3.f);
+			D->TestDrive(0.f, 0.f, true, 3.f); return 3.f;
+		});
+		Seq.Add([D, R]() { R->Y0 = D->GetActorRotation().Yaw; D->TestDrive(1.f, 1.f, false, 1.2f); return 1.2f; });
+		Seq.Add([this, D, R]()
+		{
+			Check(TEXT("dart_steers"), FMath::Abs(FMath::FindDeltaAngleDegrees(R->Y0, D->GetActorRotation().Yaw)) > 25.f, FString::Printf(TEXT("yaw %.0f -> %.0f"), R->Y0, D->GetActorRotation().Yaw));
+			D->TestDrive(0.f, 0.f, true, 3.f); return 3.f;
+		});
+		Seq.Add([this, D, P, W, Spot, By]()
+		{
+			Check(TEXT("dart_brakes"), D->SpeedKmh() < 5.f, FString::Printf(TEXT("kmh=%.1f"), D->SpeedKmh()));
+			// the server's checks use the dart's own top speed: an honest sync is accepted, a teleport is clamped
+			D->SetActorLocationAndRotation(Spot, FRotator(0, By, 0));
+			D->ServerSync_Implementation(Spot, By, 0.f, 0.f, FVector::ZeroVector);   // resets the sync clock
+			const FVector Before = D->GetActorLocation();
+			D->ServerSync_Implementation(Before + FVector(1000000.f, 0, 0), 0.f, 0.f, 0.f, FVector::ZeroVector);
+			const float Jump = FVector::Dist2D(Before, D->GetActorLocation());
+			Check(TEXT("server_clamps_dart_teleport"), Jump < AXeniaBuggy::DartSpeed * 1.5f * 0.5f + 400.f, FString::Printf(TEXT("moved=%.0f"), Jump));
+			D->SetActorLocationAndRotation(Spot, FRotator(0, By, 0));
+			D->ServerSync_Implementation(Spot, By, 0.f, 0.f, FVector::ZeroVector);
+			D->ServerSync_Implementation(Spot + FVector(0, 200.f, 0), By, 0.f, 0.f, FVector(0, 3000.f, 0));
+			const float Honest = FVector::Dist2D(Spot, D->GetActorLocation());
+			Check(TEXT("server_accepts_honest_dart_move"), Honest > 100.f && Honest < 300.f, FString::Printf(TEXT("moved=%.0f"), Honest));
+			P->ServerBuggyUse_Implementation(nullptr);
+			P->TeleportTo(D->GetActorLocation() + FVector(3000.f, 0, 400.f), FRotator::ZeroRotator, false, true);
+			P->ServerBuggyUse_Implementation(D);
+			Check(TEXT("dart_boarding_range_enforced"), !P->Vehicle && !D->Driver, FString::Printf(TEXT("vehicle=%d"), P->Vehicle != nullptr));
+			int32 Skiffs = 0, Buggies = 0; for (TActorIterator<AXeniaBuggy> It(W); It; ++It) { Skiffs += It->Craft == 1; Buggies += It->Craft == 0; }
+			Check(TEXT("other_vehicles_still_there"), Skiffs >= 4 && Buggies >= 12, FString::Printf(TEXT("skiffs=%d buggies=%d"), Skiffs, Buggies));
+			Boat = D;
+			return 0.f;
+		});
 		Step = FParse::Param(FCommandLine::Get(), TEXT("XeniaShots")) ? 40 : 1000; Wait = 0.2f; return;
 	}
 
@@ -442,7 +459,7 @@ void AXeniaV17Test::Tick(float Dt)
 		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Step = 1000; return; }
 		float By = 0.f, Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, O, k * 30.f, 20000.f); if (R > Br) { Br = R; By = k * 30.f; } }
 		Boat = D;
-		D->SetActorLocationAndRotation(FVector(O.X, O.Y, Sea(O) + 22.f), FRotator(0, By, 0)); D->Vel = FVector::ZeroVector;
+		D->SetActorLocationAndRotation(FVector(O.X, O.Y, Sea(O) + 22.f), FRotator(0, By, 0)); D->StopDead();
 		P->TeleportTo(D->GetActorLocation() - D->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(D);
 		AXeniaBuggy::TestThrottle = 1.f;

@@ -15,9 +15,11 @@
 #include "XeniaV18Test.h"
 #include "XeniaV19Test.h"
 #include "XeniaV20Test.h"
+#include "XeniaV21Test.h"
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
-#include "XeniaRange.h"
+#include "XeniaV06Test.h"
+#include "XeniaPerfTour.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
 #include "XeniaMenu.h"
@@ -146,6 +148,7 @@ void AXeniaPlayerController::BeginPlay()
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
 	else XeniaUpdate::NoteJoined();   // inside the server world
+	AXeniaPerfTour::MaybeStart(this);   // -XeniaPerfTour: the per-release performance tour (packaged)
 	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
 	AXeniaV07Test::MaybeStart(this);
 	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV081Test")))   // -XeniaV081Test: the hands-free updater's pure logic (no network, nothing installed)
@@ -163,6 +166,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaV18Test::MaybeStart(this);   // -XeniaV18Test: the hand-designed places
 	AXeniaV19Test::MaybeStart(this);   // -XeniaV19Test: posted guards at the three places
 	AXeniaV20Test::MaybeStart(this);   // -XeniaV20Test: public workshops and storage
+	AXeniaV21Test::MaybeStart(this);   // -XeniaV21Test: swimming and exiting water
 	AXeniaV13Test::MaybeStart(this);   // -XeniaV13Test: the art pass (materials, grade, base parts; -XeniaShots for screenshots)
 	AXeniaV12Test::MaybeStart(this);   // -XeniaV12Test: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
 	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places
@@ -264,7 +268,6 @@ void AXeniaPlayerController::ClosePause()
 	SetShowMouseCursor(false);
 }
 
-void AXeniaPlayerController::PlayRange() { if (IsPaused()) SetPause(false); XeniaTelemetry::TravelStarted(); UGameplayStatics::OpenLevel(this, MapPath, true, TEXT("mode=solo?range=1")); }
 void AXeniaPlayerController::JoinServer()
 {
 	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }

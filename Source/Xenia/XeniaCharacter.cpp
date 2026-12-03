@@ -1,4 +1,6 @@
 #include "XeniaCharacter.h"
+#include "XeniaObjects.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "XeniaWorld.h"
 #include "XeniaBuggy.h"
 #include "XeniaRattler.h"
@@ -805,8 +807,10 @@ void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVecto
 		if (W.Blast > 0.f)
 		{
 			TArray<AActor*> Ignore;
+			XeniaObj::Radial(GetWorld(), E - D * 30.f, W.Blast, W.Damage * Over * DamageMult(), this);   // v0.21
 			Dealt += UGameplayStatics::ApplyRadialDamage(this, W.Damage * Over * DamageMult(), E - D * 30.f, W.Blast, UXeniaBlastDamage::StaticClass(), Ignore, this, GetController(), true, ECC_Visibility) ? W.Damage : 0.f;
 		}
+		else if (bHit && XeniaObj::Damage(H, W.Damage * Over * DamageMult(), this, false)) {}   // v0.21: a world object
 		else if (bHit && H.GetActor())
 			Dealt += UGameplayStatics::ApplyPointDamage(H.GetActor(), W.Damage * Over * DamageMult(), D, H, GetController(), this, nullptr);
 	}
@@ -945,6 +949,15 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 		}
 	}
 	BeamEnd = End; bBeamOn = true;
+	if (bHit && Hit.GetComponent() && Hit.GetComponent()->ComponentHasTag(TEXT("XeniaObj")))
+	{
+		// v0.21: the beam mines and harvests every world object, and wears like it does on ore
+		const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
+		if (!bIsBot && !InfiniteRounds()) BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
+		const float Rate = 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn;
+		XeniaObj::Damage(Hit, Rate * Dt, this, true);
+		return;
+	}
 	if (bHit && Hit.GetActor())
 	{
 		if (AXeniaPiece* Pc = Cast<AXeniaPiece>(Hit.GetActor()))
@@ -1762,9 +1775,7 @@ static int32 GunIdentity(const FXeniaLoadout& L) { return L.bLootGun ? (int32)(H
 
 bool AXeniaCharacter::InfiniteRounds() const
 {
-	if (bIsBot) return true;
-	const AXeniaGameState* GS = GetWorld() ? GetWorld()->GetGameState<AXeniaGameState>() : nullptr;
-	return GS && GS->bRange;   // the test range is for practice
+	return bIsBot;
 }
 
 int32 AXeniaCharacter::ShownMag() const
@@ -3051,18 +3062,20 @@ void AXeniaCharacter::TickWater(float Dt)
 	if (!Planet || bDead) return;
 	UCharacterMovementComponent* M = GetCharacterMovement();
 	if (!M) return;
-	const FVector Feet = GetActorLocation() - FVector(0, 0, 90.f);
+	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const FVector Feet = GetActorLocation() - FVector(0, 0, Half);
 	const float Depth = Planet->WaterDepthAt(Feet);
-	if (Depth <= 1.f)
+	auto LeaveSwim = [&]()
 	{
-		if (M->MovementMode == MOVE_Swimming)
+		if (M->MovementMode == MOVE_Swimming || M->MovementMode == MOVE_Flying)
 			M->SetMovementMode(M->CurrentFloor.IsWalkableFloor() ? MOVE_Walking : MOVE_Falling);
-		return;
-	}
+	};
+	if (Depth <= 1.f) { LeaveSwim(); return; }
 	if (Depth < AXeniaPlanet::SwimDepth)
 	{
 		bWading = true;
-		if (M->MovementMode == MOVE_Swimming)
+		LeaveSwim();
+		if (M->MovementMode != MOVE_Walking && M->MovementMode != MOVE_Falling && M->MovementMode != MOVE_NavWalking)
 			M->SetMovementMode(MOVE_Walking);
 		M->MaxWalkSpeed *= 0.45f;
 		FVector V = M->Velocity;
@@ -3071,29 +3084,54 @@ void AXeniaCharacter::TickWater(float Dt)
 		M->Velocity = V;
 		return;
 	}
+	// Deep water. This sea is a height field, not a WaterVolume, so we must not use
+	// MOVE_Swimming (PhysSwimming keys off immersion in a volume and fights this tick).
+	// MOVE_Flying gives free 3D motion that still collides with ruins, wrecks and the seabed.
 	bSwimming = true;
-	if (M->MovementMode != MOVE_Swimming)
-		M->SetMovementMode(MOVE_Swimming);
-	M->Buoyancy = 1.05f;
-	M->MaxSwimSpeed = 280.f;
+	if (M->MovementMode != MOVE_Flying)
+		M->SetMovementMode(MOVE_Flying);
+	M->MaxFlySpeed = 280.f;
+	M->BrakingDecelerationFlying = 200.f;
 	M->BrakingDecelerationSwimming = 200.f;
-	// keep the capsule upright (default swim can tilt)
 	const FRotator R = GetActorRotation();
 	if (!FMath::IsNearlyZero(R.Pitch, 0.5f) || !FMath::IsNearlyZero(R.Roll, 0.5f))
 		SetActorRotation(FRotator(0.f, R.Yaw, 0.f));
 	M->bOrientRotationToMovement = true;
 	M->bUseControllerDesiredRotation = false;
-	// hold jump to rise; otherwise float near the surface
-	if (!bPressedJump && Depth > 150.f)
-		AddMovementInput(FVector::UpVector, 0.35f);
-	// Chaos-backed water drag (horizontal, plus a little vertical when not rising)
+	// Buoyancy: a swimmer is slightly lighter than water, so you rise until your
+	// head is at the surface. Drive that rise through movement input — flying mode
+	// will brake a raw Velocity.Z if there is no input. Under a lintel or wreck
+	// deck, slide out sideways so buoyancy cannot jam you into the ceiling.
+	// A hit at or above the sea surface is water, not a ceiling.
+	const float Sea = Planet->SeaZ(Feet.X, Feet.Y);
+	const float HeadDepth = Sea - (GetActorLocation().Z + Half);
+	FHitResult Head;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(XeniaSwimHead), false, this);
+	const FVector Start = GetActorLocation();
+	const FVector End = Start + FVector(0, 0, FMath::Max(40.f, HeadDepth + 30.f));
+	bool bBlocked = GetWorld()->SweepSingleByChannel(Head, Start, End, FQuat::Identity, ECC_Visibility, GetCapsuleComponent()->GetCollisionShape(), Q) && Head.bBlockingHit;
+	if (bBlocked && Head.ImpactPoint.Z >= Sea - 10.f) bBlocked = false;
+	if (bBlocked)
+	{
+		FVector Out(GetActorLocation() - Head.ImpactPoint);
+		Out.Z = 0.f;
+		if (Out.SizeSquared() < 1.f) Out = FVector(Head.Normal.X, Head.Normal.Y, 0.f);
+		if (Out.Normalize()) AddMovementInput(Out, 0.7f);
+	}
+	else if (bPressedJump)
+		AddMovementInput(FVector::UpVector, 1.f);
+	else if (HeadDepth > 8.f)
+		AddMovementInput(FVector::UpVector, FMath::Clamp(HeadDepth / 200.f, 0.45f, 1.f));
+	else if (HeadDepth < -15.f)
+	{
+		FVector V = M->Velocity;
+		if (V.Z > 0.f) { V.Z *= FMath::Max(0.f, 1.f - 6.f * Dt); M->Velocity = V; }
+	}
 	if (M->Velocity.SizeSquared() > 1.f)
 	{
 		FVector V = M->Velocity;
-		const float Drag = bSwimming ? 2.4f : 1.6f;
-		V.X *= FMath::Max(0.f, 1.f - Drag * Dt);
-		V.Y *= FMath::Max(0.f, 1.f - Drag * Dt);
-		if (bSwimming && !bPressedJump) V.Z *= FMath::Max(0.f, 1.f - 1.2f * Dt);
+		V.X *= FMath::Max(0.f, 1.f - 2.4f * Dt);
+		V.Y *= FMath::Max(0.f, 1.f - 2.4f * Dt);
 		M->Velocity = V;
 	}
 }
@@ -3253,7 +3291,23 @@ FString AXeniaCharacter::UsePrompt() const
 {
 	if (Vehicle && FocusType == 104 && FocusUse.IsValid()) { const AXeniaCreature* Cv = Cast<AXeniaCreature>(FocusUse.Get()); return FString::Printf(TEXT("[%s] HARVEST THE %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), Cv ? *FString(Cv->SpeciesName()).ToUpper() : TEXT("CATCH")); }
 	if (Vehicle) return FString::Printf(TEXT("[%s] GET OUT     [%s] %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Jump), Vehicle->IsBoat() ? TEXT("BRAKE") : TEXT("HANDBRAKE"));
-	if (!FocusUse.IsValid() || FocusType < 0) return FString();
+	if (!FocusUse.IsValid() || FocusType < 0)
+	{
+		// v0.21: every rock, plant, tree and wall is a real object: say what it is, how whole it is, and how to work it
+		if (const AController* Cn = GetController(); Cn && IsLocallyControlled())
+		{
+			FVector Eye; FRotator Rot; Cn->GetPlayerViewPoint(Eye, Rot);
+			FHitResult H; FCollisionQueryParams Q(TEXT("XeniaObjLook"), false, this);
+			if (GetWorld()->LineTraceSingleByChannel(H, Eye, Eye + Rot.Vector() * 2600.f, ECC_Visibility, Q) && H.GetComponent() && H.GetComponent()->ComponentHasTag(TEXT("XeniaObj")))
+				if (const UXeniaObjects* O = UXeniaObjects::Get(GetWorld()))
+					if (UInstancedStaticMeshComponent* Ism = Cast<UInstancedStaticMeshComponent>(H.GetComponent()))
+					{
+						const FString D = O->Describe(Ism, H.Item);
+						if (!D.IsEmpty()) return FString::Printf(TEXT("%s     [%s] HOLD TO MINE  -  SHOOT TO BREAK"), *D.ToUpper(), *XeniaSettings::KeyLabel(XeniaSettings::Beam));
+					}
+		}
+		return FString();
+	}
 	const FString Key = XeniaSettings::KeyLabel(XeniaSettings::Beam);
 	if (FocusType == 100)
 	{

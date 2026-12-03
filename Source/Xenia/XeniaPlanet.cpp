@@ -6,6 +6,8 @@
 #include "XeniaFeel.h"
 #include "XeniaWorld.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "XeniaObjects.h"
+#include "Misc/CommandLine.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
@@ -200,6 +202,7 @@ void AXeniaPlanet::BuildAll()
 	BuildWorld();
 	if (!IsNetMode(NM_DedicatedServer)) BuildFar();
 	BuildLandmarks();
+	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();   // perf diagnostics only
 	BuildWater();
 	BuildPass();
 	BuildShaft();
@@ -376,6 +379,8 @@ void AXeniaPlanet::BuildLandmarks()
 			H->SetMaterial(0, MI);
 		}
 		H->ComponentTags.Add(TEXT("XeniaLandmark"));
+		// v0.21: near rocks, mesas and spires are real world objects (they collide, so they exist on the server too)
+		if (bCollide) XeniaObj::Register(H, Kind == 0 ? XeniaObj::K_Rock : XeniaObj::K_Bluff, FString::Printf(TEXT("planet:%d"), Key));
 		Comps.Add(Key, H);
 		Landmarks.Add(H);
 		return H;
@@ -434,6 +439,105 @@ void AXeniaPlanet::BuildLandmarks()
 			Place(FMath::Cos(A) * R, FMath::Sin(A) * R, false);
 		}
 	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld landmarks=%d comps=%d"), LandmarkCount, Landmarks.Num());
+}
+
+// v0.21 THE REAL WORLD: plants, trees, glass reeds and loose rocks across every region (and around the landing, so
+// the first minute has something to mine). Same seed on the server and every client. All are world objects.
+void AXeniaPlanet::BuildFlora()
+{
+	using namespace XeniaWorld;
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub || !Hub->Sphere || !Hub->Cone) return;
+	UStaticMeshComponent* Slice = nullptr;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It && !Slice; ++It)
+		if (UStaticMeshComponent* C = It->GetStaticMeshComponent())
+			if (C->GetStaticMesh() && C->GetStaticMesh()->GetName() == TEXT("SM_Terrain")) Slice = C;
+	auto GroundAt = [&](float X, float Y) -> float
+	{
+		if (Slice && FMath::Abs(X) < 15000.f && FMath::Abs(Y) < 15000.f)
+		{
+			FHitResult H;
+			if (Slice->LineTraceComponent(H, FVector(X, Y, 20000.f), FVector(X, Y, -20000.f), FCollisionQueryParams(SCENE_QUERY_STAT(XeniaFlora), true))) return H.ImpactPoint.Z;
+		}
+		return LandZ(X, Y);
+	};
+	// perf pass: small things fade out sooner and only trees cast shadows (the landing basin was the costliest scene)
+	auto Make = [&](const TCHAR* Name, UStaticMesh* Mesh, const FLinearColor& Col, bool bGlow, bool bBlockPeople, uint8 Kind, float Cull = 20000.f, bool bShadow = false) -> UHierarchicalInstancedStaticMeshComponent*
+	{
+		UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name);
+		H->SetStaticMesh(Mesh);
+		H->SetCollisionObjectType(bBlockPeople ? ECC_WorldStatic : ECC_WorldDynamic);
+		H->SetCollisionEnabled(bBlockPeople ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::QueryOnly);
+		H->SetCollisionResponseToAllChannels(bBlockPeople ? ECR_Block : ECR_Ignore);
+		if (!bBlockPeople) H->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+		H->SetCanEverAffectNavigation(false);
+		H->SetCullDistances(0, Cull);
+		H->SetCastShadow(bShadow);
+		H->SetupAttachment(RootComponent);
+		H->RegisterComponent();
+		if (bGlow) H->SetMaterial(0, AXeniaFX::Glow(this, Col, 3.f));
+		else if (Hub->ColorMat)
+		{
+			UMaterialInstanceDynamic* MI = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
+			MI->SetVectorParameterValue(TEXT("Color"), Col);
+			MI->SetVectorParameterValue(TEXT("Color2"), Col * 0.7f);
+			H->SetMaterial(0, MI);
+		}
+		XeniaObj::Register(H, Kind, FString::Printf(TEXT("flora:%s"), Name));
+		Landmarks.Add(H);
+		return H;
+	};
+	UHierarchicalInstancedStaticMeshComponent* Brush = Make(TEXT("Emberbrush"), Hub->Sphere, FLinearColor(0.86f, 0.32f, 0.1f), false, false, XeniaObj::K_Plant);
+	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Cone, FLinearColor(0.16f, 0.36f, 0.34f), false, true, XeniaObj::K_Tree, 40000.f, true);
+	UHierarchicalInstancedStaticMeshComponent* Reed = Make(TEXT("GlassReed"), Hub->Cone, FLinearColor(0.25f, 0.85f, 1.f), true, false, XeniaObj::K_Crystal);
+	UHierarchicalInstancedStaticMeshComponent* Stones = Hub->Rocks.Num() ? Make(TEXT("LooseRock"), Hub->Rocks[0].Get(), FLinearColor(0.5f, 0.38f, 0.3f), false, true, XeniaObj::K_Rock, 30000.f) : nullptr;
+	struct FD { float Brush, Tree, Reed, Rock; };
+	auto Dens = [](EXeniaBiome K) -> FD
+	{
+		switch (K)
+		{
+		case EXeniaBiome::AshDunes: return { 0.22f, 0.03f, 0.f, 0.06f };
+		case EXeniaBiome::RustBadlands: return { 0.14f, 0.08f, 0.f, 0.12f };
+		case EXeniaBiome::SaltFlats: return { 0.03f, 0.f, 0.05f, 0.04f };
+		case EXeniaBiome::BasaltHighlands: return { 0.1f, 0.12f, 0.f, 0.14f };
+		case EXeniaBiome::ShaleFen: return { 0.32f, 0.15f, 0.02f, 0.05f };
+		case EXeniaBiome::GlassBarrens: return { 0.02f, 0.f, 0.38f, 0.08f };
+		case EXeniaBiome::BoneIsles: return { 0.2f, 0.1f, 0.f, 0.08f };
+		default: return { 0.35f, 0.05f, 0.03f, 0.08f };
+		}
+	};
+	FRandomStream Fs(210021);
+	int32 N[4] = { 0, 0, 0, 0 };
+	auto Place = [&](float X, float Y, bool bLanding)
+	{
+		const float Roll = Fs.FRand(), Yaw = Fs.FRandRange(0.f, 360.f), S1 = Fs.FRand(), S2 = Fs.FRand();
+		const float R = FMath::Sqrt(X * X + Y * Y);
+		if (R < 3600.f) return;   // the spawn safe zone stays clear
+		const float Z = GroundAt(X, Y);
+		if (Z < SeaZ(X, Y) + 40.f) return;
+		if (FMath::Abs(GroundAt(X + 250.f, Y) - Z) > 160.f) return;   // not on a cliff face
+		for (int32 i = 1; i < NumSites; ++i) if (FVector2D::DistSquared(FVector2D(X, Y), XeniaWorld::Site(i).Center) < 4000.f * 4000.f) return;
+		const FD D = bLanding ? FD{ 0.3f, 0.06f, 0.04f, 0.2f } : Dens(XeniaWorld::Site(NearestSite(X, Y)).Kind);
+		float Acc = D.Brush;
+		if (Roll < Acc) { const float S = FMath::Lerp(1.1f, 2.4f, S1); Brush->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 20.f * S), FVector(S, S * FMath::Lerp(0.8f, 1.2f, S2), S * 0.6f)), true); ++N[0]; return; }
+		Acc += D.Tree;
+		if (Roll < Acc) { const float S = FMath::Lerp(0.9f, 1.6f, S1), Hh = FMath::Lerp(3.5f, 7.f, S2); Tree->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 20.f), FVector(S, S, Hh)), true); ++N[1]; return; }
+		Acc += D.Reed;
+		if (Roll < Acc) { const float Hh = FMath::Lerp(1.4f, 3.2f, S1); Reed->AddInstance(FTransform(FRotator(S2 * 12.f - 6.f, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 10.f), FVector(0.22f, 0.22f, Hh)), true); ++N[2]; return; }
+		Acc += D.Rock;
+		if (Roll < Acc && Stones) { const float S = FMath::Lerp(0.7f, 2.4f, S1 * S1); Stones->AddInstance(FTransform(FRotator(S2 * 25.f, Yaw, 0), FVector(X, Y, Z - 20.f * S), FVector(S)), true); ++N[3]; }
+	};
+	for (int32 k = 0; k < 900; ++k)   // the landing basin: within 150 m
+	{
+		const float A = Fs.FRandRange(0.f, 2.f * PI), Rr = FMath::Lerp(3600.f, 15000.f, FMath::Sqrt(Fs.FRand()));
+		Place(FMath::Cos(A) * Rr, FMath::Sin(A) * Rr, true);
+	}
+	for (int32 k = 0; k < 14000; ++k)
+	{
+		const float A = Fs.FRandRange(0.f, 2.f * PI), Rr = FMath::Sqrt(Fs.FRandRange(0.f, 1.f)) * WorldHalf * 0.97f;
+		Place(FMath::Cos(A) * Rr, FMath::Sin(A) * Rr, false);
+	}
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld flora brush=%d trees=%d reeds=%d rocks=%d"), N[0], N[1], N[2], N[3]);
 }
 
 // the v0.9 slice had hidden boundary walls at +-145 m. The world goes on now.
@@ -660,7 +764,8 @@ void AXeniaPlanet::BuildRuin()
 	Box(FVector(C.X, C.Y, FloorZ + 15.f), FVector(420.f, 420.f, 30.f), Stone); // plinth
 	Box(FVector(C.X - 180.f, C.Y - 80.f, FloorZ + 220.f), FVector(70.f, 70.f, 400.f), Stone);
 	Box(FVector(C.X + 180.f, C.Y - 80.f, FloorZ + 220.f), FVector(70.f, 70.f, 400.f), Stone);
-	Box(FVector(C.X, C.Y - 80.f, FloorZ + 430.f), FVector(420.f, 70.f, 50.f), Stone); // lintel
+	// fallen lintel on the plinth, not a lid under the surface: a swimmer must be able to rise
+	Box(FVector(C.X + 30.f, C.Y + 120.f, FloorZ + 50.f), FVector(420.f, 70.f, 50.f), Stone);
 	Box(FVector(C.X + 40.f, C.Y + 200.f, FloorZ + 90.f), FVector(80.f, 60.f, 160.f), Stone * 0.8f); // fallen drum
 	B.Commit(RuinMesh, true, VertCount);
 	ApplyMat(RuinMesh, Stone, false);

@@ -39,15 +39,11 @@ void AXeniaV14Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 	XENIA_TLOG(LogXeniaTest14, Log, TEXT("XeniaV14Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 }
 
-static void Drive(AXeniaBuggy* B, float Th, float St, bool bBr, float Secs)
-{
-	for (int32 i = 0; i < FMath::RoundToInt(Secs * 60.f); ++i) { B->SetInput(Th, St, bBr); B->Simulate(1.f / 60.f); }
-}
-
 void AXeniaV14Test::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	T += Dt; Wait -= Dt;
+	if (Seq.Tick(Dt)) return;   // v0.21: a driving sequence is running in real time
 	if (FMath::FloorToInt(T / 3.f) != FMath::FloorToInt((T - Dt) / 3.f)) Xenia::TestFileLog(FString::Printf(TEXT("XeniaV14Test tick T=%.0f step=%d pawn=%d"), T, Step, GetWorld()->GetFirstPlayerController() && GetWorld()->GetFirstPlayerController()->GetPawn() ? 1 : 0));
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
@@ -198,47 +194,63 @@ void AXeniaV14Test::Tick(float Dt)
 		int32 Salt = 0;
 		for (int32 s = 0; s < XeniaWorld::NumSites; ++s) if (XeniaWorld::Site(s).Kind == EXeniaBiome::SaltFlats) Salt = s;
 		const FVector Flat = Pl->DryLandNear(XeniaWorld::Site(Salt).Center + FVector2D(-12000.f, 9000.f), 100.f);   // clear of the region ruin and its ore
-		B->SetActorLocationAndRotation(Flat + FVector(0, 0, 150), FRotator(0, 0, 0));
-		B->Vel = FVector::ZeroVector;
-		Drive(B, 0.f, 0.f, true, 1.f);   // settle
-		const FVector A0 = B->GetActorLocation();
-		Drive(B, 1.f, 0.f, false, 3.f);
-		const FVector A1 = B->GetActorLocation();
-		float GroundGap = -9999.f;
+		// v0.21: the buggy is a Chaos body, so each leg runs in real time
+		struct FV14 { FVector A0, Before; float Y0 = 0.f; };
+		TSharedRef<FV14> S = MakeShared<FV14>();
+		Seq.Reset();
+		Seq.Add([B, Flat]() { B->SetActorLocationAndRotation(Flat + FVector(0, 0, 150), FRotator(0, 0, 0)); B->StopDead(); B->TestDrive(0.f, 0.f, true, 1.5f); return 1.5f; });   // drop and settle on its springs
+		Seq.Add([B, S]() { S->A0 = B->GetActorLocation(); B->TestDrive(1.f, 0.f, false, 3.f); return 3.f; });
+		Seq.Add([this, B, P, W, S]()
 		{
+			const FVector A1 = B->GetActorLocation();
+			float GroundGap = -9999.f;
 			FHitResult GH; FCollisionQueryParams GQ(TEXT("V14Ground"), false, B); GQ.AddIgnoredActor(P);
 			if (W->LineTraceSingleByChannel(GH, A1 + FVector(0, 0, 500), A1 - FVector(0, 0, 3000), ECC_WorldStatic, GQ)) GroundGap = A1.Z - GH.ImpactPoint.Z;
-		}
-		const float Moved = FVector::Dist2D(A0, A1);
-		Check(TEXT("drives_forward"), Moved > 2500.f && B->SpeedKmh() > 50.f, FString::Printf(TEXT("moved_m=%.1f kmh=%.0f"), Moved / 100.f, B->SpeedKmh()));
-		Check(TEXT("follows_ground"), GroundGap > 0.f && GroundGap < 250.f, FString::Printf(TEXT("gap=%.0f"), GroundGap));
-		Check(TEXT("driver_rides_along"), FVector::Dist(P->GetActorLocation(), A1) < 300.f, FString::Printf(TEXT("dist=%.0f"), FVector::Dist(P->GetActorLocation(), A1)));
-		const float Y0 = B->GetActorRotation().Yaw;
-		Drive(B, 1.f, 1.f, false, 2.f);
-		Check(TEXT("steers"), FMath::Abs(FMath::FindDeltaAngleDegrees(Y0, B->GetActorRotation().Yaw)) > 45.f, FString::Printf(TEXT("yaw %.0f -> %.0f"), Y0, B->GetActorRotation().Yaw));
-		Drive(B, 0.f, 0.f, true, 2.5f);
-		Check(TEXT("brakes"), B->SpeedKmh() < 5.f, FString::Printf(TEXT("kmh=%.1f"), B->SpeedKmh()));
-		// a client claiming it teleported 10 km is clamped to what the buggy could do
-		const FVector Before = B->GetActorLocation();
-		B->ServerSync_Implementation(Before + FVector(1000000.f, 0, 0), 0.f, 0.f, 0.f, FVector::ZeroVector);
-		const float Jump = FVector::Dist2D(Before, B->GetActorLocation());
-		Check(TEXT("server_rejects_teleport"), Jump < 10000.f, FString::Printf(TEXT("moved=%.0f"), Jump));
-		// out to sea: it floats and is slow
-		const FVector Sea(0, -150000, 0);
-		B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 200.f), FRotator::ZeroRotator);
-		B->Vel = FVector::ZeroVector;
-		Drive(B, 1.f, 0.f, false, 4.f);
-		const FVector S1 = B->GetActorLocation();
-		const float Above = S1.Z - Pl->SeaZ(S1.X, S1.Y);
-		Check(TEXT("floats_on_sea"), B->IsFloating() && Above > -20.f && Above < 120.f, FString::Printf(TEXT("floating=%d above_sea=%.0f"), B->IsFloating() ? 1 : 0, Above));
-		Check(TEXT("slow_on_water"), B->SpeedKmh() <= AXeniaBuggy::WaterSpeed * 0.036f * 1.05f && B->SpeedKmh() > 10.f, FString::Printf(TEXT("kmh=%.0f"), B->SpeedKmh()));
-		// back on land and get out
-		B->SetActorLocationAndRotation(Flat + FVector(0, 0, 150), FRotator::ZeroRotator);
-		B->Vel = FVector::ZeroVector;
-		Drive(B, 0.f, 0.f, true, 1.f);
-		P->ServerBuggyUse_Implementation(nullptr);
-		Check(TEXT("exit"), !P->Vehicle && !B->Driver && P->GetAttachParentActor() == nullptr && P->GetCharacterMovement()->IsComponentTickEnabled() && FVector::Dist(P->GetActorLocation(), B->GetActorLocation()) < 600.f,
-			FString::Printf(TEXT("vehicle=%d attached=%d dist=%.0f"), P->Vehicle != nullptr, P->GetAttachParentActor() != nullptr, FVector::Dist(P->GetActorLocation(), B->GetActorLocation())));
+			const float Moved = FVector::Dist2D(S->A0, A1);
+			Check(TEXT("drives_forward"), Moved > 2500.f && B->SpeedKmh() > 50.f, FString::Printf(TEXT("moved_m=%.1f kmh=%.0f"), Moved / 100.f, B->SpeedKmh()));
+			Check(TEXT("follows_ground"), GroundGap > 0.f && GroundGap < 250.f, FString::Printf(TEXT("gap=%.0f"), GroundGap));
+			Check(TEXT("driver_rides_along"), FVector::Dist(P->GetActorLocation(), A1) < 300.f, FString::Printf(TEXT("dist=%.0f"), FVector::Dist(P->GetActorLocation(), A1)));
+			Check(TEXT("chaos_body"), B->IsSimulating(), FString::Printf(TEXT("simulating=%d"), B->IsSimulating() ? 1 : 0));
+			S->Y0 = B->GetActorRotation().Yaw;
+			B->TestDrive(1.f, 1.f, false, 2.f); return 2.f;
+		});
+		Seq.Add([this, B, S]()
+		{
+			Check(TEXT("steers"), FMath::Abs(FMath::FindDeltaAngleDegrees(S->Y0, B->GetActorRotation().Yaw)) > 45.f, FString::Printf(TEXT("yaw %.0f -> %.0f"), S->Y0, B->GetActorRotation().Yaw));
+			B->TestDrive(0.f, 0.f, true, 2.5f); return 2.5f;
+		});
+		Seq.Add([this, B, Pl]()
+		{
+			Check(TEXT("brakes"), B->SpeedKmh() < 5.f, FString::Printf(TEXT("kmh=%.1f"), B->SpeedKmh()));
+			// a client claiming it teleported 10 km is clamped to what the buggy could do
+			const FVector Before = B->GetActorLocation();
+			B->ServerSync_Implementation(Before + FVector(1000000.f, 0, 0), 0.f, 0.f, 0.f, FVector::ZeroVector);
+			const float Jump = FVector::Dist2D(Before, B->GetActorLocation());
+			Check(TEXT("server_rejects_teleport"), Jump < 10000.f, FString::Printf(TEXT("moved=%.0f"), Jump));
+			// out to sea: it floats (on its own buoyancy) and is slow
+			const FVector Sea(0, -150000, 0);
+			B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 200.f), FRotator::ZeroRotator);
+			B->StopDead();
+			B->TestDrive(1.f, 0.f, false, 5.f); return 5.f;
+		});
+		Seq.Add([this, B, Pl, Flat]()
+		{
+			const FVector S1 = B->GetActorLocation();
+			const float Above = S1.Z - Pl->SeaZ(S1.X, S1.Y);
+			Check(TEXT("floats_on_sea"), B->IsFloating() && Above > -20.f && Above < 120.f, FString::Printf(TEXT("floating=%d above_sea=%.0f"), B->IsFloating() ? 1 : 0, Above));
+			Check(TEXT("slow_on_water"), B->SpeedKmh() <= AXeniaBuggy::WaterSpeed * 0.036f * 1.05f && B->SpeedKmh() > 10.f, FString::Printf(TEXT("kmh=%.0f"), B->SpeedKmh()));
+			// back on land and get out
+			B->SetActorLocationAndRotation(Flat + FVector(0, 0, 150), FRotator::ZeroRotator);
+			B->StopDead();
+			B->TestDrive(0.f, 0.f, true, 1.5f); return 1.5f;
+		});
+		Seq.Add([this, B, P]()
+		{
+			P->ServerBuggyUse_Implementation(nullptr);
+			Check(TEXT("exit"), !P->Vehicle && !B->Driver && P->GetAttachParentActor() == nullptr && P->GetCharacterMovement()->IsComponentTickEnabled() && FVector::Dist(P->GetActorLocation(), B->GetActorLocation()) < 600.f,
+				FString::Printf(TEXT("vehicle=%d attached=%d dist=%.0f"), P->Vehicle != nullptr, P->GetAttachParentActor() != nullptr, FVector::Dist(P->GetActorLocation(), B->GetActorLocation())));
+			return 0.f;
+		});
 		Step = 3; Wait = 1.5f; return;
 	}
 	if (Step == 3)

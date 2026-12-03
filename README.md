@@ -57,7 +57,15 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.20: workshops and storage**. Highlights:
+The current playable build is **v0.21: the real world**. Highlights:
+
+- **The world is made of real objects.** Rocks, bluffs, plants, trees, glass reeds and the walls of ruins and places all have health and yield ore. Aim at one and the HUD names it. Hold the beam to mine it, or shoot or blast it to break it. Hard things break into chunks that tumble and settle, and you walk over a chunk to pick it up.
+- **Changes last, then the world heals.** The server keeps every broken or mined object across restarts. Things grow back after a while, but never while someone is standing next to them. See [docs/world-objects.md](docs/world-objects.md).
+- **Real physics for vehicles and loot.** Buggies ride on four springs, boats float and rock on their hulls, and a beach really stops a boat. Loot drops fall, settle on the ground and float on water. The server still checks every move.
+- **Real swimming.** You float up to the surface, and nobody gets stuck under the sunken ruin any more.
+- The Test Range is gone.
+
+### Before that: v0.20, workshops and storage
 
 - **A first craft-and-stash loop, with no plot needed.** A tin workshop at the landing (inside the safe zone) and another in Gilder's Rest each have a Workbench, a Weapon bench and a Storage Crate. Walk up and press E.
 - **Take loot to a station and make something better.** At a world workshop you can forge a gun up to Rare, craft ammo or a weapon part, and bank the ore you're carrying. Better rarities still need a core on your plot.

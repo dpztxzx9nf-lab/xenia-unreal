@@ -7,6 +7,7 @@
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaSynth.h"
+#include "XeniaPhysics.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -70,6 +71,8 @@ AXeniaBuggy::AXeniaBuggy()
 	Box->SetBoxExtent(FVector(185.f, 95.f, 45.f));
 	Box->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 	Box->SetCanEverAffectNavigation(false);
+	Box->SetNotifyRigidBodyCollision(true);   // v0.21: rams come from real contacts
+	Box->BodyInstance.bUseCCD = true;
 	RootComponent = Box;
 	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
 	Body->SetupAttachment(Box);
@@ -90,6 +93,9 @@ void AXeniaBuggy::BeginPlay()
 	Build();
 	if (HasAuthority()) SettleOnGround();
 	LastServerLoc = GetActorLocation();
+	NetLoc = GetActorLocation(); NetRot = GetActorRotation(); Anchor = GetActorLocation();
+	Box->OnComponentHit.AddDynamic(this, &AXeniaBuggy::OnBoxHit);
+	SetupBody(ShouldSimulate());
 	UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy at=%s paint=%d craft=%d"), *GetActorLocation().ToCompactString(), Paint, Craft);
 }
 
@@ -205,76 +211,15 @@ bool AXeniaBuggy::WaterSpotNear(const UWorld* W, const FVector2D& XY, float MinD
 				const float Floor = KeelFloor(W, Pl, Q, nullptr, nullptr);
 				Shallow = FMath::Min(Shallow, Pl->WaterDepthAt(FVector(Q.X, Q.Y, Floor)));
 			}
-			if (Shallow >= MinDepth) { Out = FVector(P.X, P.Y, Sea); return true; }
+			if (Shallow < MinDepth) continue;
+			// v0.21: the hull is a real body now, so the deck space above the waterline must be clear too
+			// (an overhanging rock or wreck would pin it; the old kinematic boat just drove through)
+			FCollisionQueryParams OQ(TEXT("XeniaMooring"), false);
+			FCollisionObjectQueryParams OT; OT.AddObjectTypesToQuery(ECC_WorldStatic);
+			if (W->OverlapAnyTestByObjectType(FVector(P.X, P.Y, Sea + 85.f), FQuat::Identity, OT, FCollisionShape::MakeBox(FVector(280.f, 280.f, 55.f)), OQ)) continue;
+			Out = FVector(P.X, P.Y, Sea); return true;
 		}
 	return false;
-}
-
-void AXeniaBuggy::SimulateBoat(float Dt)
-{
-	Dt = FMath::Min(Dt, 0.05f);
-	UWorld* W = GetWorld();
-	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
-	const FVector L = GetActorLocation();
-	const float Yaw0 = GetActorRotation().Yaw;
-	const FVector Fwd = FRotator(0, Yaw0, 0).Vector(), Right = FRotator(0, Yaw0 + 90.f, 0).Vector();
-	FCollisionQueryParams Q(TEXT("XeniaBoat"), false, this);
-	if (Driver) Q.AddIgnoredActor(Driver);
-	// what is under the keel
-	const float GroundZ = KeelFloor(W, Pl, L, this, Driver);
-	const float SeaZ = Pl ? Pl->SeaZ(L.X, L.Y) : 0.f;
-	bFloating = GroundZ < SeaZ - 45.f;
-	const float Top = bFloating ? TopSpeed() : BoatBeached;
-	float Fv = FVector::DotProduct(Vel, Fwd), Rv = FVector::DotProduct(Vel, Right);
-	if (InThrottle > 0.05f) Fv += InThrottle * (Fv < 0.f ? 1800.f : (IsDart() ? 1700.f : 950.f)) * Dt;
-	else if (InThrottle < -0.05f) Fv += InThrottle * (Fv > 0.f ? 1800.f : 520.f) * Dt;
-	else Fv = FMath::FInterpConstantTo(Fv, 0.f, Dt, bFloating ? 240.f : 700.f);
-	if (bInBrake) Fv = FMath::FInterpConstantTo(Fv, 0.f, Dt, 1500.f);
-	Fv = FMath::Clamp(Fv, -Top * 0.35f, Top);
-	Rv *= FMath::Exp(-1.3f * Dt);   // the stern slides a little in a turn
-	// a boat turns while it moves (a little even when nearly still, so you can swing the bow round)
-	const float Mov = FMath::Clamp(FMath::Abs(Fv) / 450.f, 0.25f, 1.f) * FMath::Lerp(1.f, IsDart() ? 0.45f : 0.6f, FMath::Clamp(FMath::Abs(Fv) / TopSpeed(), 0.f, 1.f));
-	const float Yaw = Yaw0 + InSteer * 75.f * Mov * (Fv < -20.f ? -1.f : 1.f) * Dt;
-	const FVector Fwd2 = FRotator(0, Yaw, 0).Vector(), Right2 = FRotator(0, Yaw + 90.f, 0).Vector();
-	FVector H = Fwd2 * Fv + Right2 * Rv;
-	FVector NewL = L + H * Dt;
-	// rocks, walls, animals: bump and slow down
-	FHitResult Hit;
-	FCollisionObjectQueryParams OQ; OQ.AddObjectTypesToQuery(ECC_WorldStatic); OQ.AddObjectTypesToQuery(ECC_WorldDynamic); OQ.AddObjectTypesToQuery(ECC_Pawn);
-	if (H.SizeSquared2D() > 1.f && W->SweepSingleByObjectType(Hit, L + FVector(0, 0, 40.f), NewL + FVector(0, 0, 40.f), FRotator(0, Yaw, 0).Quaternion(), OQ, FCollisionShape::MakeBox(FVector(190.f, 80.f, 20.f)), Q) && !Hit.bStartPenetrating)
-	{
-		// v0.17: a live animal or Rattler in the way is rammed at speed (and ploughed through), not a wall
-		AActor* Rm = Cast<AXeniaRattler>(Hit.GetActor());
-		if (const AXeniaCreature* Cr = Cast<AXeniaCreature>(Hit.GetActor()); Cr && !Cr->bDead) Rm = Hit.GetActor();
-		const float RamSp = H.Size2D();
-		if (Rm && RamCd <= 0.f && RamSp > 600.f && LocallyDriven()) { RamCd = 0.4f; if (HasAuthority()) ServerRam_Implementation(Rm, RamSp); else ServerRam(Rm, RamSp); }
-		if (Rm && RamSp >= 600.f) H *= 0.9f;
-		else {
-		const FVector N = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
-		const float Into = FVector::DotProduct(H, N);
-		{ static int32 Dbg = 0; if (Dbg++ < 6) UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBoat bump actor=%s comp=%s at=%s normal=%s boat=%s"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *L.ToCompactString()); }
-		if (Into < 0.f) H -= N * Into * 1.2f;
-		H *= 0.55f; Fv *= 0.55f;
-		NewL = FVector(Hit.Location.X, Hit.Location.Y, L.Z) + N * 5.f + H * Dt;
-		}
-	}
-	// the shore: it will not climb the beach (the server refuses the same thing)
-	if (Pl)
-	{
-		const float NG = KeelFloor(W, Pl, NewL, this, Driver);
-		if (NG > Pl->SeaZ(NewL.X, NewL.Y) + BoatMaxAboveSea) { static int32 Dbg2 = 0; if (Dbg2++ < 4) UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBoat shore ng=%.0f sea=%.0f at=%s"), NG, Pl->SeaZ(NewL.X, NewL.Y), *NewL.ToCompactString()); NewL = L; H *= 0.2f; Fv *= 0.2f; }
-	}
-	NewL.X = FMath::Clamp(NewL.X, -XeniaWorld::WorldHalf + 1500.f, XeniaWorld::WorldHalf - 1500.f);
-	NewL.Y = FMath::Clamp(NewL.Y, -XeniaWorld::WorldHalf + 1500.f, XeniaWorld::WorldHalf - 1500.f);
-	const float Now = W->GetTimeSeconds();
-	const float WantZ = (bFloating ? Pl->SeaZ(NewL.X, NewL.Y) + 22.f + 6.f * FMath::Sin(Now * 1.9f) : FMath::Max(GroundZ + 18.f, Pl->SeaZ(NewL.X, NewL.Y) + 10.f));
-	NewL.Z = FMath::FInterpTo(L.Z, WantZ, Dt, 5.f);
-	Vel = FVector(H.X, H.Y, 0.f);
-	RamCd -= Dt;
-	const float Sp = FMath::Clamp(Fv / TopSpeed(), -1.f, 1.f);
-	const FRotator Cur = GetActorRotation();
-	const FRotator Want(bFloating ? -5.f * FMath::Max(0.f, Sp) + 2.f * FMath::Sin(Now * 1.3f) : 0.f, Yaw, bFloating ? -InSteer * 9.f * FMath::Abs(Sp) + 2.5f * FMath::Sin(Now * 1.7f) : 0.f);
-	SetActorLocationAndRotation(NewL, FRotator(FMath::FInterpTo(Cur.Pitch, Want.Pitch, Dt, 5.f), Yaw, FMath::FInterpTo(Cur.Roll, Want.Roll, Dt, 5.f)), false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void AXeniaBuggy::SettleOnGround()
@@ -295,14 +240,14 @@ bool AXeniaBuggy::LocallyDriven() const
 
 void AXeniaBuggy::PostNetReceiveLocationAndRotation()
 {
-	if (LocallyDriven()) return;   // the driver's own copy leads; the server only checks it
-	Super::PostNetReceiveLocationAndRotation();
+	// v0.21: watchers smooth toward the server's copy in Tick; the driver's own copy leads
 }
 
 void AXeniaBuggy::OnRep_ReplicatedMovement()
 {
 	if (LocallyDriven()) return;
-	Super::OnRep_ReplicatedMovement();
+	const FRepMovement& R = GetReplicatedMovement();
+	NetLoc = R.Location; NetRot = R.Rotation; NetVel = R.LinearVelocity; NetAge = 0.f; bNet = true;
 }
 
 void AXeniaBuggy::OnRep_Driver()
@@ -316,6 +261,7 @@ bool AXeniaBuggy::Enter(AXeniaCharacter* C)
 	if (FVector::Dist(C->GetActorLocation(), GetActorLocation()) > UseRange + 150.f) return false;
 	Driver = C;
 	SetOwner(C->GetController());
+	if (Box && Box->IsSimulatingPhysics()) Box->WakeAllRigidBodies();
 	Box->IgnoreActorWhenMoving(C, true);
 	C->SetVehicle(this);
 	LastSyncAt = GetWorld()->GetTimeSeconds(); LastServerLoc = GetActorLocation();
@@ -329,7 +275,8 @@ void AXeniaBuggy::Exit(bool bForced)
 	AXeniaCharacter* C = Driver;
 	Driver = nullptr;
 	SetOwner(nullptr);
-	IdleT = 6.f;   // keep settling on the server for a bit (it may still be rolling)
+	IdleT = 6.f;
+	Anchor = GetActorLocation();   // a boat is moored where you leave it
 	if (C)
 	{
 		Box->IgnoreActorWhenMoving(C, false);
@@ -365,7 +312,7 @@ void AXeniaBuggy::ServerSync_Implementation(FVector_NetQuantize10 Loc, float Yaw
 {
 	if (!Driver) return;
 	const float Now = GetWorld()->GetTimeSeconds();
-	const float Dt = FMath::Max(0.03f, Now - LastSyncAt);
+	const float Dt = FMath::Clamp(Now - LastSyncAt, 0.03f, 0.5f);   // a long silence earns no extra distance
 	LastSyncAt = Now;
 	// trust, but check: no faster than the buggy can go (plus slack for lag); never off the edge of the world
 	const float Allowed = TopSpeed() * 1.5f * Dt + 400.f;
@@ -391,6 +338,11 @@ void AXeniaBuggy::ServerSync_Implementation(FVector_NetQuantize10 Loc, float Yaw
 	}
 	SetActorLocationAndRotation(L, FRotator(FMath::Clamp(Pitch, -60.f, 60.f), Yaw, FMath::Clamp(Roll, -60.f, 60.f)), false, nullptr, ETeleportType::TeleportPhysics);
 	Vel = FVector(V).GetClampedToMaxSize(TopSpeed() * 1.3f);
+	if (Box)
+	{
+		Box->ComponentVelocity = Vel;   // watchers extrapolate with it
+		if (Box->IsSimulatingPhysics()) Box->SetPhysicsLinearVelocity(Vel);
+	}
 }
 
 void AXeniaBuggy::ServerRam_Implementation(AActor* R, float Speed)
@@ -405,131 +357,236 @@ void AXeniaBuggy::ServerRam_Implementation(AActor* R, float Speed)
 	UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy ram %s by=%s speed=%.0f dmg=%.0f"), *GetNameSafe(R), *Driver->DisplayName(), Speed, Dmg);
 }
 
+// v0.21 TRUE PHYSICS: the buggy and both boats are Chaos rigid bodies. Planet gravity, four raycast springs (buggy),
+// eight hull points of buoyancy against the sea and water drag (all crafts), engine and tyre / keel forces. Nothing
+// snaps the height. Only the machine in control simulates: the driver's own machine, or the server when nobody (or a
+// bot) drives. A remotely-driven vehicle is kinematic on the server, moved by the checked ServerSync.
+namespace
+{
+	constexpr float SuspRest = RideH + 30.f;    // spring length from the wheel mount; ~30 cm compressed at rest
+	float MassOf(uint8 Craft) { return Craft == 2 ? 650.f : (Craft == 1 ? 800.f : 900.f); }
+}
+
+bool AXeniaBuggy::ShouldSimulate() const
+{
+	if (!GetActorEnableCollision()) return false;   // a body with no collision would fall through the world
+	if (Driver) return Driver->IsLocallyControlled();
+	return HasAuthority();
+}
+
+void AXeniaBuggy::SetupBody(bool bSim)
+{
+	if (!Box || bSim == Box->IsSimulatingPhysics()) return;
+	if (bSim)
+	{
+		Box->SetPhysMaterialOverride(XeniaPhysics::PhysMat(XeniaPhysics::PM_Metal));
+		Box->SetSimulatePhysics(true);
+		Box->SetEnableGravity(false);   // planet gravity is ours
+		Box->SetMassOverrideInKg(NAME_None, MassOf(Craft), true);
+		Box->SetCenterOfMass(FVector(0.f, 0.f, -28.f));
+		Box->SetLinearDamping(0.02f);
+		Box->SetAngularDamping(IsBoat() ? 1.2f : 0.8f);
+		Box->SetPhysicsLinearVelocity(Vel);
+		Box->WakeAllRigidBodies();
+	}
+	else Box->SetSimulatePhysics(false);
+}
+
+void AXeniaBuggy::StopDead()
+{
+	Vel = FVector::ZeroVector;
+	if (Box && Box->IsSimulatingPhysics()) { Box->SetPhysicsLinearVelocity(FVector::ZeroVector); Box->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector); }
+}
+
+void AXeniaBuggy::TestDrive(float Throttle, float Steer, bool bBrake, float Secs)
+{
+	TestTh = Throttle; TestSt = Steer; bTestBr = bBrake; TestT = Secs;
+	if (Box && Box->IsSimulatingPhysics()) Box->WakeAllRigidBodies();
+}
+
+void AXeniaBuggy::OnBoxHit(UPrimitiveComponent* Me, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit)
+{
+	{ static int32 Dbg = 0; if ((Driver || TestT > 0.f) && Dbg++ < 12) UE_LOG(LogXeniaBuggy, Verbose, TEXT("XeniaBuggy hit actor=%s comp=%s at=%s normal=%s me=%s"), *GetNameSafe(Other), *GetNameSafe(OtherComp), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *GetActorLocation().ToCompactString()); }
+	// a live Rattler or animal hit at speed is rammed and ploughed through, not a wall
+	AActor* Rm = Cast<AXeniaRattler>(Other);
+	if (const AXeniaRattler* Ra = Cast<AXeniaRattler>(Other); Ra && Ra->Health <= 0.f) Rm = nullptr;
+	if (const AXeniaCreature* Cr = Cast<AXeniaCreature>(Other); Cr && !Cr->bDead) Rm = Other;
+	const float Sp = PrevVel.Size2D();
+	if (!Rm || Sp < 600.f || !Box || !Box->IsSimulatingPhysics()) return;
+	if (RamCd <= 0.f && LocallyDriven()) { RamCd = 0.4f; if (HasAuthority()) ServerRam_Implementation(Rm, Sp); else ServerRam(Rm, Sp); }
+	Box->SetPhysicsLinearVelocity(PrevVel * 0.85f);
+}
+
+void AXeniaBuggy::SimulateBoat(float Dt) { Simulate(Dt); }
+
 void AXeniaBuggy::Simulate(float Dt)
 {
-	if (IsBoat()) { SimulateBoat(Dt); return; }
-	Dt = FMath::Min(Dt, 0.05f);
+	if (!Box || !Box->IsSimulatingPhysics()) return;
+	if (!Box->RigidBodyIsAwake()) { Vel = FVector::ZeroVector; return; }   // parked and asleep: costs nothing
+	Dt = FMath::Clamp(Dt, 0.001f, 0.05f);
 	UWorld* W = GetWorld();
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
-	FVector L = GetActorLocation();
-	const float Yaw0 = GetActorRotation().Yaw;
-	const FVector Fwd = FRotator(0, Yaw0, 0).Vector(), Right = FRotator(0, Yaw0 + 90.f, 0).Vector();
-	// ground under the four wheels
+	const FTransform Tr = Box->GetComponentTransform();
+	const FVector L = Tr.GetLocation();
+	const FVector Up = -XeniaPhysics::GravityDir(W, L);
+	const float M = Box->GetMass();
+	const float Wt = M * XeniaPhysics::GravityCm;
+	Box->AddForce(-Up * Wt);
+	const FVector V = Box->GetPhysicsLinearVelocity();
+	FVector Av = Box->GetPhysicsAngularVelocityInDegrees();
+	const FVector Fwd = FVector::VectorPlaneProject(Tr.GetUnitAxis(EAxis::X), Up).GetSafeNormal();
+	const FVector Right = FVector::CrossProduct(Up, Fwd);
 	FCollisionQueryParams Q(TEXT("XeniaBuggy"), false, this);
 	if (Driver) Q.AddIgnoredActor(Driver);
-	float Hz[4]; int32 NHit = 0; float GSum = 0.f;
-	for (int32 i = 0; i < 4; ++i)
-	{
-		const FVector P = L + Fwd * (i < 2 ? HalfL : -HalfL) + Right * ((i % 2) ? HalfW : -HalfW);
-		FHitResult H;
-		if (W->LineTraceSingleByChannel(H, FVector(P.X, P.Y, L.Z + 160.f), FVector(P.X, P.Y, L.Z - 600.f), ECC_WorldStatic, Q)) { Hz[i] = H.ImpactPoint.Z; GSum += Hz[i]; ++NHit; }
-		else Hz[i] = L.Z - 600.f;
-	}
-	float GroundZ = NHit ? GSum / NHit : -1e9f;
-	if (NHit < 4 && Pl) GroundZ = FMath::Max(GroundZ, Pl->LandZ(L.X, L.Y));
+	// buoyancy: eight points on the hull bottom, Archimedes per point, so it pitches and rolls on its own
 	const float SeaZ = Pl ? Pl->SeaZ(L.X, L.Y) : -1e9f;
-	bFloating = GroundZ < SeaZ - 40.f;
-	const float Base = bFloating ? SeaZ + 30.f : GroundZ + RideH;
-	// throttle, brakes, grip
-	float Fv = FVector::DotProduct(Vel, Fwd), Rv = FVector::DotProduct(Vel, Right);
-	const float Top = bFloating ? WaterSpeed : MaxSpeed;
-	if (InThrottle > 0.05f) Fv += InThrottle * (Fv < 0.f ? 3200.f : (bFloating ? 600.f : 1500.f)) * Dt;
-	else if (InThrottle < -0.05f) Fv += InThrottle * (Fv > 0.f ? 3200.f : 900.f) * Dt;
-	else Fv = FMath::FInterpConstantTo(Fv, 0.f, Dt, bFloating ? 300.f : 450.f);
-	if (bInBrake) Fv = FMath::FInterpConstantTo(Fv, 0.f, Dt, 3600.f);
-	Fv = FMath::Clamp(Fv, -Top * 0.4f, Top);
-	if (FMath::Abs(Fv) > Top) Fv = FMath::FInterpTo(Fv, Top * FMath::Sign(Fv), Dt, 2.f);
-	const float Grip = bFloating ? 1.5f : (bInBrake ? 2.5f : 9.f);   // the handbrake lets the back end slide
-	if (bGrounded || bFloating) Rv *= FMath::Exp(-Grip * Dt);
-	// steering: tighter at low speed, none when stopped
-	const float SpeedK = FMath::Clamp(FMath::Abs(Fv) / 500.f, 0.f, 1.f) * FMath::Lerp(1.f, 0.55f, FMath::Clamp(FMath::Abs(Fv) / MaxSpeed, 0.f, 1.f));
-	float Yaw = Yaw0;
-	if (bGrounded || bFloating) Yaw += InSteer * (bInBrake ? 120.f : 85.f) * SpeedK * FMath::Sign(Fv == 0.f ? 1.f : Fv) * Dt;
-	const FVector Fwd2 = FRotator(0, Yaw, 0).Vector(), Right2 = FRotator(0, Yaw + 90.f, 0).Vector();
-	FVector H = (bGrounded || bFloating) ? Fwd2 * Fv + Right2 * Rv : FVector(Vel.X, Vel.Y, 0.f);
-	// hills slow you down going up, speed you up going down
-	float Pitch = 0.f, Roll = 0.f;
-	if (NHit == 4 && !bFloating)
+	const float Draft = IsBoat() ? 23.f : 15.f;
+	float Wet = 0.f, SternWet = 0.f;
+	static const float Xs[4] = { 170.f, 60.f, -60.f, -170.f };
+	for (int32 i = 0; i < 8; ++i)
 	{
-		Pitch = FMath::RadiansToDegrees(FMath::Atan2(((Hz[0] + Hz[1]) - (Hz[2] + Hz[3])) * 0.5f, 2.f * HalfL));
-		Roll = FMath::RadiansToDegrees(FMath::Atan2(((Hz[0] + Hz[2]) - (Hz[1] + Hz[3])) * 0.5f, 2.f * HalfW));
-		if (bGrounded) H -= Fwd2 * 980.f * FMath::Sin(FMath::DegreesToRadians(Pitch)) * 0.55f * Dt;
+		const FVector Pw = Tr.TransformPosition(FVector(Xs[i / 2], (i % 2) ? 85.f : -85.f, -45.f));
+		const float D = FMath::Clamp(SeaZ - Pw.Z, 0.f, Draft * 4.f);
+		if (D <= 0.f) continue;
+		const float F = FMath::Clamp(D / Draft, 0.f, 1.f);
+		Wet += F / 8.f;
+		if (i >= 6) SternWet += F / 2.f;
+		const float Vup = FVector::DotProduct(Box->GetPhysicsLinearVelocityAtPoint(Pw), Up);
+		Box->AddForceAtLocation(Up * ((Wt / 8.f) * (D / Draft) - (M / 8.f) * 3.f * F * Vup), Pw);
 	}
-	// vertical: stick to the ground, fly off crests, fall, land
-	float Vz = Vel.Z;
-	float Z = L.Z;
-	if (bFloating) { Z = FMath::FInterpTo(Z, Base + 8.f * FMath::Sin(W->GetTimeSeconds() * 2.f), Dt, 4.f); Vz = 0.f; bGrounded = false; }
-	else if (bGrounded && Base <= Z + 60.f && Base >= Z - 35.f - FMath::Max(0.f, -Vz) * Dt && !(Vz > 300.f && Z + Vz * Dt > Base + 10.f))
+	// suspension: four raycast springs with dampers (the buggy only; a boat hull rests on its keel)
+	int32 NG = 0;
+	if (!IsBoat())
 	{
-		Vz = (Base - Z) / Dt * 0.6f + Vz * 0.4f;   // keeps a little upward speed for jumps off crests
-		Z = Base;
+		const float K = Wt / 4.f / 30.f;
+		const float Dmp = FMath::Sqrt(K * M / 4.f);
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const FVector Pw = Tr.TransformPosition(FVector(i < 2 ? HalfL : -HalfL, (i % 2) ? HalfW : -HalfW, 0.f));
+			FHitResult H;
+			Comp[i] = 0.f;
+			if (!W->LineTraceSingleByChannel(H, Pw, Pw - Up * (SuspRest + 20.f), ECC_WorldStatic, Q) || H.bStartPenetrating) continue;
+			if (H.Distance >= SuspRest) continue;
+			Comp[i] = SuspRest - H.Distance;
+			++NG;
+			const float Vup = FVector::DotProduct(Box->GetPhysicsLinearVelocityAtPoint(Pw), Up);
+			Box->AddForceAtLocation(Up * FMath::Max(0.f, K * Comp[i] - Dmp * Vup), Pw);
+		}
+		bGrounded = NG > 0;
+		bFloating = NG < 2 && Wet > 0.25f;
 	}
 	else
 	{
-		Vz -= 980.f * 1.4f * Dt;
-		Z += Vz * Dt;
-		if (Z <= Base) { if (Vz < -700.f && Driver) AXeniaFX::Burst(W, L - FVector(0, 0, RideH), FLinearColor(0.6f, 0.5f, 0.38f), 120.f, 0.5f, 8); Z = Base; Vz = 0.f; bGrounded = true; }
-		else bGrounded = false;
+		bFloating = KeelFloor(W, Pl, L, this, Driver) < SeaZ - 45.f;
+		bGrounded = !bFloating;
 	}
-	if (!bGrounded && !bFloating && Z <= Base + 2.f) bGrounded = true;
-	FVector NewL(L.X + H.X * Dt, L.Y + H.Y * Dt, Z);
-	// bump into rocks, walls and Rattlers
-	FHitResult Hit;
-	FCollisionObjectQueryParams OQ; OQ.AddObjectTypesToQuery(ECC_WorldStatic); OQ.AddObjectTypesToQuery(ECC_WorldDynamic); OQ.AddObjectTypesToQuery(ECC_Pawn);
-	const FQuat Qr = FRotator(0, Yaw, 0).Quaternion();
-	if (H.SizeSquared2D() > 1.f && W->SweepSingleByObjectType(Hit, L + FVector(0, 0, 40.f), NewL + FVector(0, 0, 40.f), Qr, OQ, FCollisionShape::MakeBox(FVector(175.f, 85.f, 25.f)), Q) && !Hit.bStartPenetrating)
+	// engine, brakes and grip
+	const float Fv = FVector::DotProduct(V, Fwd), Rv = FVector::DotProduct(V, Right);
+	const float Sg = Fv >= 0.f ? 1.f : -1.f;
+	float A = 0.f, Grip = 0.f, Ctl = 0.f, YawRate = 0.f, Top = 0.f;
+	if (!IsBoat())
 	{
-		AActor* R = Cast<AXeniaRattler>(Hit.GetActor());
-		if (const AXeniaCreature* C = Cast<AXeniaCreature>(Hit.GetActor()); C && !C->bDead) R = Hit.GetActor();   // v0.15: animals too
-		const float Sp = H.Size2D();
-		if (R && RamCd <= 0.f && Sp > 600.f && LocallyDriven()) { RamCd = 0.4f; if (HasAuthority()) ServerRam_Implementation(R, Sp); else ServerRam(R, Sp); }
-		if (!R || Sp < 600.f)
-		{
-			const FVector N = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
-			if (Hit.ImpactNormal.Z < 0.6f)   // a wall, not a ramp
-			{
-				const float Into = FVector::DotProduct(H, N);
-				if (Into < 0.f) H -= N * Into * 1.3f;
-				H *= 0.6f;
-				NewL = FVector(Hit.Location.X, Hit.Location.Y, Z) + N * 5.f + H * Dt;
-			}
-		}
-		else H *= 0.85f;   // plough through the Rattler
+		Ctl = bFloating ? 1.f : NG / 4.f;
+		Top = bFloating ? WaterSpeed : MaxSpeed;
+		if (InThrottle > 0.05f) A = Fv < Top ? InThrottle * (Fv < 0.f ? 3200.f : (bFloating ? 600.f : 1500.f)) : 0.f;
+		else if (InThrottle < -0.05f) A = Fv > -Top * 0.4f ? InThrottle * (Fv > 0.f ? 3200.f : 900.f) : 0.f;
+		else A = -Sg * FMath::Min(bFloating ? 300.f : 450.f, FMath::Abs(Fv) / Dt);
+		if (bInBrake) A = -Sg * FMath::Min(3600.f, FMath::Abs(Fv) / Dt);
+		Grip = bFloating ? 1.5f : (bInBrake ? 2.5f : 9.f);   // the handbrake lets the back end slide
+		const float SpeedK = FMath::Clamp(FMath::Abs(Fv) / 500.f, 0.f, 1.f) * FMath::Lerp(1.f, 0.55f, FMath::Clamp(FMath::Abs(Fv) / MaxSpeed, 0.f, 1.f));
+		YawRate = InSteer * (bInBrake ? 120.f : 85.f) * SpeedK * Sg;
+	}
+	else
+	{
+		// thrust only while the outboard is in the water: on the sand it just grinds
+		Ctl = bFloating ? 1.f : 0.4f;
+		Top = bFloating ? TopSpeed() : BoatBeached;
+		const bool bProp = SternWet > 0.2f;
+		if (InThrottle > 0.05f) A = (Fv < Top && bProp) ? InThrottle * (Fv < 0.f ? 1800.f : (IsDart() ? 1700.f : 950.f)) : 0.f;
+		else if (InThrottle < -0.05f) A = (Fv > -Top * 0.35f && bProp) ? InThrottle * (Fv > 0.f ? 1800.f : 520.f) : 0.f;
+		else A = -Sg * FMath::Min(bFloating ? 240.f : 700.f, FMath::Abs(Fv) / Dt);
+		if (bInBrake) A = -Sg * FMath::Min(1500.f, FMath::Abs(Fv) / Dt);
+		if (!bFloating) A -= Sg * FMath::Min(900.f, FMath::Abs(Fv) / Dt);   // hull on sand
+		Grip = bFloating ? 1.3f : 4.f;   // the keel: the stern slides a little in a turn
+		const float Mov = FMath::Clamp(FMath::Abs(Fv) / 450.f, 0.25f, 1.f) * FMath::Lerp(1.f, IsDart() ? 0.45f : 0.6f, FMath::Clamp(FMath::Abs(Fv) / TopSpeed(), 0.f, 1.f));
+		YawRate = InSteer * 75.f * Mov * (Fv < -20.f ? -1.f : 1.f) * (bFloating ? 1.f : 0.3f);
+	}
+	if (FMath::Abs(Fv) > Top) A -= Sg * (FMath::Abs(Fv) - Top) * 2.f;
+	// a moored boat rides at anchor: it swings a little but stays where it was left
+	if (IsBoat() && !Driver && TestT <= 0.f && bFloating)
+	{
+		const FVector Off = FVector::VectorPlaneProject(L - Anchor, Up);
+		Box->AddForce(-(Off.GetClampedToMaxSize(300.f) * 0.6f + FVector::VectorPlaneProject(V, Up) * 1.2f) * M);
+	}
+	DbgT -= Dt;
+	if ((Driver || TestT > 0.f) && DbgT <= 0.f)
+	{
+		DbgT = 1.f;
+		UE_LOG(LogXeniaBuggy, Verbose, TEXT("XeniaBuggy phys craft=%d fv=%.0f a=%.0f wet=%.2f stern=%.2f ng=%d float=%d in=%.1f/%.1f/%d at=%s"), Craft, Fv, A, Wet, SternWet, NG, bFloating ? 1 : 0, InThrottle, InSteer, bInBrake ? 1 : 0, *L.ToCompactString());
+	}
+	const float ALat = -Rv * (1.f - FMath::Exp(-Grip * Dt)) / Dt;
+	Box->AddForce((Fwd * A + Right * ALat) * (M * Ctl));
+	// water drag on whatever is under the surface (a buggy is a brick in the water, a hull slips through)
+	if (Wet > 0.f)
+	{
+		const FVector Vh = FVector::VectorPlaneProject(V, Up);
+		Box->AddForce(-Vh * (M * Wet * (IsBoat() ? 0.05f : 0.4f)));
+		Av -= Av * FMath::Clamp(Wet * 2.f * Dt, 0.f, 1.f);
+	}
+	// steering turns the body about the local up
+	const float CurYaw = FVector::DotProduct(Av, Up);
+	const float NewYaw = FMath::FInterpTo(CurYaw, YawRate, Dt, 8.f * Ctl);
+	Av += Up * (NewYaw - CurYaw);
+	Box->SetPhysicsAngularVelocityInDegrees(Av);
+	// rolled over and stopped: set it back on its wheels after a moment
+	if (FVector::DotProduct(Tr.GetUnitAxis(EAxis::Z), Up) < 0.3f && V.Size() < 150.f) FlipT += Dt; else FlipT = 0.f;
+	if (FlipT > 2.f)
+	{
+		FlipT = 0.f;
+		SetActorLocationAndRotation(L + Up * 150.f, FRotator(0.f, GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+		StopDead();
+		UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy righted at=%s"), *L.ToCompactString());
+	}
+	// the world edge
+	if (FMath::Abs(L.X) > XeniaWorld::WorldHalf - 1500.f || FMath::Abs(L.Y) > XeniaWorld::WorldHalf - 1500.f)
+	{
+		const FVector In(-FMath::Sign(L.X) * (FMath::Abs(L.X) > XeniaWorld::WorldHalf - 1500.f ? 1.f : 0.f), -FMath::Sign(L.Y) * (FMath::Abs(L.Y) > XeniaWorld::WorldHalf - 1500.f ? 1.f : 0.f), 0.f);
+		Box->AddForce(In * M * 3000.f);
 	}
 	RamCd -= Dt;
-	NewL.X = FMath::Clamp(NewL.X, -XeniaWorld::WorldHalf + 1500.f, XeniaWorld::WorldHalf - 1500.f);
-	NewL.Y = FMath::Clamp(NewL.Y, -XeniaWorld::WorldHalf + 1500.f, XeniaWorld::WorldHalf - 1500.f);
-	Vel = FVector(H.X, H.Y, Vz);
-	const FRotator Cur = GetActorRotation();
-	const FRotator Want(bFloating ? 2.f * FMath::Sin(W->GetTimeSeconds() * 1.3f) : (bGrounded ? Pitch : Cur.Pitch), Yaw, bFloating ? 3.f * FMath::Sin(W->GetTimeSeconds() * 1.7f) : (bGrounded ? Roll : Cur.Roll));
-	SetActorLocationAndRotation(NewL, FRotator(FMath::FInterpTo(Cur.Pitch, Want.Pitch, Dt, 10.f), Yaw, FMath::FInterpTo(Cur.Roll, Want.Roll, Dt, 10.f)), false, nullptr, ETeleportType::TeleportPhysics);
+	PrevVel = V;
+	Vel = V;
+	// parked and still: let Chaos put it to sleep (a hit or a driver wakes it)
+	if (!Driver && TestT <= 0.f && V.Size() < 15.f && Av.Size() < 5.f) ParkT += Dt; else ParkT = 0.f;
+	if (ParkT > 2.f) { ParkT = 0.f; Box->PutRigidBodyToSleep(); }
 }
 
 void AXeniaBuggy::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (Driver && (Driver->bDead || !IsValid(Driver)) && HasAuthority()) Exit(true);
-	if (LocallyDriven())
+	const bool bSim = ShouldSimulate();
+	SetupBody(bSim);
+	if (!Driver) { InThrottle = InSteer = 0.f; bInBrake = true; }   // parked: the brake is on
+	if (TestT > 0.f) { TestT -= Dt; InThrottle = TestTh; InSteer = TestSt; bInBrake = bTestBr; }
+	if (bSim)
 	{
 		Simulate(Dt);
 		SyncT -= Dt;
-		if (!HasAuthority() && SyncT <= 0.f)
+		if (LocallyDriven() && !HasAuthority() && SyncT <= 0.f)
 		{
 			SyncT = 0.05f;
 			const FRotator R = GetActorRotation();
 			ServerSync(GetActorLocation(), R.Yaw, R.Pitch, R.Roll, Vel);
 		}
 	}
-	else if (HasAuthority() && !Driver && IdleT > 0.f)
+	else if (!HasAuthority() && bNet)
 	{
-		IdleT -= Dt;
-		InThrottle = InSteer = 0.f; bInBrake = true;
-		Simulate(Dt);
-	}
-	else if (!HasAuthority() && Driver)
-	{
-		// someone else is driving: spin the wheels by how far it moved
-		Vel = (GetActorLocation() - LastServerLoc) / FMath::Max(Dt, 0.001f);
+		// someone else's vehicle: glide toward the server's copy, a little ahead by its speed
+		NetAge = FMath::Min(NetAge + Dt, 0.25f);
+		const FVector Want = NetLoc + NetVel * NetAge;
+		SetActorLocationAndRotation(FMath::VInterpTo(GetActorLocation(), Want, Dt, 14.f), FMath::RInterpTo(GetActorRotation(), NetRot, Dt, 12.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Vel = NetVel;
 	}
 	LastServerLoc = GetActorLocation();
 	if (GetNetMode() == NM_DedicatedServer) return;
@@ -537,7 +594,11 @@ void AXeniaBuggy::Tick(float Dt)
 	const float Sp = FVector::DotProduct(Vel, GetActorForwardVector());
 	WheelSpin = FMath::Fmod(WheelSpin + Sp * Dt / 57.f * 57.3f, 360.f);
 	for (int32 i = 0; i < Wheels.Num(); ++i)
-		if (Wheels[i]) Wheels[i]->SetRelativeRotation(FRotator(WheelSpin, (i < 2 ? InSteer * 25.f : 0.f), 90.f));
+		if (Wheels[i])
+		{
+			Wheels[i]->SetRelativeRotation(FRotator(WheelSpin, (i < 2 ? InSteer * 25.f : 0.f), 90.f));
+			if (bSim && !IsBoat()) { FVector RL = Wheels[i]->GetRelativeLocation(); RL.Z = -25.f + FMath::Clamp((bGrounded ? Comp[i] : 0.f) - 30.f, -30.f, 30.f); Wheels[i]->SetRelativeLocation(RL); }
+		}
 	if (Lamp) Lamp->SetIntensity(Driver ? 9000.f : 0.f);
 	if (IsBoat())
 	{
@@ -559,3 +620,5 @@ void AXeniaBuggy::Tick(float Dt)
 		else { Hum->SetPitchMultiplier(0.55f + 0.9f * FMath::Clamp(FMath::Abs(Sp) / TopSpeed(), 0.f, 1.f)); Hum->SetVolumeMultiplier(0.18f + 0.25f * FMath::Clamp(FMath::Abs(InThrottle), 0.f, 1.f)); }
 	}
 }
+
+bool AXeniaBuggy::IsSimulating() const { return Box && Box->IsSimulatingPhysics(); }
