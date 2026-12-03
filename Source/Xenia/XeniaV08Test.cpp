@@ -6,6 +6,7 @@
 #include "XeniaBase.h"
 #include "XeniaItems.h"
 #include "XeniaTypes.h"
+#include "XeniaUpdate.h"
 #include "Engine/World.h"
 #include "Engine/DamageEvents.h"
 #include "GameFramework/PlayerController.h"
@@ -90,7 +91,7 @@ void AXeniaV08Test::Tick(float Dt)
 	{
 	case 0:
 	{
-		Check(TEXT("version"), FString(Xenia::Version) == TEXT("0.8"), Xenia::Version);
+		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.8")) >= 0, Xenia::Version);
 		P->StartTestItems();
 		Check(TEXT("starter_kit"), P->bItems && P->Inv.Num() == Xenia::HotSlots + Xenia::BasePack && P->Inv[0].Kind == Xenia::IT_Gun && P->Inv[1].Kind == Xenia::IT_MedKit && P->Inv[1].Count == 2 && P->Inv[2].Kind == Xenia::IT_Grenade && P->Inv[0].Uid != 0, InvText(P));
 		Check(TEXT("holding_gun"), P->HotSel == 0 && P->HoldingGun() && P->bHoldingGun && P->Mag == P->MagSize(), FString::Printf(TEXT("mag=%d/%d"), P->Mag, P->MagSize()));

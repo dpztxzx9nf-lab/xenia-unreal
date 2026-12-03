@@ -25,7 +25,7 @@ public:
 	// server: who this connection is (from the checked game ticket); empty on the menu or the test range
 	FString AccountId, AccountName;
 	void OpenAccountScreen();
-	void ToMainMenu();
+	void ToMainMenu(bool bKeepRejoin = false);   // bKeepRejoin: the game itself is leaving a restarting server and will join again
 	void QuitXenia();
 	void ClosePause();
 	void OpenBaseMenu();

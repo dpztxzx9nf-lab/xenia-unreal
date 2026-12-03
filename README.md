@@ -22,7 +22,7 @@
 4. If Windows says “Windows protected your PC”, click **More info**, then **Run anyway**. The game isn’t signed by a big studio yet, so Windows doesn’t know it.
 5. Sign in with your email (a 6-digit code is sent to you — there’s no password), then click **Join Xenia**. You’re in the same world as everyone else.
 
-From v0.7 on, **Xenia updates itself**. When a new version is out, the main menu says so; Xenia closes, installs it and opens again on its own (a minute or two). You only download the zip once. If you’re still on v0.6 or older, download the latest release above one last time.
+**Xenia updates itself while you play.** When a new version is out, it downloads in the background. When the server restarts for the update, Xenia installs it, opens again and puts you straight back in the game. You never have to close it or download again. (Still on v0.8 or older? Download the latest release above one last time.)
 
 You need a gaming graphics card. Keyboard and mouse, or an Xbox-style controller, both work.
 
@@ -54,13 +54,11 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.8**. Highlights:
+The current playable build is **v0.8.1**. Highlights:
 
-- **A real hotbar.** Six slots for guns, med kits, stims, shield cells, grenades and deployable cover. Switch with 1–6 or the mouse wheel; **Tab** opens your inventory and backpack.
-- **Real items with rarities** (common to legendary). What you carry drops in a **loot capsule** when you go down. If nobody takes it, it seals itself and goes back to your Storage Crate.
-- **Gear Bench and Storage Crate.** Build them on your plot to craft items, add attachments, upgrade rarity and save your hotbar as a loadout you can restock.
-- **New-player protection** for your first hour of play (it ends early if you attack someone), and **slot 1 is insured**: you keep it when you go down.
-- **Safer updates.** Xenia only installs updates from this repository’s official releases.
+- **Fully automatic updates.** No more closing the game: updates download while you play, install when the server restarts, and Xenia rejoins by itself.
+- **Server restarts don’t kick you out.** If the server restarts, Xenia reconnects on its own.
+- Plus everything from v0.8: a six-slot hotbar, real items, the loot capsule, the Gear Bench and Storage Crate, and new-player protection.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 
