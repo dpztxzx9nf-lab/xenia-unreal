@@ -18,8 +18,12 @@ public:
 private:
 	void BeginScene(int32 I);
 	void EndScene();
+	void ShotScene(int32 I, float At);   // -XeniaShots: swim, break, loot after the perf scenes
+	void Shot(const TCHAR* Name);
 	int32 Scene = -1;
 	float T = 0.f, SceneT = 0.f, Yaw = 0.f, Boot = 6.f;
 	TArray<float> Frame, Game, Render, Gpu;
 	TWeakObjectPtr<class AXeniaBuggy> Ride;
+	TWeakObjectPtr<class UInstancedStaticMeshComponent> Target; int32 TargetI = -1; FVector Focus = FVector::ZeroVector;
+	int32 ShotI = -1; float ShotT = 0.f, PrevAt = -1.f; bool bShots = false, bShotTaken = false;
 };

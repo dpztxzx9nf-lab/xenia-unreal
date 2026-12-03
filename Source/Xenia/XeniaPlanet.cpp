@@ -7,6 +7,7 @@
 #include "XeniaWorld.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "XeniaObjects.h"
+#include "Misc/CommandLine.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
@@ -201,7 +202,7 @@ void AXeniaPlanet::BuildAll()
 	BuildWorld();
 	if (!IsNetMode(NM_DedicatedServer)) BuildFar();
 	BuildLandmarks();
-	BuildFlora();
+	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();   // perf diagnostics only
 	BuildWater();
 	BuildPass();
 	BuildShaft();
@@ -460,7 +461,8 @@ void AXeniaPlanet::BuildFlora()
 		}
 		return LandZ(X, Y);
 	};
-	auto Make = [&](const TCHAR* Name, UStaticMesh* Mesh, const FLinearColor& Col, bool bGlow, bool bBlockPeople, uint8 Kind) -> UHierarchicalInstancedStaticMeshComponent*
+	// perf pass: small things fade out sooner and only trees cast shadows (the landing basin was the costliest scene)
+	auto Make = [&](const TCHAR* Name, UStaticMesh* Mesh, const FLinearColor& Col, bool bGlow, bool bBlockPeople, uint8 Kind, float Cull = 20000.f, bool bShadow = false) -> UHierarchicalInstancedStaticMeshComponent*
 	{
 		UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name);
 		H->SetStaticMesh(Mesh);
@@ -469,8 +471,8 @@ void AXeniaPlanet::BuildFlora()
 		H->SetCollisionResponseToAllChannels(bBlockPeople ? ECR_Block : ECR_Ignore);
 		if (!bBlockPeople) H->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 		H->SetCanEverAffectNavigation(false);
-		H->SetCullDistances(0, 45000);
-		H->SetCastShadow(bBlockPeople);
+		H->SetCullDistances(0, Cull);
+		H->SetCastShadow(bShadow);
 		H->SetupAttachment(RootComponent);
 		H->RegisterComponent();
 		if (bGlow) H->SetMaterial(0, AXeniaFX::Glow(this, Col, 3.f));
@@ -486,9 +488,9 @@ void AXeniaPlanet::BuildFlora()
 		return H;
 	};
 	UHierarchicalInstancedStaticMeshComponent* Brush = Make(TEXT("Emberbrush"), Hub->Sphere, FLinearColor(0.86f, 0.32f, 0.1f), false, false, XeniaObj::K_Plant);
-	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Cone, FLinearColor(0.16f, 0.36f, 0.34f), false, true, XeniaObj::K_Tree);
+	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Cone, FLinearColor(0.16f, 0.36f, 0.34f), false, true, XeniaObj::K_Tree, 40000.f, true);
 	UHierarchicalInstancedStaticMeshComponent* Reed = Make(TEXT("GlassReed"), Hub->Cone, FLinearColor(0.25f, 0.85f, 1.f), true, false, XeniaObj::K_Crystal);
-	UHierarchicalInstancedStaticMeshComponent* Stones = Hub->Rocks.Num() ? Make(TEXT("LooseRock"), Hub->Rocks[0].Get(), FLinearColor(0.5f, 0.38f, 0.3f), false, true, XeniaObj::K_Rock) : nullptr;
+	UHierarchicalInstancedStaticMeshComponent* Stones = Hub->Rocks.Num() ? Make(TEXT("LooseRock"), Hub->Rocks[0].Get(), FLinearColor(0.5f, 0.38f, 0.3f), false, true, XeniaObj::K_Rock, 30000.f) : nullptr;
 	struct FD { float Brush, Tree, Reed, Rock; };
 	auto Dens = [](EXeniaBiome K) -> FD
 	{
