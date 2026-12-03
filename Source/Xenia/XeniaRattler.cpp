@@ -287,12 +287,35 @@ void AXeniaRattler::MulticastSlam_Implementation(bool bHit)
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) { AXeniaAssetHub::Play(this, Hub->OreCrack, G, 1.f, 0.f); AXeniaAssetHub::Play(this, Hub->Land, G, 1.f, 0.f); }
 }
 
+// v0.16: a Rattler that slipped through the terrain (seen at Z about -70 beside the landing) climbs back out.
+// Only when there is nothing under it for 7 m and the surface is right above it, so cave and ruin floors are left alone.
+bool AXeniaRattler::FixUnderground()
+{
+	UWorld* W = GetWorld();
+	const FVector L = GetActorLocation();
+	if (XeniaCaves::Underground(W, L)) return false;
+	FCollisionQueryParams Q(TEXT("XeniaRattlerFix"), false, this);
+	FHitResult H;
+	if (W->LineTraceSingleByChannel(H, L + FVector(0, 0, 20.f), L - FVector(0, 0, 700.f), ECC_WorldStatic, Q)) return false;   // standing on something
+	if (!W->LineTraceSingleByChannel(H, L + FVector(0, 0, 400.f), L - FVector(0, 0, 30.f), ECC_WorldStatic, Q)) return false;   // not buried
+	const float HalfH = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	FHitResult Up;
+	if (!W->LineTraceSingleByChannel(Up, L + FVector(0, 0, 2500.f), L, ECC_WorldStatic, Q)) return false;
+	const FVector To(L.X, L.Y, Up.ImpactPoint.Z + HalfH + 6.f);
+	UE_LOG(LogTemp, Log, TEXT("XeniaRattler underground z=%.0f -> %.0f at=%s"), L.Z, To.Z, *L.ToCompactString());
+	TeleportTo(To, GetActorRotation(), false, true);
+	GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	++Fixed;
+	return true;
+}
+
 AXeniaCharacter* AXeniaRattler::PickTarget(float& OutDist, float MaxDist) const
 {
 	AXeniaCharacter* Best = nullptr; OutDist = MaxDist;
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 	{
 		if (It->bDead || !It->GetController()) continue;   // the menu preview has no controller
+		if (Xenia::InSafeZone(It->GetActorLocation())) continue;   // v0.16: nobody is hunted inside the spawn safe zone
 		const float D = (It->GetActorLocation() - GetActorLocation()).Size2D();
 		if (D >= OutDist) continue;
 		// surface Rattlers don't hunt players in the caves below them (and nest Rattlers don't chase up onto the surface)
@@ -395,6 +418,7 @@ void AXeniaRattler::Tick(float Dt)
 	if (!bBuilt) return;
 	AttackCd -= Dt; SpitCd -= Dt; SlamCd -= Dt; Flash -= Dt; Lunge -= Dt; HurtSndT -= Dt;
 	if (HasAuthority() && bRaid && bSieging && Health > 0.f) TickSiege(Dt);
+	if (HasAuthority() && Health > 0.f) { FixT -= Dt; if (FixT <= 0.f) { FixT = 0.5f; FixUnderground(); } }
 
 	if (HasAuthority() && SlamT > 0.f)
 	{

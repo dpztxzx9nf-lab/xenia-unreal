@@ -24,6 +24,17 @@ public:
 	static constexpr float MaxSpeed = 2600.f;     // 94 km/h on land
 	static constexpr float WaterSpeed = 750.f;    // floating
 	static constexpr float UseRange = 420.f;
+	static constexpr float BoatSpeed = 2100.f;    // v0.16: the Sea Skiff, 76 km/h on open water
+	static constexpr float BoatBeached = 120.f;   // it only scrapes along the sand
+	static constexpr float BoatMaxAboveSea = 100.f; // the ground it may sit on, above the waterline (anti-cheat and sim agree)
+
+	// v0.16 VEHICLES stage 2: the same class is also the Sea Skiff (Craft = 1): a boat for the southern sea.
+	UPROPERTY(Replicated) uint8 Craft = 0;   // 0 Dune Buggy, 1 Sea Skiff
+	bool IsBoat() const { return Craft == 1; }
+	float TopSpeed() const { return IsBoat() ? BoatSpeed : MaxSpeed; }
+	const TCHAR* CraftName() const { return IsBoat() ? TEXT("Sea Skiff") : TEXT("Dune Buggy"); }
+	// a spot of open water (deeper than MinDepth) near XY, searching outward; false when there is none within 'Reach'
+	static bool WaterSpotNear(const UWorld* W, const FVector2D& XY, float MinDepth, float Reach, FVector& Out);
 
 	UPROPERTY(ReplicatedUsing = OnRep_Driver) TObjectPtr<class AXeniaCharacter> Driver;
 	UPROPERTY(Replicated) uint8 Paint = 0;
@@ -43,10 +54,12 @@ public:
 	static float TestThrottle;   // net test: hold the throttle without a keyboard
 	// test hook: drive for Dt seconds with this input (any machine)
 	void Simulate(float Dt);
+	void SimulateBoat(float Dt);
 	FVector Vel = FVector::ZeroVector;
 
 private:
 	void Build();
+	void BuildBoat();
 	void SettleOnGround();
 	UPROPERTY() TObjectPtr<UBoxComponent> Box;
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
@@ -55,6 +68,6 @@ private:
 	UPROPERTY() TObjectPtr<class UAudioComponent> Hum;
 	float InThrottle = 0.f, InSteer = 0.f; bool bInBrake = false;
 	bool bFloating = false, bGrounded = false;
-	float SyncT = 0.f, WheelSpin = 0.f, LastSyncAt = -1.f, RamCd = 0.f, IdleT = 0.f;
+	float WakeT = 0.f, SyncT = 0.f, WheelSpin = 0.f, LastSyncAt = -1.f, RamCd = 0.f, IdleT = 0.f;
 	FVector LastServerLoc = FVector::ZeroVector;
 };

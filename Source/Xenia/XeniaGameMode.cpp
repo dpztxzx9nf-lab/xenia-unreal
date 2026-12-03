@@ -372,6 +372,7 @@ void AXeniaGameMode::SpawnRattler(bool bFar)
 			: FVector2D(FMath::FRandRange(-9000.f, 9000.f), FMath::FRandRange(-9000.f, 9000.f));
 		if (FMath::Abs(XY.X) > 11000 || FMath::Abs(XY.Y) > 11000) continue;
 		if (!bFar && FVector2D::Distance(XY, FVector2D(Center)) < 3500.f) continue;
+		if (XY.SizeSquared() < FMath::Square(Xenia::SafeZoneRadius + 1500.f)) continue;   // v0.16: not in or beside the spawn safe zone
 		FVector G;
 		if (!GroundAt(XY, G)) continue;
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
@@ -520,6 +521,21 @@ void AXeniaGameMode::SpawnLootRun()
 		}
 	}
 	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles buggies=%d"), Buggies);
+	// v0.16 VEHICLES stage 2: Sea Skiffs moored in open water along the southern shore, and one off every coastal region
+	int32 Skiffs = 0;
+	{
+		TArray<FVector2D> Moor = { FVector2D(-2600, -5200), FVector2D(0, -5400), FVector2D(2600, -5200), FVector2D(-8000, -6400), FVector2D(-5200, -5600) };
+		for (int32 s = 1; s < XeniaWorld::NumSites; ++s) Moor.Add(XeniaWorld::Site(s).Center);
+		for (int32 i = 0; i < Moor.Num(); ++i)
+		{
+			FVector At;
+			if (!AXeniaBuggy::WaterSpotNear(W, Moor[i], 160.f, i < 5 ? 5000.f : 16000.f, At)) continue;
+			const FTransform T(FRotator(0, -90.f + i * 23.f, 0), At + FVector(0, 0, 22.f));
+			if (AXeniaBuggy* B = W->SpawnActorDeferred<AXeniaBuggy>(AXeniaBuggy::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{ B->Craft = 1; B->Paint = (uint8)((i + 1) % 4); UGameplayStatics::FinishSpawningActor(B, T); ++Skiffs; }
+		}
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles skiffs=%d"), Skiffs);
 	// v0.15 LIFE: herds in every region and a few Stalkhorns hunting them
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoWildlife"))) AXeniaWildlife::SpawnAll(W);
 	UE_LOG(LogXenia, Log, TEXT("XeniaLootRun ready pads=%d vault=%d ruins=%d region_ruins=%d region_ore=%d"), AXeniaRocketPad::NumPads, AXeniaVault::Get(W) ? 1 : 0, 4 + NewRuins, NewRuins, NewOre);

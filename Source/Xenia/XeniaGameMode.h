@@ -61,7 +61,9 @@ private:
 	int32 RestartWarned = 1 << 30;
 	bool IsHeadlessHost(const AController* C) const;
 	int32 SpawnIndex = 0;
-	void SpawnRattler(bool bFar);
+public:
+	void SpawnRattler(bool bFar);   // v0.16: public for the test
+private:
 	void WriteLagResults();
 
 	void TickDemo(float Dt);

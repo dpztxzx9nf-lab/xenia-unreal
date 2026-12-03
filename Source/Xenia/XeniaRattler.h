@@ -46,6 +46,8 @@ public:
 
 	// --- actions used by the behavior tree tasks (server)
 	class AXeniaCharacter* PickTarget(float& OutDist, float MaxDist) const;
+	bool FixUnderground();   // v0.16: climb back out if it fell through the ground
+	float FixT = 0.f; int32 Fixed = 0;
 	void Pounce(class AXeniaCharacter* P, float Dt);           // chase + lunge + bite
 	bool CanSpit(const AActor* T) const { return SpitCd <= 0.f && HasLOS(T); }
 	bool HasLOS(const AActor* T) const;
