@@ -1,6 +1,7 @@
 #include "XeniaHUD.h"
 #include "XeniaWorld.h"
 #include "XeniaPOI.h"
+#include "XeniaSites.h"
 #include "XeniaBuggy.h"
 #include "XeniaExtract.h"
 #include "XeniaIcons.h"
@@ -692,6 +693,17 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 		const FLinearColor C(0.95f, 0.8f, 0.3f);
 		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
 		DrawText(TEXT("ruin"), C, M.X + 8 * S, M.Y - 7 * S, Med, S * 0.8f);
+	}
+	// v0.18: the hand-designed places
+	for (TActorIterator<AXeniaSite> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const FLinearColor C = It->Kind == 0 ? FLinearColor(1.f, 0.6f, 0.3f) : (It->Kind == 1 ? FLinearColor(1.f, 0.85f, 0.35f) : FLinearColor(0.3f, 0.95f, 1.f));
+		DrawRect(FLinearColor(0, 0, 0, 0.8f), M.X - 7 * S, M.Y - 7 * S, 14 * S, 14 * S);
+		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
+		const FString N = FString(AXeniaSite::KindName(It->Kind)).ToUpper();
+		DrawText(N, FLinearColor(0, 0, 0, 0.7f), M.X + 10 * S + 1 * S, M.Y - 9 * S + 1 * S, Med, S * 0.85f);
+		DrawText(N, C, M.X + 10 * S, M.Y - 9 * S, Med, S * 0.85f);
 	}
 	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
 		if (It->Tier > 0 && FVector2D(It->GetActorLocation()).Size() > 20000.f) { const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 2.5f * S, M.Y - 2.5f * S, 5 * S, 5 * S); }
