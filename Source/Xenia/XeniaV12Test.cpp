@@ -77,7 +77,7 @@ void AXeniaV12Test::Tick(float Dt)
 			FHitResult HW; HW.bBlockingHit = true; const FVector2D R = AXeniaPlanet::RuinXY();
 			HW.ImpactPoint = HW.Location = FVector(R.X, R.Y, Pl->SeaZ(R.X, R.Y) - 300.f);
 			FHitResult HP(P, nullptr, A, FVector::UpVector); HP.bBlockingHit = true;
-			AXeniaRocketPad* Pad = nullptr; for (TActorIterator<AXeniaRocketPad> It(W); It; ++It) { Pad = *It; break; }
+			TActorIterator<AXeniaRocketPad> PadIt(W); AXeniaRocketPad* Pad = PadIt ? *PadIt : nullptr;
 			const uint8 M = Pad ? AXeniaCharacter::SurfaceOf(W, true, FHitResult(Pad, nullptr, Pad->GetActorLocation() + FVector(0, 0, 3000), FVector::UpVector)) : 3;
 			const uint8 Wt = AXeniaCharacter::SurfaceOf(W, true, HW), Fl = AXeniaCharacter::SurfaceOf(W, true, HP), Miss = AXeniaCharacter::SurfaceOf(W, false, H);
 			Check(TEXT("surface_kinds"), (G == 5 || G == 1) && Wt == 6 && Fl == 2 && M == 3 && Miss == 0, FString::Printf(TEXT("ground=%d(%s) water=%d flesh=%d metal=%d miss=%d"), G, *GetNameSafe(H.GetActor()), Wt, Fl, M, Miss));
