@@ -150,7 +150,7 @@ float AXeniaPlanet::WaterDepthAt(const FVector& P) const
 	if (R >= 23000.f && LandZ(P.X, P.Y) >= Surface) return 0.f;   // v0.13: dry land in the new regions
 	// v0.23 playtest: "SWIMMING" on dry sand. Water only where the real ground under you is actually below the sea.
 	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
-		if (V->IsReady() && V->SurfaceZ(P.X, P.Y) >= Surface - 20.f) return 0.f;
+		if (V->IsReady() && FMath::Max(FMath::Abs(P.X), FMath::Abs(P.Y)) < 17500.f && V->SurfaceZ(P.X, P.Y) >= Surface - 20.f) return 0.f;   // only the baked landing square differs from LandZ
 	return FMath::Max(0.f, Surface - P.Z);
 }
 
@@ -207,6 +207,8 @@ void AXeniaPlanet::BuildAll()
 	BuildLandmarks();
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();   // perf diagnostics only
 	BuildWater();
+	// v0.23: the ruin's box mesh is gone but its spot stays the deep dive point of the lagoon (tests, map, loot)
+	{ const FVector2D C = RuinXY(); RuinLoot = FVector(C.X, C.Y, LandZ(C.X, C.Y) + 60.f); }
 	Tags.AddUnique(TEXT("Terrain"));
 	if (ShaftMesh) ShaftMesh->ComponentTags.AddUnique(TEXT("XeniaCave"));
 	Tags.AddUnique(TEXT("XeniaCave")); // so a ceiling trace inside the shaft counts as a cave

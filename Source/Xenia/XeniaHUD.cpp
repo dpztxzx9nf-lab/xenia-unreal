@@ -602,7 +602,7 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 			DrawRect(C, M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
 			DrawText(Lab, C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.9f);
 		};
-		Mark(Planet->RuinLootAt(), FLinearColor(0.95f, 0.8f, 0.3f), TEXT("sunken ruin"));
+		Mark(Planet->RuinLootAt(), FLinearColor(0.95f, 0.8f, 0.3f), TEXT("deep lagoon"));
 		Mark(Planet->PassCenter(), FLinearColor(0.85f, 0.55f, 0.3f), TEXT("mountain pass"));
 		Mark(Planet->ShaftMouth(), FLinearColor(0.55f, 0.8f, 1.f), TEXT("mesa shaft"));
 	}

@@ -67,7 +67,7 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 			if (k < 3)
 			{
 				const FLinearColor Cc = k == 0 ? FLinearColor(1.f, 0.22f, 0.03f) : (k == 1 ? FLinearColor(1.f, 0.4f, 0.06f) : FLinearColor(1.f, 0.62f, 0.18f));
-				if (FlameBase) { M = UMaterialInstanceDynamic::Create(FlameBase, this); M->SetVectorParameterValue(TEXT("Color"), Cc); M->SetScalarParameterValue(TEXT("Glow"), 2.2f + 0.6f * k); }
+				if (FlameBase) { M = UMaterialInstanceDynamic::Create(FlameBase, this); M->SetVectorParameterValue(TEXT("Color"), Cc); M->SetScalarParameterValue(TEXT("Glow"), 0.85f + 0.3f * k); }   // v0.23b: three additive blobs stack; keep them orange, not white
 				else M = AXeniaFX::Glow(this, Cc, 1.6f + 0.4f * k);
 			}
 			else if (SmokeBase)
@@ -110,7 +110,7 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 				// one blob's life: born wide at the base, rises ~1 m, narrows and fades; three out of step
 				const float U = FMath::Frac(FlickT * (1.25f + 0.15f * k) + Ph * 0.31f + k / 3.f);
 				const float Life = FMath::Sin(U * PI);
-				const float W = (0.55f - 0.12f * k) * (1.f - 0.55f * U) * (0.6f + 0.4f * Life);
+				const float W = (0.75f - 0.15f * k) * (1.f - 0.55f * U) * (0.6f + 0.4f * Life);
 				const float H = (0.9f - 0.1f * k) * (0.5f + 0.7f * Life);
 				const FVector Off(FMath::Sin(FlickT * 3.1f + Ph) * 12.f * U, FMath::Cos(FlickT * 2.7f + Ph) * 12.f * U, 25.f + U * (95.f - 15.f * k));
 				T = FTransform(FRotator::ZeroRotator, P + Off, FVector(W, W, H));

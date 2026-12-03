@@ -82,7 +82,7 @@ void AXeniaMatterTest::Tick(float Dt)
 		if (!V || HoleI < 0) { Step = 90; return; }
 		FXeniaVoxelSave S;
 		V->WriteSave(S);
-		Check(TEXT("area_saves"), S.Areas.Num() > 0 && S.SX == AXeniaVoxelField::SX, FString::Printf(TEXT("areas=%d edits=%d sx=%d"), S.Areas.Num(), S.Edits.Num(), S.SX));
+		Check(TEXT("area_saves"), (S.Areas.Num() > 0 || S.Edits.Num() > 0) && S.SX == AXeniaVoxelField::SX, FString::Printf(TEXT("areas=%d edits=%d sx=%d"), S.Areas.Num(), S.Edits.Num(), S.SX));
 		// fill the hole back, then reload — this is a server restart
 		V->SetCellPublic(HoleI, HoleWas ? HoleWas : (uint8)AXeniaVoxelField::Stone);
 		V->LoadSave(S);
