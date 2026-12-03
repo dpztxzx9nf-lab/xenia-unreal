@@ -57,7 +57,13 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.15: life on the planet**. Highlights:
+The current playable build is **v0.16: boats**. Highlights:
+
+- **The Sea Skiff.** A small open boat for the southern sea. Six are moored in open water along the shore south of the landing and off the coastal regions (orange squares on the world map). Wade or swim up to one and press **E** to get in. **W/S** throttle, **A/D** steer, **Space** brakes, **E** gets you out. It tops out around 76 km/h, leaves a white wake, and the beach stops it. Anyone can take any skiff, one at a time.
+- **Safe zone is safe from Rattlers.** Rattlers no longer hunt or bite you inside the spawn safe zone, no longer spawn beside it, and a Rattler that slips through the ground climbs back out.
+- **Updates match the tag.** The game now reports the same version as its release, so the automatic update is quiet when you are up to date.
+
+### Before that: v0.15, life on the planet
 
 - **Animals everywhere.** About a hundred animals in herds across the world, and two herds within a couple of hundred metres of the landing. Each region has its own kind: orange **Dunehorns** in the dunes, badlands and steppe, pale **Glassbacks** with crystal backs on the salt, the highlands and the glass, and long-legged **Fen Striders** in the fen and on the Bone Isles.
 - **They react to you.** Herds graze and wander, look up when you come close and bolt together when you get too near, drive at them or fire a shot.

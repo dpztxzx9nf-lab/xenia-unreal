@@ -201,7 +201,7 @@ void AXeniaHUD::DrawHUD()
 			const FString Sp = FString::Printf(TEXT("%.0f"), Bg->SpeedKmh());
 			float SpW, SpH; GetTextSize(Sp, SpW, SpH, Big, S * 1.4f);
 			DrawText(Sp, FLinearColor(1.f, 0.85f, 0.35f), Canvas->ClipX * 0.5f - SpW * 0.5f, Canvas->ClipY - 250 * S, Big, S * 1.4f);
-			DrawCentered(Bg->IsFloating() ? TEXT("KM/H  -  AFLOAT") : TEXT("KM/H"), Canvas->ClipY - 250 * S + SpH + 2 * S, Med, S * 0.85f, FLinearColor(1, 1, 1, 0.8f));
+			DrawCentered(Bg->IsBoat() ? (Bg->IsFloating() ? TEXT("KM/H  -  AT SEA") : TEXT("KM/H  -  AGROUND, REVERSE OFF THE SAND")) : (Bg->IsFloating() ? TEXT("KM/H  -  AFLOAT") : TEXT("KM/H")), Canvas->ClipY - 250 * S + SpH + 2 * S, Med, S * 0.85f, FLinearColor(1, 1, 1, 0.8f));
 		}
 		if (P->ItemUseT > 0.f && P->ItemUseDur > 0.f)
 		{
@@ -698,7 +698,8 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 	for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It)
 	{
 		const FVector2D M = ToScreen(It->GetActorLocation());
-		DrawRect(FLinearColor(0.3f, 0.85f, 1.f), M.X - 4 * S, M.Y - 3 * S, 8 * S, 6 * S);
+		if (It->IsBoat()) DrawRect(FLinearColor(1.f, 0.75f, 0.25f), M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S);   // v0.16: skiffs are orange
+		else DrawRect(FLinearColor(0.3f, 0.85f, 1.f), M.X - 4 * S, M.Y - 3 * S, 8 * S, 6 * S);
 	}
 	// the landing and your base
 	{

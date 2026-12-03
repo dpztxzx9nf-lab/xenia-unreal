@@ -1,4 +1,4 @@
-XENIA v0.15 - Unreal Engine 5.8 build
+XENIA v0.16 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,6 +28,16 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.16: BOATS
+  THE SEA SKIFF: six are moored in open water along the southern shore and
+  off the coastal regions (orange squares on the world map). Wade or swim up
+  and press E to get in. W/S throttle, A/D steer, Space brakes, E gets you
+  out (onto the beach if one is close, otherwise into the water). Top speed
+  is about 76 km/h and it leaves a white wake. The beach stops it, and the
+  server checks its speed and that you are close enough to board.
+  SAFE ZONE: Rattlers no longer hunt or bite you inside the spawn safe zone
+  or spawn beside it, and a Rattler stuck in the ground climbs back out.
 
 NEW IN v0.15: LIFE ON THE PLANET
   ANIMALS: about a hundred, in herds all over the world. Two herds graze a

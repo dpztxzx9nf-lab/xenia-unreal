@@ -1,6 +1,8 @@
 #include "XeniaCharacter.h"
 #include "XeniaWorld.h"
 #include "XeniaBuggy.h"
+#include "XeniaRattler.h"
+#include "XeniaWildlife.h"
 #include "Components/BoxComponent.h"
 #include "XeniaExtract.h"
 #include "XeniaSynth.h"
@@ -1061,6 +1063,8 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
 	if (!HasAuthority() || bDead || Amount <= 0.f) return 0.f;
+	// v0.16: the spawn safe zone is safe from Rattlers, their spit and the wildlife too (a Rattler seen underground there bit a player in v0.15)
+	if (Causer && Xenia::InSafeZone(GetActorLocation()) && (Causer->IsA<AXeniaRattler>() || Causer->IsA<AXeniaSpit>() || Causer->IsA<AXeniaCreature>())) return 0.f;
 	AXeniaCharacter* Shooter = Cast<AXeniaCharacter>(Causer);
 	bool bCrit = false;
 	const bool bBlast = Ev.DamageTypeClass && Ev.DamageTypeClass->IsChildOf(UXeniaBlastDamage::StaticClass());
@@ -3239,7 +3243,7 @@ void AXeniaCharacter::TickFocus(float Dt)
 
 FString AXeniaCharacter::UsePrompt() const
 {
-	if (Vehicle) return FString::Printf(TEXT("[%s] GET OUT     [%s] HANDBRAKE"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Jump));
+	if (Vehicle) return FString::Printf(TEXT("[%s] GET OUT     [%s] %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Jump), Vehicle->IsBoat() ? TEXT("BRAKE") : TEXT("HANDBRAKE"));
 	if (!FocusUse.IsValid() || FocusType < 0) return FString();
 	const FString Key = XeniaSettings::KeyLabel(XeniaSettings::Beam);
 	if (FocusType == 100)
@@ -3252,7 +3256,7 @@ FString AXeniaCharacter::UsePrompt() const
 		const AXeniaRocketPad* Pd = Cast<AXeniaRocketPad>(FocusUse.Get());
 		return FString::Printf(TEXT("[%s] ROCKET PAD: %s"), *Key, Pd ? *Pd->StatusText().ToUpper() : TEXT(""));
 	}
-	if (FocusType == 103) return FString::Printf(TEXT("[%s] DRIVE THE DUNE BUGGY"), *Key);
+	if (FocusType == 103) { const AXeniaBuggy* Bg = Cast<AXeniaBuggy>(FocusUse.Get()); return FString::Printf(TEXT("[%s] %s THE %s"), *Key, Bg && Bg->IsBoat() ? TEXT("TAKE") : TEXT("DRIVE"), Bg ? *FString(Bg->CraftName()).ToUpper() : TEXT("VEHICLE")); }
 	if (FocusType == 104) { const AXeniaCreature* C = Cast<AXeniaCreature>(FocusUse.Get()); return FString::Printf(TEXT("[%s] HARVEST THE %s"), *Key, C ? *FString(C->SpeciesName()).ToUpper() : TEXT("CARCASS")); }
 	if (FocusType == 102) return FString::Printf(TEXT("[%s] STEP INTO THE PORTAL (hold still %.0f s to get home with your haul)"), *Key, AXeniaPortal::OpenTime);
 	return FString::Printf(TEXT("[%s] %s %s"), *Key, XeniaBase::StationVerb(FocusType) == FString(TEXT("open")) ? TEXT("OPEN") : TEXT("USE"), *FString(XeniaBase::Def(FocusType).Name).ToUpper());
@@ -3321,7 +3325,11 @@ void AXeniaCharacter::ServerBuggyUse_Implementation(AXeniaBuggy* B)
 {
 	if (bDead) return;
 	if (Vehicle) { Vehicle->Exit(false); return; }
-	if (B && B->Enter(this)) ClientBaseMsg(TEXT("Dune Buggy: W/S drive, A/D steer, Space handbrake, E get out. It floats on the sea (slowly)."), true);
+	if (B && B->Enter(this))
+	{
+		if (B->IsBoat()) ClientBaseMsg(TEXT("Sea Skiff: W/S throttle, A/D steer, Space brake, E get out. It stays on the water; the shore stops it."), true);
+		else ClientBaseMsg(TEXT("Dune Buggy: W/S drive, A/D steer, Space handbrake, E get out. It floats on the sea (slowly)."), true);
+	}
 }
 
 void AXeniaCharacter::SetVehicle(AXeniaBuggy* B)
@@ -3345,7 +3353,7 @@ void AXeniaCharacter::ApplyVehicleState()
 		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
 		GetCapsuleComponent()->IgnoreActorWhenMoving(Vehicle, true);
 		AttachToComponent(Vehicle->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-		SetActorRelativeLocation(FVector(-30.f, 0.f, 95.f));
+		SetActorRelativeLocation(Vehicle->IsBoat() ? FVector(-45.f, 0.f, 105.f) : FVector(-30.f, 0.f, 95.f));
 		SetActorRelativeRotation(FRotator::ZeroRotator);
 	}
 	else
