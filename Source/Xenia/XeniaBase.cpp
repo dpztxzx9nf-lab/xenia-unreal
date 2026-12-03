@@ -145,6 +145,7 @@ void AXeniaPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaPiece, Type);
+	DOREPLIFETIME(AXeniaPiece, bWorld);
 	DOREPLIFETIME(AXeniaPiece, CellX);
 	DOREPLIFETIME(AXeniaPiece, CellY);
 	DOREPLIFETIME(AXeniaPiece, Rot);
@@ -163,9 +164,24 @@ float AXeniaPiece::MaxHP() const
 }
 
 // Rattlers (raids) hurt pieces; players' guns never do (friendly fire on your own walls would just be annoying).
+AXeniaPiece* AXeniaPiece::SpawnWorld(UWorld* W, uint8 Type, const FVector& At, float Yaw)
+{
+	if (!W) return nullptr;
+	const FTransform Tr(FRotator(0, Yaw, 0), At);
+	AXeniaPiece* P = W->SpawnActorDeferred<AXeniaPiece>(AXeniaPiece::StaticClass(), Tr, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!P) return nullptr;
+	P->Type = Type;
+	P->bWorld = true;
+	P->Level = 1;
+	P->bAlwaysRelevant = true;
+	P->SetCanBeDamaged(false);
+	UGameplayStatics::FinishSpawningActor(P, Tr);
+	return P;
+}
+
 float AXeniaPiece::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
-	if (!HasAuthority() || Amount <= 0.f || IsActorBeingDestroyed()) return 0.f;
+	if (!HasAuthority() || Amount <= 0.f || IsActorBeingDestroyed() || bWorld) return 0.f;
 	if ((Causer && (Causer->IsA<AXeniaCharacter>() || Causer->IsA<AXeniaPiece>())) || Cast<APlayerController>(Inst)) return 0.f;
 	if (HP < 0.f) HP = MaxHP();
 	HP -= Amount;

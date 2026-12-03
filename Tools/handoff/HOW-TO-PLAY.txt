@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.19)
+HOW TO PLAY XENIA  (version 0.20)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -95,6 +95,11 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - WORKSHOPS (v0.20): a tin workshop at the landing (inside the safe zone)
+     and another in Gilder's Rest. Each has a Workbench, a Weapon bench and a
+     Storage Crate. Walk up and press E. Forge a gun up to Rare, craft ammo or
+     a part, and bank carried ore, with no plot needed. Items you stash in a
+     crate can be taken out later at either workshop. The map marks them.
    - GUARDS (v0.19): The Marigold, Gilder's Rest and the Echo Spire are
      guarded. Posted Rattlers with a banner hold the loot rooms and come for
      you when you walk in or shoot. The map labels a place as guarded. They

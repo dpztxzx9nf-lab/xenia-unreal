@@ -14,6 +14,7 @@
 #include "XeniaV17Test.h"
 #include "XeniaV18Test.h"
 #include "XeniaV19Test.h"
+#include "XeniaV20Test.h"
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
 #include "XeniaRange.h"
@@ -161,6 +162,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaV17Test::MaybeStart(this);   // -XeniaV16Test: Rattlers vs the safe zone, the Sea Skiff
 	AXeniaV18Test::MaybeStart(this);   // -XeniaV18Test: the hand-designed places
 	AXeniaV19Test::MaybeStart(this);   // -XeniaV19Test: posted guards at the three places
+	AXeniaV20Test::MaybeStart(this);   // -XeniaV20Test: public workshops and storage
 	AXeniaV13Test::MaybeStart(this);   // -XeniaV13Test: the art pass (materials, grade, base parts; -XeniaShots for screenshots)
 	AXeniaV12Test::MaybeStart(this);   // -XeniaV12Test: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
 	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places

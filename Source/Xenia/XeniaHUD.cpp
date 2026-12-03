@@ -2,6 +2,7 @@
 #include "XeniaWorld.h"
 #include "XeniaPOI.h"
 #include "XeniaSites.h"
+#include "XeniaWorkshop.h"
 #include "XeniaBuggy.h"
 #include "XeniaExtract.h"
 #include "XeniaIcons.h"
@@ -550,6 +551,14 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		DrawRect(FLinearColor(1.f, 0.6f, 0.15f), M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
 		DrawText(FString::Printf(TEXT("%s's bag"), *It->OwnerName), FLinearColor(1.f, 0.75f, 0.4f), M.X + 9 * S, M.Y - 8 * S, Med, S * 0.85f);
 	}
+	// v0.20: public workshops (landing and Gilder's Rest)
+	for (TActorIterator<AXeniaWorkshop> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const FLinearColor C(1.f, 0.55f, 0.15f);
+		DrawRect(C, M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
+		DrawText(It->Kind == 1 ? TEXT("workshop") : TEXT("landing workshop"), C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.85f);
+	}
 	// Rattler camps: red ring while occupied (pulsing when awake), grey when cleared
 	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It)
 	{
@@ -705,6 +714,14 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 		if (It->LiveGuards > 0) N += TEXT("  · guarded");
 		DrawText(N, FLinearColor(0, 0, 0, 0.7f), M.X + 10 * S + 1 * S, M.Y - 9 * S + 1 * S, Med, S * 0.85f);
 		DrawText(N, C, M.X + 10 * S, M.Y - 9 * S, Med, S * 0.85f);
+	}
+	// v0.20: public workshops
+	for (TActorIterator<AXeniaWorkshop> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const FLinearColor C(1.f, 0.55f, 0.15f);
+		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
+		DrawText(It->Kind == 1 ? TEXT("workshop") : TEXT("landing workshop"), C, M.X + 8 * S, M.Y - 7 * S, Med, S * 0.8f);
 	}
 	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
 		if (It->Tier > 0 && FVector2D(It->GetActorLocation()).Size() > 20000.f) { const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 2.5f * S, M.Y - 2.5f * S, 5 * S, 5 * S); }

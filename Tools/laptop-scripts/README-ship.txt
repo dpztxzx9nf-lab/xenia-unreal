@@ -1,4 +1,4 @@
-XENIA v0.19 - Unreal Engine 5.8 build
+XENIA v0.20 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,6 +28,14 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.20: WORKSHOPS AND STORAGE
+  A tin workshop at the landing (inside the safe zone) and another in Gilder's
+  Rest. Each has a Workbench, a Weapon bench and a Storage Crate. Walk up and
+  press E. Forge a gun up to Rare, craft ammo or a part, and bank the ore you
+  are carrying — no plot needed. Stash extras in the crate and take them out
+  later at either workshop. The map marks them, and you get a message the
+  first time you find one.
 
 NEW IN v0.19: TENSION AT THE PLACES
   The Marigold, Gilder's Rest and the Echo Spire are guarded. Posted Rattlers
