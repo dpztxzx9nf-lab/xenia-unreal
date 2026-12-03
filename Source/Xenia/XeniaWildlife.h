@@ -11,8 +11,11 @@
 //  - Anything you kill can be harvested (E): Raw Meat (eat it), Hide, Glass Shards and Stalkhorn Horns
 //    (trade goods that bank at your plot as ore).
 // The server simulates; creatures far from every player sleep. Clients smooth the replicated movement and animate.
+// v0.17 THE SEA: Glintfin (silver schooling fish that skim away from boats), Lanternray (big glowing rays that glide and flee)
+// and the Reefjaw (a shark: a dark fin in the water, it hunts swimmers and boat drivers and the sea's grazers).
+// They are the same creature class as the land animals: same shooting, ramming, harvesting (E, also from a boat) and dormancy.
 UENUM()
-enum class EXeniaSpecies : uint8 { Dunehorn, Glassback, FenStrider, Stalkhorn, Num UMETA(Hidden) };
+enum class EXeniaSpecies : uint8 { Dunehorn, Glassback, FenStrider, Stalkhorn, Glintfin, Lanternray, Reefjaw, Num UMETA(Hidden) };
 
 namespace XeniaWild
 {
@@ -23,9 +26,11 @@ namespace XeniaWild
 		float HP, Walk, Run, Size, LegLen;
 		FLinearColor Body, Belly, Accent;
 		bool bGlowAccent;
+		bool bSea;
 	};
 	XENIA_API const FSpecies& Species(EXeniaSpecies S);
 	XENIA_API const TCHAR* Name(EXeniaSpecies S);
+	XENIA_API float SeaOff(EXeniaSpecies S);   // how high above the waterline a sea creature rides
 }
 
 UCLASS()
@@ -59,6 +64,7 @@ public:
 	bool bActive = true;
 	static constexpr float HarvestRange = 320.f;
 
+	bool IsSea() const { return XeniaWild::Species(Species).bSea; }
 	bool IsPredator() const { return XeniaWild::Species(Species).bPredator; }
 	const TCHAR* SpeciesName() const { return XeniaWild::Name(Species); }
 	void Spook(const FVector& From, float Secs, bool bTellHerd);   // grazers: bolt away from From
@@ -66,7 +72,7 @@ public:
 	void Harvest(class AXeniaCharacter* By);                       // server: give the loot
 	void Die(AActor* Killer);
 	void SetActive(bool b);
-	float Radius() const { return 60.f * XeniaWild::Species(Species).Size; }
+	float Radius() const;
 
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
@@ -77,6 +83,9 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> TailPivot;
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> BodyMat;
 	void Build();
+	void BuildSea(class AXeniaAssetHub* Hub);
+	void MoveSea(float Dt);
+	void AnimateSea(float Dt);
 	void ApplyShape();
 	bool bBuilt = false;
 	UFUNCTION() void OnRep_Species();
@@ -87,7 +96,7 @@ private:
 	void Animate(float Dt);
 	FVector PickWander() const;
 	bool WetAt(const FVector& P) const;
-	float Phase = 0.f, VisSpeed = 0.f, HurtFlash = 0.f, DeadLean = 0.f, BiteAnim = 0.f;
+	float FxT = 0.f, Phase = 0.f, VisSpeed = 0.f, HurtFlash = 0.f, DeadLean = 0.f, BiteAnim = 0.f;
 	FVector NetTarget = FVector::ZeroVector, LastVisPos = FVector::ZeroVector; float NetYaw = 0.f; bool bHasNetTarget = false;
 	UFUNCTION(NetMulticast, Unreliable) void MulticastCall(uint8 Kind);   // 0 herd call, 1 alarm, 2 growl, 3 bite
 	UFUNCTION(NetMulticast, Unreliable) void MulticastHurt();

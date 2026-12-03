@@ -698,7 +698,8 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 	for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It)
 	{
 		const FVector2D M = ToScreen(It->GetActorLocation());
-		if (It->IsBoat()) DrawRect(FLinearColor(1.f, 0.75f, 0.25f), M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S);   // v0.16: skiffs are orange
+		if (It->IsDart()) DrawRect(FLinearColor(1.f, 0.2f, 0.2f), M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);   // v0.17: darts are red
+		else if (It->IsBoat()) DrawRect(FLinearColor(1.f, 0.75f, 0.25f), M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S);   // v0.16: skiffs are orange
 		else DrawRect(FLinearColor(0.3f, 0.85f, 1.f), M.X - 4 * S, M.Y - 3 * S, 8 * S, 6 * S);
 	}
 	// the landing and your base

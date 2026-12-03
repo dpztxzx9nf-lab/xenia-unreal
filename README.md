@@ -57,7 +57,13 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.16: boats**. Highlights:
+The current playable build is **v0.17: life in the sea**. Highlights:
+
+- **The sea is alive.** Silver **Glintfin** schools skim away from your boat, big glowing **Lanternrays** glide off, and the **Reefjaw** is a shark: a dark fin in the water that hunts swimmers and anyone in a boat. Shoot or ram them and press **E** to harvest what floats, even from your boat: Raw Meat, Hide and Glass Shards.
+- **The Sea Dart.** A sleek, fast boat (about 133 km/h, against the skiff's 76). Several are moored out across the southern sea (red squares on the world map), one a few hundred metres from the landing. A shark can't catch it.
+- **Boats ram.** Drive into an animal at speed and it takes a hit.
+
+### Before that: v0.16, boats
 
 - **The Sea Skiff.** A small open boat for the southern sea. Six are moored in open water along the shore south of the landing and off the coastal regions (orange squares on the world map). Wade or swim up to one and press **E** to get in. **W/S** throttle, **A/D** steer, **Space** brakes, **E** gets you out. It tops out around 76 km/h, leaves a white wake, and the beach stops it. Anyone can take any skiff, one at a time.
 - **Safe zone is safe from Rattlers.** Rattlers no longer hunt or bite you inside the spawn safe zone, no longer spawn beside it, and a Rattler that slips through the ground climbs back out.

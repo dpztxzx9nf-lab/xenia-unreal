@@ -59,7 +59,7 @@ static float WaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, fl
 static AXeniaBuggy* NearestSkiff(UWorld* W, const FVector& To)
 {
 	AXeniaBuggy* B = nullptr;
-	for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->IsBoat() && (!B || FVector::Dist(It->GetActorLocation(), To) < FVector::Dist(B->GetActorLocation(), To))) B = *It;
+	for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->Craft == 1 && (!B || FVector::Dist(It->GetActorLocation(), To) < FVector::Dist(B->GetActorLocation(), To))) B = *It;
 	return B;
 }
 
@@ -96,7 +96,7 @@ void AXeniaV16Test::Tick(float Dt)
 	{
 		int32 N = 0, Built = 0;
 		AXeniaBuggy* B = NearestSkiff(W, P->GetActorLocation());
-		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->IsBoat()) { ++N; Built += It->GetComponents().Num() > 10; }
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->Craft == 1) { ++N; Built += It->GetComponents().Num() > 10; }
 		Check(TEXT("net_skiffs_replicated"), N >= 4 && Built == N, FString::Printf(TEXT("skiffs=%d built=%d"), N, Built));
 		if (!B) { Step = 1000; return; }
 		Boat = B;
@@ -197,7 +197,7 @@ void AXeniaV16Test::Tick(float Dt)
 		int32 N = 0, Wet = 0, AtSea = 0; float MinDepth = 1e9f;
 		for (TActorIterator<AXeniaBuggy> It(W); It; ++It)
 		{
-			if (!It->IsBoat()) continue;
+			if (!It->Craft == 1) continue;
 			++N;
 			const FVector L = It->GetActorLocation();
 			float Floor = Pl->LandZ(L.X, L.Y);
@@ -373,7 +373,7 @@ void AXeniaV16Test::Tick(float Dt)
 	{
 		// a swimmer can climb back aboard; and nothing else changed: the Dune Buggy still works
 		AXeniaBuggy* B = Boat.Get();
-		int32 Buggies = 0; for (TActorIterator<AXeniaBuggy> It(W); It; ++It) Buggies += !It->IsBoat();
+		int32 Buggies = 0; for (TActorIterator<AXeniaBuggy> It(W); It; ++It) Buggies += !It->Craft == 1;
 		Check(TEXT("buggies_still_there"), Buggies >= 12, FString::Printf(TEXT("buggies=%d"), Buggies));
 		if (B)
 		{

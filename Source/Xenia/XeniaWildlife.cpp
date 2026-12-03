@@ -8,6 +8,7 @@
 #include "XeniaTypes.h"
 #include "XeniaLoot.h"
 #include "XeniaItems.h"
+#include "XeniaBuggy.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -23,15 +24,19 @@ const XeniaWild::FSpecies& XeniaWild::Species(EXeniaSpecies S)
 {
 	static const FSpecies T[(int32)EXeniaSpecies::Num] = {
 		//  name            pred   HP     walk   run    size  legs   body                                 belly                              accent                           glow
-		{ TEXT("Dunehorn"),   false, 70.f,  140.f, 900.f,  1.0f, 1.0f, FLinearColor(0.8f, 0.4f, 0.14f),  FLinearColor(0.96f, 0.82f, 0.58f), FLinearColor(0.16f, 0.1f, 0.08f), false },
-		{ TEXT("Glassback"),  false, 90.f,  120.f, 820.f,  1.15f, 0.9f, FLinearColor(0.5f, 0.58f, 0.78f), FLinearColor(0.86f, 0.9f, 0.97f),  FLinearColor(0.2f, 0.92f, 1.f),  true },
-		{ TEXT("Fen Strider"),false, 55.f,  160.f, 1000.f, 0.85f, 1.6f, FLinearColor(0.34f, 0.5f, 0.16f), FLinearColor(0.78f, 0.82f, 0.5f),  FLinearColor(0.95f, 0.75f, 0.15f), false },
-		{ TEXT("Stalkhorn"),  true,  220.f, 190.f, 1150.f, 1.3f, 0.85f, FLinearColor(0.34f, 0.07f, 0.12f), FLinearColor(0.58f, 0.24f, 0.2f), FLinearColor(0.3f, 1.f, 0.88f), true },
+		{ TEXT("Dunehorn"),   false, 70.f,  140.f, 900.f,  1.0f, 1.0f, FLinearColor(0.8f, 0.4f, 0.14f),  FLinearColor(0.96f, 0.82f, 0.58f), FLinearColor(0.16f, 0.1f, 0.08f), false, false },
+		{ TEXT("Glassback"),  false, 90.f,  120.f, 820.f,  1.15f, 0.9f, FLinearColor(0.5f, 0.58f, 0.78f), FLinearColor(0.86f, 0.9f, 0.97f),  FLinearColor(0.2f, 0.92f, 1.f),  true, false },
+		{ TEXT("Fen Strider"),false, 55.f,  160.f, 1000.f, 0.85f, 1.6f, FLinearColor(0.34f, 0.5f, 0.16f), FLinearColor(0.78f, 0.82f, 0.5f),  FLinearColor(0.95f, 0.75f, 0.15f), false, false },
+		{ TEXT("Stalkhorn"),  true,  220.f, 190.f, 1150.f, 1.3f, 0.85f, FLinearColor(0.34f, 0.07f, 0.12f), FLinearColor(0.58f, 0.24f, 0.2f), FLinearColor(0.3f, 1.f, 0.88f), true, false },
+		{ TEXT("Glintfin"),   false, 25.f,  220.f, 1500.f, 1.0f, 0.f,  FLinearColor(0.42f, 0.78f, 0.84f), FLinearColor(0.96f, 0.98f, 0.98f), FLinearColor(1.f, 0.55f, 0.15f),   false, true },
+		{ TEXT("Lanternray"), false, 70.f,  160.f, 900.f,  1.0f, 0.f,  FLinearColor(0.12f, 0.22f, 0.55f), FLinearColor(0.7f, 0.8f, 0.95f),   FLinearColor(0.25f, 0.95f, 1.f),  true, true },
+		{ TEXT("Reefjaw"),    true,  260.f, 380.f, 1500.f, 1.0f, 0.f,  FLinearColor(0.2f, 0.26f, 0.36f),  FLinearColor(0.93f, 0.9f, 0.82f),  FLinearColor(1.f, 0.25f, 0.15f),  true, true },
 	};
 	return T[FMath::Clamp((int32)S, 0, (int32)EXeniaSpecies::Num - 1)];
 }
 
 const TCHAR* XeniaWild::Name(EXeniaSpecies S) { return Species(S).Name; }
+float XeniaWild::SeaOff(EXeniaSpecies S) { return S == EXeniaSpecies::Glintfin ? 10.f : (S == EXeniaSpecies::Lanternray ? 2.f : -5.f); }
 
 namespace
 {
@@ -82,6 +87,18 @@ namespace
 		return Pl ? Pl->LandZ(X, Y) : 0.f;
 	}
 	// deeper than 40 cm of water (the landing basin sits below the planet's sea sphere but is dry: ask the planet)
+	// deep enough for a fish, a ray or a shark to swim in
+	// (the floor is traced down from just above the waves, like the boats do: GroundAt starts far above the water and would
+	//  stop on a cliff or an overhang over the lagoon)
+	bool Deep(const AXeniaPlanet* Pl, float X, float Y, float Min = 150.f)
+	{
+		if (!Pl) return false;
+		const float Sea = Pl->SeaZ(X, Y);
+		float Floor = Pl->LandZ(X, Y);
+		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaSeaFloor"), false, Pl);
+		if (Pl->GetWorld()->LineTraceSingleByObjectType(H, FVector(X, Y, Sea + 90.f), FVector(X, Y, Sea - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !H.bStartPenetrating) Floor = H.ImpactPoint.Z;
+		return Pl->WaterDepthAt(FVector(X, Y, Floor)) > Min;
+	}
 	bool Wet(const AXeniaPlanet* Pl, float X, float Y) { return Pl && Pl->WaterDepthAt(FVector(X, Y, GroundAt(Pl->GetWorld(), Pl, X, Y))) > 40.f; }
 }
 
@@ -134,6 +151,17 @@ void AXeniaCreature::BeginPlay()
 	LastVisPos = GetActorLocation();
 }
 
+float AXeniaCreature::Radius() const
+{
+	switch (Species)
+	{
+	case EXeniaSpecies::Glintfin: return 30.f;
+	case EXeniaSpecies::Lanternray: return 75.f;
+	case EXeniaSpecies::Reefjaw: return 95.f;
+	default: return 60.f * XeniaWild::Species(Species).Size;
+	}
+}
+
 void AXeniaCreature::OnRep_Species() { ApplyShape(); bBuilt = false; Build(); }
 
 void AXeniaCreature::ApplyShape()
@@ -141,6 +169,15 @@ void AXeniaCreature::ApplyShape()
 	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
 	const float S = Sp.Size, LegH = 80.f * Sp.LegLen;
 	const bool bPred = Sp.bPredator;
+	if (Sp.bSea)
+	{
+		const float R = Species == EXeniaSpecies::Glintfin ? 26.f : (Species == EXeniaSpecies::Lanternray ? 60.f : 45.f);
+		const float HH = Species == EXeniaSpecies::Glintfin ? 55.f : (Species == EXeniaSpecies::Lanternray ? 90.f : 140.f);
+		Capsule->SetCapsuleSize(R, HH);
+		Capsule->SetRelativeLocation(FVector::ZeroVector);
+		Capsule->SetRelativeRotation(FRotator(90.f, 0, 0));
+		return;
+	}
 	Capsule->SetCapsuleSize((bPred ? 36.f : 42.f) * S, (bPred ? 115.f : 95.f) * S);
 	Capsule->SetRelativeLocation(FVector(0, 0, (LegH + 35.f) * S));
 	Capsule->SetRelativeRotation(FRotator(90.f, 0, 0));   // lying along the body
@@ -154,6 +191,7 @@ void AXeniaCreature::Build()
 	bBuilt = true;
 	if (Visual) { TArray<USceneComponent*> Kids; Visual->GetChildrenComponents(true, Kids); for (USceneComponent* K : Kids) K->DestroyComponent(); Visual->DestroyComponent(); }
 	Legs.Reset();
+	if (XeniaWild::Species(Species).bSea) { BuildSea(Hub); if (bDead) OnRep_Dead(); return; }
 	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
 	const bool bPred = Sp.bPredator;
 	const float LegH = 80.f * Sp.LegLen, BodyZ = LegH + 35.f;
@@ -204,6 +242,133 @@ void AXeniaCreature::Build()
 	if (bDead) OnRep_Dead();
 }
 
+// v0.17: the sea creatures, in the same flat shapes with bold colours as the land herds.
+void AXeniaCreature::BuildSea(AXeniaAssetHub* Hub)
+{
+	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
+	Visual = Pivot(this, Root, FVector::ZeroVector);
+	BodyMat = Paint(this, Sp.Body);
+	UMaterialInterface* Belly = Paint(this, Sp.Belly);
+	UMaterialInterface* Acc = Paint(this, Sp.Accent, Sp.bGlowAccent ? 0.45f : 0.f);
+	UMaterialInterface* Dark = Paint(this, FLinearColor(0.05f, 0.05f, 0.07f));
+	UMaterialInterface* Ivory = Paint(this, FLinearColor(0.96f, 0.93f, 0.85f));
+	if (Species == EXeniaSpecies::Glintfin)
+	{
+		Part(this, Visual, Hub->Sphere, FVector(0, 0, 0), FVector(0.95f, 0.3f, 0.42f), BodyMat);
+		Part(this, Visual, Hub->Sphere, FVector(4, 0, -9), FVector(0.8f, 0.26f, 0.3f), Belly);
+		Part(this, Visual, Hub->Cone, FVector(-4, 0, 22), FVector(0.3f, 0.04f, 0.34f), Acc, FRotator(20.f, 0, 0));   // dorsal fin
+		Part(this, Visual, Hub->Cone, FVector(8, 22, -8), FVector(0.14f, 0.04f, 0.14f), Acc, FRotator(0, 0, -60.f));
+		Part(this, Visual, Hub->Cone, FVector(8, -22, -8), FVector(0.14f, 0.04f, 0.14f), Acc, FRotator(0, 0, 60.f));
+		for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Sphere, FVector(38, s * 12.f, 8), FVector(0.07f), Dark);
+		TailPivot = Pivot(this, Visual, FVector(-42, 0, 0));
+		Part(this, TailPivot, Hub->Cone, FVector(-14, 0, 0), FVector(0.34f, 0.04f, 0.3f), Acc, FRotator(90.f, 0, 0));
+	}
+	else if (Species == EXeniaSpecies::Lanternray)
+	{
+		Part(this, Visual, Hub->Sphere, FVector(0, 0, 0), FVector(1.5f, 1.9f, 0.16f), BodyMat);
+		Part(this, Visual, Hub->Sphere, FVector(0, 0, -5), FVector(1.3f, 1.6f, 0.12f), Belly);
+		for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Sphere, FVector(-12, s * 88.f, 0), FVector(0.6f, 0.8f, 0.1f), BodyMat);
+		Part(this, Visual, Hub->Sphere, FVector(62, 0, 4), FVector(0.4f, 0.5f, 0.14f), BodyMat);
+		for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Cone, FVector(80, s * 20.f, 6), FVector(0.08f, 0.08f, 0.3f), BodyMat, FRotator(-80.f, 0, 0));
+		for (int32 i = 0; i < 6; ++i) Part(this, Visual, Hub->Sphere, FVector(-30.f + (i % 3) * 30.f, (i < 3 ? 1 : -1) * (24.f + (i % 3) * 8.f), 14), FVector(0.1f), Acc);   // lanterns
+		for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Sphere, FVector(70, s * 26.f, 8), FVector(0.07f), Dark);
+		TailPivot = Pivot(this, Visual, FVector(-72, 0, 0));
+		Part(this, TailPivot, Hub->Cone, FVector(-70, 0, 0), FVector(0.06f, 0.06f, 1.4f), Belly, FRotator(90.f, 0, 0));
+	}
+	else   // Reefjaw
+	{
+		Part(this, Visual, Hub->Sphere, FVector(0, 0, 0), FVector(2.6f, 0.62f, 0.58f), BodyMat);
+		Part(this, Visual, Hub->Sphere, FVector(10, 0, -14), FVector(2.1f, 0.55f, 0.4f), Belly);
+		Part(this, Visual, Hub->Sphere, FVector(112, 0, 2), FVector(0.9f, 0.55f, 0.5f), BodyMat);
+		Part(this, Visual, Hub->Cone, FVector(-5, 0, 52), FVector(0.6f, 0.07f, 0.95f), BodyMat, FRotator(12.f, 0, 0));      // the dorsal fin: the thing you see
+		Part(this, Visual, Hub->Cone, FVector(-120, 0, 24), FVector(0.25f, 0.05f, 0.3f), BodyMat, FRotator(12.f, 0, 0));
+		for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Cone, FVector(40, s * 48.f, -12), FVector(0.45f, 0.05f, 0.5f), BodyMat, FRotator(0, 0, -s * 80.f));
+		for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Sphere, FVector(138, s * 26.f, 16), FVector(0.1f), Acc);   // red eyes
+		HeadPivot = Pivot(this, Visual, FVector(100, 0, -14));   // the lower jaw
+		Part(this, HeadPivot, Hub->Sphere, FVector(24, 0, -6), FVector(0.8f, 0.42f, 0.16f), Belly);
+		for (int32 i = 0; i < 5; ++i) for (int32 s = -1; s <= 1; s += 2) Part(this, HeadPivot, Hub->Cone, FVector(8.f + i * 9.f, s * 14.f, 4.f), FVector(0.05f, 0.05f, 0.15f), Ivory);
+		for (int32 i = 0; i < 4; ++i) for (int32 s = -1; s <= 1; s += 2) Part(this, Visual, Hub->Cone, FVector(112.f + i * 8.f, s * 14.f, -2.f), FVector(0.05f, 0.05f, 0.14f), Ivory, FRotator(180.f, 0, 0));
+		TailPivot = Pivot(this, Visual, FVector(-135, 0, 0));
+		Part(this, TailPivot, Hub->Cone, FVector(-32, 0, 14), FVector(0.7f, 0.07f, 0.55f), BodyMat, FRotator(90.f, 0, 0));
+		Part(this, TailPivot, Hub->Cone, FVector(-26, 0, -12), FVector(0.4f, 0.06f, 0.35f), BodyMat, FRotator(90.f, 0, 0));
+	}
+}
+
+void AXeniaCreature::AnimateSea(float Dt)
+{
+	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
+	const FVector Loc = GetActorLocation();
+	const float Inst = FVector::Dist2D(Loc, LastVisPos) / FMath::Max(Dt, 0.001f);
+	LastVisPos = Loc;
+	VisSpeed = FMath::FInterpTo(VisSpeed, FMath::Min(Inst, Sp.Run * 1.3f), Dt, 6.f);
+	const float Now = GetWorld()->GetTimeSeconds();
+	Phase += Dt * VisSpeed / 160.f * PI;
+	if (TailPivot) TailPivot->SetRelativeRotation(FRotator(0, FMath::Sin(Now * (3.f + VisSpeed / 140.f) + GetUniqueID()) * (14.f + FMath::Min(VisSpeed / 40.f, 22.f)), 0));
+	BiteAnim = FMath::Max(0.f, BiteAnim - Dt * 3.f);
+	if (HeadPivot) HeadPivot->SetRelativeRotation(FRotator(-5.f + (State == S_Attack || BiteAnim > 0.f ? 38.f * FMath::Max(BiteAnim, 0.35f) : 0.f), 0, 0));   // the jaw gapes on a bite
+	if (Visual)
+	{
+		DeadLean = FMath::FInterpTo(DeadLean, bDead ? 180.f : 0.f, Dt, 4.f);
+		float Hop = 0.f;   // fleeing fish skip over the water
+		if (Species == EXeniaSpecies::Glintfin && State == S_Flee && VisSpeed > 400.f) Hop = FMath::Abs(FMath::Sin(Phase * 2.f)) * 55.f;
+		const float Bob = 4.f * FMath::Sin(Now * 1.7f + GetUniqueID());
+		Visual->SetRelativeLocation(FVector(0, 0, Bob + Hop));
+		Visual->SetRelativeRotation(FRotator(Hop > 5.f ? -18.f : 0.f, 0, DeadLean));
+		Visual->SetRelativeScale3D(FVector(Sp.Size * (bHarvested ? 0.55f : 1.f)));
+	}
+	// a little white wake behind anything that is swimming fast
+	FxT -= Dt;
+	if (FxT <= 0.f && VisSpeed > 350.f && !bDead)
+	{
+		FxT = Species == EXeniaSpecies::Reefjaw ? 0.18f : 0.28f;
+		FVector At = Loc + GetActorForwardVector() * (Species == EXeniaSpecies::Reefjaw ? 110.f : 30.f);
+		if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) At.Z = Pl->SeaZ(At.X, At.Y) + 6.f;
+		AXeniaFX::Burst(GetWorld(), At, FLinearColor(0.9f, 0.97f, 1.f), Species == EXeniaSpecies::Reefjaw ? 60.f : 28.f, 0.4f, 2);
+	}
+	if (HurtFlash > 0.f)
+	{
+		HurtFlash -= Dt;
+		if (BodyMat) BodyMat->SetScalarParameterValue(TEXT("Glow"), FMath::Max(0.f, HurtFlash) * 4.f);
+	}
+}
+
+void AXeniaCreature::MoveSea(float Dt)
+{
+	const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
+	if (!Pl) return;
+	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
+	float Want = 0.f;
+	switch (State)
+	{
+	case S_Wander: Want = Sp.Walk; break;
+	case S_Flee: case S_Hunt: Want = Sp.Run; break;
+	default: Want = 0.f; break;
+	}
+	Speed = FMath::FInterpTo(Speed, Want, Dt, Want > Speed ? (State == S_Flee || State == S_Hunt ? 5.f : 2.5f) : 6.f);
+	FVector Me = GetActorLocation();
+	float Yaw = GetActorRotation().Yaw;
+	FVector Face = Goal;
+	if (State == S_Alert) Face = FleeFrom;
+	if (State == S_Attack && Prey.IsValid()) Face = Prey->GetActorLocation();
+	const FVector2D To(Face - Me);
+	if (To.SizeSquared() > 40.f * 40.f) Yaw = FMath::FixedTurn(Yaw, FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X)), (State == S_Flee || State == S_Hunt ? 300.f : 100.f) * Dt);
+	FVector Next = Me;
+	if (Speed > 1.f)
+	{
+		Next = Me + FRotator(0, Yaw, 0).Vector() * Speed * Dt;
+		// stay in deep water (no beaching), and the shark keeps out of the safe zone unless it is already chasing
+		if (!Deep(Pl, Next.X, Next.Y, 110.f) || (IsPredator() && Xenia::InSafeZone(Next) && State != S_Hunt))
+		{
+			Next = Me; Speed = FMath::Max(0.f, Speed - Sp.Run * 4.f * Dt);
+			Goal = State == S_Flee ? Me + (Me - FleeFrom).GetSafeNormal2D().RotateAngleAxis((GetUniqueID() & 1) ? 80.f : -80.f, FVector::UpVector) * 2500.f : PickWander();
+		}
+		const float Lim = XeniaWorld::WorldHalf - 2500.f;
+		Next.X = FMath::Clamp(Next.X, -Lim, Lim); Next.Y = FMath::Clamp(Next.Y, -Lim, Lim);
+	}
+	Next.Z = Pl->SeaZ(Next.X, Next.Y) + XeniaWild::SeaOff(Species);
+	SetActorLocationAndRotation(Next, FRotator(0, Yaw, 0));
+}
+
 void AXeniaCreature::OnRep_Dead()
 {
 	if (bDead && Capsule)
@@ -243,11 +408,12 @@ FVector AXeniaCreature::PickWander() const
 	const AXeniaWildlife* Wild = AXeniaWildlife::Get(GetWorld());
 	FVector C = Home;
 	if (Wild && Wild->Herds.IsValidIndex(Herd)) C = Wild->Herds[Herd].Center;
-	const float R = IsPredator() ? 4500.f : 1600.f;
+	const bool bSea = IsSea();
+	const float R = bSea ? (IsPredator() ? 9000.f : 2200.f) : (IsPredator() ? 4500.f : 1600.f);
 	for (int32 k = 0; k < 6; ++k)
 	{
 		const FVector P = C + FVector(FMath::FRandRange(-R, R), FMath::FRandRange(-R, R), 0.f);
-		if (!WetAt(P) && !(IsPredator() && Xenia::InSafeZone(P))) return P;
+		if (bSea ? (Deep(AXeniaPlanet::Get(GetWorld()), P.X, P.Y, 150.f) && !(IsPredator() && Xenia::InSafeZone(P))) : (!WetAt(P) && !(IsPredator() && Xenia::InSafeZone(P)))) return P;
 	}
 	return Home;
 }
@@ -309,7 +475,7 @@ void AXeniaCreature::ThinkGrazer()
 	if (H && HD < (bFast ? 2800.f : 1500.f)) { Spook(H->GetActorLocation(), FMath::FRandRange(6.f, 9.f), true); }
 	else if (Wild && State != S_Flee)
 		for (const TWeakObjectPtr<AXeniaCreature>& W : Wild->All)
-			if (const AXeniaCreature* C = W.Get(); C && C->IsPredator() && !C->bDead && FVector::DistSquared2D(C->GetActorLocation(), Me) < 3000.f * 3000.f) { Spook(C->GetActorLocation(), 8.f, true); break; }
+			if (const AXeniaCreature* C = W.Get(); C && C->IsPredator() && C->IsSea() == IsSea() && !C->bDead && FVector::DistSquared2D(C->GetActorLocation(), Me) < 3000.f * 3000.f) { Spook(C->GetActorLocation(), 8.f, true); break; }
 	switch (State)
 	{
 	case S_Flee:
@@ -346,8 +512,13 @@ void AXeniaCreature::ThinkPredator()
 	auto Valid = [&](AActor* A) -> bool
 	{
 		if (!A) return false;
-		if (const AXeniaCharacter* C = Cast<AXeniaCharacter>(A)) return HumanOk(C) && !C->Vehicle && !Xenia::InSafeZone(C->GetActorLocation());
-		if (const AXeniaCreature* C = Cast<AXeniaCreature>(A)) return !C->bDead && C != this;
+		if (const AXeniaCharacter* C = Cast<AXeniaCharacter>(A))
+		{
+			if (!HumanOk(C) || Xenia::InSafeZone(C->GetActorLocation())) return false;
+			if (IsSea()) return (C->Vehicle && C->Vehicle->IsBoat()) || WetAt(C->GetActorLocation());   // swimmers, waders and anyone in a boat
+			return !C->Vehicle;
+		}
+		if (const AXeniaCreature* C = Cast<AXeniaCreature>(A)) return !C->bDead && C != this && C->IsSea() == IsSea();
 		return false;
 	};
 	AActor* P = Prey.Get();
@@ -363,7 +534,7 @@ void AXeniaCreature::ThinkPredator()
 	{
 		float Best = 1e9f;   // a person who walks up is fair game, even mid-meal
 		for (const TWeakObjectPtr<AXeniaCharacter>& W : Wild->Humans)
-			if (AXeniaCharacter* C = W.Get(); Valid(C)) { const float D = FVector::Dist2D(C->GetActorLocation(), Me); if (D < 2500.f && D < Best) { Best = D; P = C; } }
+			if (AXeniaCharacter* C = W.Get(); Valid(C)) { const float D = FVector::Dist2D(C->GetActorLocation(), Me); if (D < (IsSea() ? 4500.f : 2500.f) && D < Best) { Best = D; P = C; } }
 		if (!P && State != S_Eat && StateT <= 0.f)
 			for (const TWeakObjectPtr<AXeniaCreature>& W : Wild->All)
 				if (AXeniaCreature* C = W.Get(); C && !C->IsPredator() && Valid(C)) { const float D = FVector::Dist2D(C->GetActorLocation(), Me); if (D < 6000.f && D < Best) { Best = D; P = C; } }
@@ -372,7 +543,8 @@ void AXeniaCreature::ThinkPredator()
 	Prey = P;
 	if (P)
 	{
-		const float Reach = Radius() + (Cast<AXeniaCreature>(P) ? Cast<AXeniaCreature>(P)->Radius() : 45.f) + 140.f;
+		const AXeniaCharacter* PH = Cast<AXeniaCharacter>(P);
+		const float Reach = Radius() + (Cast<AXeniaCreature>(P) ? Cast<AXeniaCreature>(P)->Radius() : 45.f) + 140.f + (PH && PH->Vehicle ? 230.f : 0.f);
 		const float D = FVector::Dist2D(P->GetActorLocation(), Me);
 		const bool bLevel = FMath::Abs(P->GetActorLocation().Z - (Cast<AXeniaCharacter>(P) ? 90.f : 0.f) - Me.Z) < 260.f;   // no biting from the top of a cliff
 		ChaseT += Step;
@@ -382,7 +554,7 @@ void AXeniaCreature::ThinkPredator()
 		{
 			AttackCd = 1.1f; ++Bites;
 			const bool bHuman = Cast<AXeniaCharacter>(P) != nullptr;
-			P->TakeDamage(bHuman ? 18.f : 45.f, FDamageEvent(), nullptr, this);
+			P->TakeDamage(bHuman ? (IsSea() ? 22.f : 18.f) : 45.f, FDamageEvent(), nullptr, this);
 			MulticastCall(3);
 			UE_LOG(LogXeniaWild, Log, TEXT("XeniaWild bite %s -> %s"), SpeciesName(), *(bHuman ? Cast<AXeniaCharacter>(P)->DisplayName() : FString(Cast<AXeniaCreature>(P)->SpeciesName())));
 		}
@@ -415,6 +587,7 @@ void AXeniaCreature::MoveServer(float Dt)
 {
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
 	if (!Pl) return;
+	if (IsSea()) { MoveSea(Dt); return; }
 	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
 	float Want = 0.f;
 	switch (State)
@@ -459,6 +632,7 @@ void AXeniaCreature::MoveServer(float Dt)
 void AXeniaCreature::Animate(float Dt)
 {
 	if (!bBuilt) { Build(); if (!bBuilt) return; }
+	if (IsSea()) { AnimateSea(Dt); return; }
 	const XeniaWild::FSpecies& Sp = XeniaWild::Species(Species);
 	const FVector Loc = GetActorLocation();
 	const float Inst = FVector::Dist2D(Loc, LastVisPos) / FMath::Max(Dt, 0.001f);
@@ -537,7 +711,7 @@ float AXeniaCreature::TakeDamage(float Amount, FDamageEvent const& Ev, AControll
 		const FPointDamageEvent& PD = static_cast<const FPointDamageEvent&>(Ev);
 		HitAt = PD.HitInfo.ImpactPoint;
 		const FVector Local = GetActorTransform().InverseTransformPosition(HitAt);
-		bCrit = Local.X > 85.f * XeniaWild::Species(Species).Size;   // the head end
+		bCrit = Local.X > (IsSea() ? 50.f : 85.f) * XeniaWild::Species(Species).Size;   // the head end
 		if (bCrit) Amount *= Shooter ? Shooter->Weapon().CritMult : 2.f;
 	}
 	Amount = FMath::Min(Amount, Health);
@@ -566,7 +740,7 @@ void AXeniaCreature::Die(AActor* Killer)
 void AXeniaCreature::Harvest(AXeniaCharacter* By)
 {
 	if (!HasAuthority() || !bDead || bHarvested || !By || By->bDead) return;
-	if (FVector::Dist2D(By->GetActorLocation(), GetActorLocation()) > HarvestRange + Radius() + 150.f) return;
+	if (FVector::Dist2D(By->GetActorLocation(), GetActorLocation()) > HarvestRange + Radius() + 150.f + (By->Vehicle ? 300.f : 0.f)) return;
 	bHarvested = true;
 	TArray<TPair<int32, int32>> Loot;
 	switch (Species)
@@ -574,6 +748,9 @@ void AXeniaCreature::Harvest(AXeniaCharacter* By)
 	case EXeniaSpecies::Dunehorn:   Loot = { { Xenia::IT_Meat, 2 }, { Xenia::IT_Hide, 2 } }; break;
 	case EXeniaSpecies::Glassback:  Loot = { { Xenia::IT_Meat, 1 }, { Xenia::IT_Hide, 1 }, { Xenia::IT_Shard, FMath::RandRange(2, 3) } }; break;
 	case EXeniaSpecies::FenStrider: Loot = { { Xenia::IT_Meat, 2 }, { Xenia::IT_Hide, 1 } }; break;
+	case EXeniaSpecies::Glintfin:   Loot = { { Xenia::IT_Meat, 1 } }; break;
+	case EXeniaSpecies::Lanternray: Loot = { { Xenia::IT_Meat, 1 }, { Xenia::IT_Hide, 1 }, { Xenia::IT_Shard, FMath::RandRange(3, 4) } }; break;
+	case EXeniaSpecies::Reefjaw:    Loot = { { Xenia::IT_Meat, 2 }, { Xenia::IT_Hide, 3 }, { Xenia::IT_Shard, 2 } }; break;
 	default:                        Loot = { { Xenia::IT_Meat, 2 }, { Xenia::IT_Hide, 3 }, { Xenia::IT_Horn, 1 } }; break;
 	}
 	FString Got;
@@ -626,7 +803,7 @@ AXeniaCreature* AXeniaWildlife::SpawnOne(EXeniaSpecies S, const FVector& At, int
 	UWorld* W = GetWorld();
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
 	FVector P = At;
-	if (Pl) P.Z = GroundAt(W, Pl, P.X, P.Y);
+	if (Pl) P.Z = XeniaWild::Species(S).bSea ? Pl->SeaZ(P.X, P.Y) + XeniaWild::SeaOff(S) : GroundAt(W, Pl, P.X, P.Y);
 	AXeniaCreature* C = W->SpawnActorDeferred<AXeniaCreature>(AXeniaCreature::StaticClass(), FTransform(FRotator(0, FMath::FRandRange(0.f, 360.f), 0), P), nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!C) return nullptr;
 	C->Species = S; C->Herd = HerdIdx; C->Home = Herds.IsValidIndex(HerdIdx) ? Herds[HerdIdx].Home : P;
@@ -685,6 +862,37 @@ void AXeniaWildlife::SpawnAll(UWorld* W)
 		AddHerd(G, Site.Center + FVector2D(4500.f, 3500.f), R.RandRange(4, 7), Site.Name);
 		if (bPred) AddHerd(EXeniaSpecies::Stalkhorn, Site.Center + FVector2D(6000.f, -6000.f), 1, Site.Name);
 	}
+	// v0.17 THE SEA: schools, rays and sharks, each part of the sea with its own life
+	int32 SeaFish = 0, SeaRays = 0, SeaJaws = 0;
+	auto AddSea = [&](EXeniaSpecies S, const FVector2D& XY, int32 N, const TCHAR* Where)
+	{
+		FVector Spot;
+		if (!AXeniaBuggy::WaterSpotNear(W, XY, 260.f, 30000.f, Spot)) { UE_LOG(LogXeniaWild, Log, TEXT("XeniaSeaLife no open water near %s"), Where); return; }
+		FHerd H{ S, Spot, Spot, N, 0.f, Where };
+		const int32 Idx = Wild->Herds.Add(H);
+		const float Spread = S == EXeniaSpecies::Reefjaw ? 0.f : (S == EXeniaSpecies::Lanternray ? 900.f : 600.f);
+		for (int32 i = 0; i < N; ++i)
+		{
+			FVector P = Spot + FVector(R.FRandRange(-Spread, Spread), R.FRandRange(-Spread, Spread), 0.f);
+			if (!Deep(Pl, P.X, P.Y, 150.f)) P = Spot;
+			if (Wild->SpawnOne(S, P, Idx)) { if (S == EXeniaSpecies::Glintfin) ++SeaFish; else if (S == EXeniaSpecies::Lanternray) ++SeaRays; else ++SeaJaws; }
+		}
+	};
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(-4000.f, -11000.f),    7, TEXT("Landing Shallows"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(6500.f, -14000.f),     6, TEXT("Landing Shallows"));
+	AddSea(EXeniaSpecies::Lanternray, FVector2D(-9000.f, -21000.f),    2, TEXT("Landing Shallows"));
+	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(3000.f, -34000.f),     1, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(40000.f, -120000.f),   8, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(60000.f, -150000.f),   1, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(30000.f, -245000.f),   1, TEXT("Bone Isles"));
+	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(55000.f, -270000.f),   1, TEXT("Bone Isles"));
+	AddSea(EXeniaSpecies::Lanternray, FVector2D(15000.f, -280000.f),   3, TEXT("Bone Isles"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(70000.f, -255000.f),   6, TEXT("Bone Isles"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(-60000.f, -60000.f),   7, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Lanternray, FVector2D(-80000.f, -170000.f),  3, TEXT("Open Sea"));
+	AddSea(EXeniaSpecies::Glintfin,   FVector2D(120000.f, -190000.f),  6, TEXT("Bone Isles"));
+	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(-50000.f, -210000.f),  1, TEXT("Bone Isles"));
+	UE_LOG(LogXeniaWild, Log, TEXT("XeniaSeaLife glintfin=%d lanternray=%d reefjaw=%d"), SeaFish, SeaRays, SeaJaws);
 	int32 Pred = 0; for (const FHerd& H : Wild->Herds) if (XeniaWild::Species(H.Species).bPredator) ++Pred;
 	UE_LOG(LogXeniaWild, Log, TEXT("XeniaWildlife herds=%d animals=%d predators=%d"), Wild->Herds.Num(), Wild->NumSpawned, Pred);
 }
@@ -750,7 +958,7 @@ void AXeniaWildlife::Tick(float Dt)
 			if (N > 0) H.Center = FMath::Lerp(H.Center, Sum / N, 0.5f);
 			FVector Next = H.Center + FVector(FMath::FRandRange(-150.f, 150.f), FMath::FRandRange(-150.f, 150.f), 0.f);
 			if ((Next - H.Home).Size2D() > 9000.f) Next = FMath::Lerp(Next, H.Home, 0.1f);
-			if (!Wet(Pl, Next.X, Next.Y)) H.Center = Next;
+			if (XeniaWild::Species(H.Species).bSea ? Deep(Pl, Next.X, Next.Y, 150.f) : !Wet(Pl, Next.X, Next.Y)) H.Center = Next;
 		}
 	}
 	if (RefillT <= 0.f)

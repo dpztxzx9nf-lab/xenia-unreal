@@ -3238,11 +3238,14 @@ void AXeniaCharacter::TickFocus(float Dt)
 	for (TActorIterator<AXeniaPortal> It(GetWorld()); It; ++It) Consider(*It, 102, AXeniaPortal::UseRange);
 	if (!Vehicle) for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It) if (!It->Driver) Consider(*It, 103, AXeniaBuggy::UseRange);
 	// v0.15: a carcass to harvest (104)
-	if (!Vehicle) for (TActorIterator<AXeniaCreature> It(GetWorld()); It; ++It) if (It->bDead && !It->bHarvested) Consider(*It, 104, AXeniaCreature::HarvestRange + It->Radius());
+	// (v0.17: from a boat you can harvest what floats: fish, rays and sharks)
+	for (TActorIterator<AXeniaCreature> It(GetWorld()); It; ++It)
+		if (It->bDead && !It->bHarvested && (!Vehicle || (It->IsSea() && Vehicle->IsBoat()))) Consider(*It, 104, AXeniaCreature::HarvestRange + It->Radius() + (Vehicle ? 300.f : 0.f));
 }
 
 FString AXeniaCharacter::UsePrompt() const
 {
+	if (Vehicle && FocusType == 104 && FocusUse.IsValid()) { const AXeniaCreature* Cv = Cast<AXeniaCreature>(FocusUse.Get()); return FString::Printf(TEXT("[%s] HARVEST THE %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), Cv ? *FString(Cv->SpeciesName()).ToUpper() : TEXT("CATCH")); }
 	if (Vehicle) return FString::Printf(TEXT("[%s] GET OUT     [%s] %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Jump), Vehicle->IsBoat() ? TEXT("BRAKE") : TEXT("HANDBRAKE"));
 	if (!FocusUse.IsValid() || FocusType < 0) return FString();
 	const FString Key = XeniaSettings::KeyLabel(XeniaSettings::Beam);
@@ -3264,7 +3267,11 @@ FString AXeniaCharacter::UsePrompt() const
 
 bool AXeniaCharacter::TryUse()
 {
-	if (IsLocallyControlled() && !bDead && Vehicle) { ServerBuggyUse(nullptr); return true; }   // v0.14: E gets you out
+	if (IsLocallyControlled() && !bDead && Vehicle)
+	{
+		if (FocusType == 104 && FocusUse.IsValid()) { ServerHarvest(Cast<AXeniaCreature>(FocusUse.Get())); return true; }   // v0.17: a catch alongside the boat
+		ServerBuggyUse(nullptr); return true;
+	}   // v0.14: E gets you out
 	if (!IsLocallyControlled() || bDead || bBuild || !FocusUse.IsValid() || FocusType < 0) return false;
 	if (FocusType == 103) { ServerBuggyUse(Cast<AXeniaBuggy>(FocusUse.Get())); return true; }
 	if (FocusType == 104) { ServerHarvest(Cast<AXeniaCreature>(FocusUse.Get())); return true; }
@@ -3327,7 +3334,8 @@ void AXeniaCharacter::ServerBuggyUse_Implementation(AXeniaBuggy* B)
 	if (Vehicle) { Vehicle->Exit(false); return; }
 	if (B && B->Enter(this))
 	{
-		if (B->IsBoat()) ClientBaseMsg(TEXT("Sea Skiff: W/S throttle, A/D steer, Space brake, E get out. It stays on the water; the shore stops it."), true);
+		if (B->IsDart()) ClientBaseMsg(TEXT("Sea Dart: W/S throttle, A/D steer, Space brake, E get out. Fast, and it turns wide at speed. Sharks can't catch it."), true);
+		else if (B->IsBoat()) ClientBaseMsg(TEXT("Sea Skiff: W/S throttle, A/D steer, Space brake, E get out. It stays on the water; the shore stops it. E also harvests a catch alongside."), true);
 		else ClientBaseMsg(TEXT("Dune Buggy: W/S drive, A/D steer, Space handbrake, E get out. It floats on the sea (slowly)."), true);
 	}
 }
