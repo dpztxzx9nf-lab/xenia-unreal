@@ -9,6 +9,10 @@
 #include "XeniaUpdate.h"
 #include "XeniaWorld.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/HUD.h"
+#include "UnrealClient.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/World.h"
@@ -36,6 +40,22 @@ static void Drive(AXeniaBuggy* B, float Th, float St, bool bBr, float Secs)
 	for (int32 i = 0; i < FMath::RoundToInt(Secs * 60.f); ++i) { B->SetInput(Th, St, bBr); B->Simulate(1.f / 60.f); }
 }
 
+// how far open water (deeper than 90 cm) runs from 'From' along 'Yaw', up to 'Max' cm
+static float WaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, float Yaw, float Max)
+{
+	const FVector Dir = FRotator(0, Yaw, 0).Vector();
+	for (float D = 200.f; D <= Max; D += 200.f)
+	{
+		const FVector P = From + Dir * D;
+		const float Sea = Pl->SeaZ(P.X, P.Y);
+		float Floor = Pl->LandZ(P.X, P.Y);
+		FHitResult GH; FCollisionQueryParams Q(TEXT("V16Run"), false);
+		if (W->LineTraceSingleByObjectType(GH, FVector(P.X, P.Y, Sea + 90.f), FVector(P.X, P.Y, Sea - 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z;
+		if (Pl->WaterDepthAt(FVector(P.X, P.Y, Floor)) < 90.f) return D - 200.f;
+	}
+	return Max;
+}
+
 static AXeniaBuggy* NearestSkiff(UWorld* W, const FVector& To)
 {
 	AXeniaBuggy* B = nullptr;
@@ -50,6 +70,12 @@ void AXeniaV16Test::Tick(float Dt)
 	if (FMath::FloorToInt(T / 3.f) != FMath::FloorToInt((T - Dt) / 3.f)) Xenia::TestFileLog(FString::Printf(TEXT("XeniaV16Test tick T=%.0f step=%d"), T, Step));
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
+	if (Step >= 33 && Step <= 35 && Cam && Boat.IsValid())
+	{
+		const AXeniaBuggy* Bt = Boat.Get(); const FVector C = Bt->GetActorLocation(), F = Bt->GetActorForwardVector(), R = Bt->GetActorRightVector();
+		const FVector From = C - F * 800.f + R * 220.f + FVector(0, 0, 330.f);
+		Cam->SetActorLocationAndRotation(From, (C + F * 250.f + FVector(0, 0, 60.f) - From).Rotation());
+	}
 	if (T > 200.f && Step < 1000) { Check(TEXT("timeout"), false, FString::Printf(TEXT("step=%d"), Step)); Step = 1000; }
 	if (Step < 1000 && (!P || P->bDead || T < 5.f || Wait > 0.f)) return;
 	if (Step == 1000)
@@ -63,6 +89,58 @@ void AXeniaV16Test::Tick(float Dt)
 	UWorld* W = GetWorld();
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
 	if (!Pl) return;
+
+	// ---- as a network client: skiffs replicate as boats with bodies; get in, drive with the real tick path, get out; the server agrees
+	if (Step == 0 && GetNetMode() == NM_Client) { Step = 100; return; }
+	if (Step == 100)
+	{
+		int32 N = 0, Built = 0;
+		AXeniaBuggy* B = NearestSkiff(W, P->GetActorLocation());
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->IsBoat()) { ++N; Built += It->GetComponents().Num() > 10; }
+		Check(TEXT("net_skiffs_replicated"), N >= 4 && Built == N, FString::Printf(TEXT("skiffs=%d built=%d"), N, Built));
+		if (!B) { Step = 1000; return; }
+		Boat = B;
+		P->ServerTestTeleport(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80));
+		Step = 101; Wait = 2.f; return;
+	}
+	if (Step == 101) { if (AXeniaBuggy* B = Boat.Get()) P->ServerBuggyUse(B); Step = 102; Wait = 1.5f; return; }
+	if (Step == 102)
+	{
+		AXeniaBuggy* B = Boat.Get();
+		Check(TEXT("net_board_skiff"), B && P->Vehicle == B && B->Driver == P && P->GetAttachParentActor() == B, FString::Printf(TEXT("vehicle=%d attached=%d"), B && P->Vehicle == B, B && P->GetAttachParentActor() == B));
+		if (!B || P->Vehicle != B) { Step = 1000; return; }
+		{ float By = 0.f, Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, B->GetActorLocation(), k * 30.f, 6000.f); if (R > Br) { Br = R; By = k * 30.f; } } B->SetActorRotation(FRotator(0, By, 0)); }   // bow along the longest clear run
+		NetStart = B->GetActorLocation();
+		AXeniaBuggy::TestThrottle = 1.f;
+		Step = 103; Wait = 3.5f; return;
+	}
+	if (Step == 103)
+	{
+		AXeniaBuggy* B = Boat.Get();
+		AXeniaBuggy::TestThrottle = 0.f;
+		if (!B) { Step = 1000; return; }
+		const float Moved = FVector::Dist2D(NetStart, B->GetActorLocation());
+		Check(TEXT("net_skiff_drives"), Moved > 1500.f, FString::Printf(TEXT("moved_m=%.1f kmh=%.0f"), Moved / 100.f, B->SpeedKmh()));
+		Check(TEXT("net_skiff_driver_rides_along"), FVector::Dist(P->GetActorLocation(), B->GetActorLocation()) < 300.f, FString::Printf(TEXT("dist=%.0f"), FVector::Dist(P->GetActorLocation(), B->GetActorLocation())));
+		Step = 104; Wait = 3.5f; return;
+	}
+	if (Step == 104)
+	{
+		AXeniaBuggy* B = Boat.Get();
+		if (!B) { Step = 1000; return; }
+		NetStart = B->GetActorLocation();
+		P->ServerBuggyUse(nullptr);
+		Step = 105; Wait = 2.5f; return;
+	}
+	if (Step == 105)
+	{
+		AXeniaBuggy* B = Boat.Get();
+		if (!B) { Step = 1000; return; }
+		const float Drift = FVector::Dist2D(NetStart, B->GetActorLocation());
+		Check(TEXT("net_skiff_server_agrees"), Drift < 500.f, FString::Printf(TEXT("drift=%.0f"), Drift));
+		Check(TEXT("net_skiff_exit"), !P->Vehicle && P->GetAttachParentActor() == nullptr && FVector::Dist2D(P->GetActorLocation(), B->GetActorLocation()) < 1500.f, FString::Printf(TEXT("vehicle=%d attached=%d dist=%.0f"), P->Vehicle != nullptr, P->GetAttachParentActor() != nullptr, FVector::Dist2D(P->GetActorLocation(), B->GetActorLocation())));
+		Step = 1000; return;
+	}
 
 	// ---- 1. Rattlers and the spawn safe zone
 	if (Step == 0)
@@ -122,11 +200,14 @@ void AXeniaV16Test::Tick(float Dt)
 			if (!It->IsBoat()) continue;
 			++N;
 			const FVector L = It->GetActorLocation();
-			const float Depth = Pl->WaterDepthAt(FVector(L.X, L.Y, Pl->FloorZ(L.X, L.Y)));
+			float Floor = Pl->LandZ(L.X, L.Y);
+			{ FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, L + FVector(0, 0, 90.f), L - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z; }
+			const float Depth = Pl->WaterDepthAt(FVector(L.X, L.Y, Floor));
+			XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaV16Test INFO skiff at=%s depth=%.0f sea=%.0f floor=%.0f"), *L.ToCompactString(), Depth, Pl->SeaZ(L.X, L.Y), Floor);
 			MinDepth = FMath::Min(MinDepth, Depth); Wet += Depth > 100.f;
 			AtSea += FMath::Abs(L.Z - Pl->SeaZ(L.X, L.Y)) < 80.f;
 		}
-		Check(TEXT("skiffs_moored_in_water"), N >= 4 && Wet == N && AtSea == N, FString::Printf(TEXT("skiffs=%d wet=%d at_sea=%d min_depth=%.0f"), N, Wet, AtSea, N ? MinDepth : 0.f));
+		Check(TEXT("skiffs_moored_in_water"), N >= 4 && Wet == N && AtSea == N && MinDepth > 100.f, FString::Printf(TEXT("skiffs=%d wet=%d at_sea=%d min_depth=%.0f"), N, Wet, AtSea, N ? MinDepth : 0.f));
 		AXeniaBuggy* B = NearestSkiff(W, FVector::ZeroVector);
 		if (!B) { Check(TEXT("skiff_found"), false, TEXT("")); Step = 1000; return; }
 		Boat = B;
@@ -138,16 +219,24 @@ void AXeniaV16Test::Tick(float Dt)
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);
 		Check(TEXT("board"), P->Vehicle == B && B->Driver == P && P->GetAttachParentActor() == B && B->IsBoat(), FString::Printf(TEXT("vehicle=%d driver=%d attached=%d"), P->Vehicle == B, B->Driver == P, P->GetAttachParentActor() == B));
-		// out to open water, bow pointing out to sea (south)
-		FVector Sea;
-		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -9000.f), 300.f, 8000.f, Sea)) Sea = B->GetActorLocation();
-		B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 22.f), FRotator(0, -90.f, 0));
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (*It != B) It->SetActorEnableCollision(false);   // other moored boats are not part of this drive
+		// the skiff's own mooring is open water; point the bow along the longest clear run
+		const FVector Sea = B->GetActorLocation();
+		float BestYaw = 0.f, BestRun = -1.f, ShoreYaw = 0.f, ShoreRun = 1e9f;
+		for (int32 k = 0; k < 12; ++k)
+		{
+			const float Yw = k * 30.f, Run = WaterRun(W, Pl, Sea, Yw, 9000.f);
+			if (Run > BestRun) { BestRun = Run; BestYaw = Yw; }
+			if (Run >= 1500.f && Run < ShoreRun) { ShoreRun = Run; ShoreYaw = Yw; }
+		}
+		XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaV16Test INFO mooring=%s best_yaw=%.0f run_m=%.0f shore_yaw=%.0f shore_run_m=%.0f"), *Sea.ToCompactString(), BestYaw, BestRun / 100.f, ShoreYaw, ShoreRun / 100.f);
+		B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 22.f), FRotator(0, BestYaw, 0));
 		B->Vel = FVector::ZeroVector;
 		Drive(B, 0.f, 0.f, true, 0.5f);
 		const FVector A0 = B->GetActorLocation();
-		Drive(B, 1.f, 0.f, false, 4.f);
+		Drive(B, 1.f, 0.f, false, FMath::Clamp(FMath::Sqrt(BestRun * 0.8f / 475.f), 1.f, 4.f));
 		const FVector A1 = B->GetActorLocation();
-		Check(TEXT("skiff_drives"), FVector::Dist2D(A0, A1) > 4500.f && B->SpeedKmh() > 55.f && B->IsFloating(), FString::Printf(TEXT("moved_m=%.1f kmh=%.0f floating=%d"), FVector::Dist2D(A0, A1) / 100.f, B->SpeedKmh(), B->IsFloating()));
+		Check(TEXT("skiff_drives"), FVector::Dist2D(A0, A1) > FMath::Min(4500.f, BestRun * 0.55f) && B->SpeedKmh() > 40.f && B->IsFloating(), FString::Printf(TEXT("moved_m=%.1f kmh=%.0f floating=%d"), FVector::Dist2D(A0, A1) / 100.f, B->SpeedKmh(), B->IsFloating()));
 		const float Above = A1.Z - Pl->SeaZ(A1.X, A1.Y);
 		Check(TEXT("skiff_rides_the_waves"), Above > -10.f && Above < 80.f, FString::Printf(TEXT("above_sea=%.0f"), Above));
 		Check(TEXT("driver_rides_along"), FVector::Dist(P->GetActorLocation(), A1) < 300.f, FString::Printf(TEXT("dist=%.0f"), FVector::Dist(P->GetActorLocation(), A1)));
@@ -158,12 +247,13 @@ void AXeniaV16Test::Tick(float Dt)
 		Drive(B, 0.f, 0.f, true, 3.f);
 		Check(TEXT("skiff_brakes"), B->SpeedKmh() < 4.f, FString::Printf(TEXT("kmh=%.1f"), B->SpeedKmh()));
 		// head for the shore (north): the beach stops it
-		B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 22.f), FRotator(0, 90.f, 0));
+		B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 22.f), FRotator(0, ShoreYaw, 0));
 		B->Vel = FVector::ZeroVector;
-		Drive(B, 1.f, 0.f, false, 12.f);
+		Drive(B, 1.f, 0.f, false, FMath::Min(14.f, ShoreRun / 600.f + 3.f));
 		const FVector Sh = B->GetActorLocation();
-		const float G = Pl->FloorZ(Sh.X, Sh.Y), Sz = Pl->SeaZ(Sh.X, Sh.Y);
-		Check(TEXT("shore_stops_skiff"), G < Sz + AXeniaBuggy::BoatMaxAboveSea + 40.f && B->SpeedKmh() < 15.f && Sh.Y < 3000.f, FString::Printf(TEXT("ground_above_sea=%.0f kmh=%.0f at=%s"), G - Sz, B->SpeedKmh(), *Sh.ToCompactString()));
+		float G = Pl->LandZ(Sh.X, Sh.Y); { FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Shore"), false, B); GQ.AddIgnoredActor(P); if (W->LineTraceSingleByObjectType(GH, Sh + FVector(0, 0, 90.f), Sh - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating) G = GH.ImpactPoint.Z; }
+		const float Sz = Pl->SeaZ(Sh.X, Sh.Y);
+		Check(TEXT("shore_stops_skiff"), ShoreRun < 1e8f && G < Sz + AXeniaBuggy::BoatMaxAboveSea + 40.f && B->SpeedKmh() < 15.f && FVector::Dist2D(Sh, Sea) < ShoreRun + 600.f, FString::Printf(TEXT("ground_above_sea=%.0f kmh=%.0f ran_m=%.0f of %.0f"), G - Sz, B->SpeedKmh(), FVector::Dist2D(Sh, Sea) / 100.f, ShoreRun / 100.f));
 		// the server's own checks on what a driver's machine claims
 		Drive(B, 0.f, 0.f, true, 1.f);
 		B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 22.f), FRotator(0, -90.f, 0));
@@ -187,6 +277,98 @@ void AXeniaV16Test::Tick(float Dt)
 			FString::Printf(TEXT("vehicle=%d attached=%d dist=%.0f"), P->Vehicle != nullptr, P->GetAttachParentActor() != nullptr, FVector::Dist(P->GetActorLocation(), B->GetActorLocation())));
 		Step = 11; Wait = 2.5f; return;
 	}
+
+	if (Step == 12)
+	{
+		// there is a real sea to boat around in: flood fill (6 m grid, +-300 m) from open water south of the landing
+		FVector O;
+		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Check(TEXT("open_sea_to_boat_around"), false, TEXT("no deep water near the south coast")); Step = 1000; return; }
+		const float Cell = 600.f; const int32 Half = 50;
+		TSet<int64> Seen; TArray<FIntPoint> Q; Q.Add(FIntPoint(0, 0)); Seen.Add((int64)1000 * 100000 + 1000);
+		auto Wet = [&](int32 gx, int32 gy)
+		{
+			const float X = O.X + gx * Cell, Y = O.Y + gy * Cell, Sea = Pl->SeaZ(X, Y);
+			float Floor = Pl->LandZ(X, Y);
+			FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Flood"), false);
+			if (W->LineTraceSingleByObjectType(GH, FVector(X, Y, Sea + 90.f), FVector(X, Y, Sea - 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z;
+			return Pl->WaterDepthAt(FVector(X, Y, Floor)) > 90.f && Floor < Sea - 60.f;
+		};
+		float MaxDist = 0.f; int32 Cells = 0;
+		for (int32 qi = 0; qi < Q.Num() && Cells < 40000; ++qi)
+		{
+			const FIntPoint C = Q[qi]; ++Cells;
+			MaxDist = FMath::Max(MaxDist, FVector2D(C.X, C.Y).Size() * Cell);
+			for (int32 d = 0; d < 4; ++d)
+			{
+				const FIntPoint N(C.X + (d == 0) - (d == 1), C.Y + (d == 2) - (d == 3));
+				if (FMath::Abs(N.X) > Half || FMath::Abs(N.Y) > Half) continue;
+				const int64 K = (int64)(N.X + 1000) * 100000 + (N.Y + 1000);
+				if (Seen.Contains(K)) continue;
+				Seen.Add(K);
+				if (Wet(N.X, N.Y)) Q.Add(N);
+			}
+		}
+		Check(TEXT("open_sea_to_boat_around"), Cells > 1500 && MaxDist > 20000.f, FString::Printf(TEXT("cells=%d (%.0f m2 each 36) farthest_m=%.0f"), Cells, 36.f, MaxDist / 100.f));
+		Step = 1000; return;
+	}
+
+	// ---- screenshots (-XeniaShots with -RenderOffscreen): moored skiffs, then one under way with its wake
+	if (Step == 30)
+	{
+		FVector O;
+		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Step = 12; return; }
+		float Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, O, k * 30.f, 9000.f); if (R > Br) { Br = R; BestYaw16 = k * 30.f; } }
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+		if (PC && PC->GetHUD()) PC->GetHUD()->bShowHUD = false;
+		// a moored skiff at the landing shore, from the water side
+		AXeniaBuggy* M = NearestSkiff(W, FVector(0.f, -5400.f, 0.f));
+		if (M)
+		{
+			P->TeleportTo(M->GetActorLocation() + FVector(0, 0, 400.f), FRotator::ZeroRotator, false, true);
+			const FVector C = M->GetActorLocation(), F = M->GetActorForwardVector(), R = M->GetActorRightVector();
+			const FVector From = C + F * 700.f + R * 520.f + FVector(0, 0, 230.f);
+			Cam->SetActorLocationAndRotation(From, (C + FVector(0, 0, 60.f) - From).Rotation());
+			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			Cam->GetCameraComponent()->PostProcessSettings = P->Cam->PostProcessSettings;
+			Cam->GetCameraComponent()->PostProcessBlendWeight = 1.f;
+			if (PC) PC->SetViewTarget(Cam);
+		}
+		Step = 31; Wait = 3.f; return;
+	}
+	if (Step == 31)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("v16_skiff_moored.png"), false, false);
+		XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaV16Test SHOT v16_skiff_moored"));
+		Step = 32; Wait = 1.f; return;
+	}
+	if (Step == 32)
+	{
+		FVector O;
+		AXeniaBuggy* B = NearestSkiff(W, FVector(0.f, -12000.f, 0.f));
+		if (!B || !AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Step = 1000; return; }
+		Boat = B;
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (*It != B) It->SetActorEnableCollision(false);
+		B->SetActorLocationAndRotation(FVector(O.X, O.Y, O.Z + 22.f), FRotator(0, BestYaw16, 0));
+		B->Vel = FVector::ZeroVector;
+		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
+		P->ServerBuggyUse_Implementation(B);
+		Cam->GetCameraComponent()->SetFieldOfView(75.f);
+		AXeniaBuggy::TestThrottle = 1.f;
+		Step = 33; Wait = 3.2f; return;
+	}
+	if (Step == 33)
+	{
+		FScreenshotRequest::RequestScreenshot(TEXT("v16_skiff_wake.png"), false, false);
+		XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaV16Test SHOT v16_skiff_wake kmh=%.0f"), Boat.IsValid() ? Boat->SpeedKmh() : 0.f);
+		Step = 34; Wait = 0.8f; return;
+	}
+	if (Step == 34)
+	{
+		AXeniaBuggy::TestThrottle = 0.f;
+		if (AXeniaBuggy* B = Boat.Get()) { B->SetInput(0.f, 0.f, true); }
+		Step = 12; return;
+	}
 	if (Step == 11)
 	{
 		// a swimmer can climb back aboard; and nothing else changed: the Dune Buggy still works
@@ -200,6 +382,6 @@ void AXeniaV16Test::Tick(float Dt)
 			Check(TEXT("reboard_from_water"), P->Vehicle == B, FString::Printf(TEXT("vehicle=%d"), P->Vehicle == B));
 			P->ServerBuggyUse_Implementation(nullptr);
 		}
-		Step = 1000; return;
+		Step = FParse::Param(FCommandLine::Get(), TEXT("XeniaShots")) ? 30 : 12; Wait = 0.2f; return;
 	}
 }

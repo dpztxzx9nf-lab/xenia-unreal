@@ -19,6 +19,9 @@ private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
 	int32 Step = 0, Pass = 0, Fail = 0;
 	float T = 0.f, Wait = 0.f, HpBefore = 0.f, FloorZ0 = 0.f;
+	FVector NetStart = FVector::ZeroVector;
+	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
+	float BestYaw16 = 0.f;
 	TWeakObjectPtr<class AXeniaRattler> Rat;
 	TWeakObjectPtr<class AXeniaBuggy> Boat;
 };

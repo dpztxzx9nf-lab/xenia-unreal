@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.15)
+HOW TO PLAY XENIA  (version 0.16)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -95,6 +95,10 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - SEA SKIFFS (v0.16): six boats are moored in open water south of the
+     landing and off the coastal regions (orange squares on the world map).
+     Wade or swim up and press E to get in. W/S throttle, A/D steer, Space
+     brakes, E gets you out. About 76 km/h; the beach stops it.
    - ANIMALS (v0.15): herds of Dunehorns, Glassbacks and Fen Striders graze
      all over the world (two herds near the landing). Get close, drive at
      them or shoot and the whole herd bolts. The STALKHORN (dark red, big

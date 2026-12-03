@@ -36,6 +36,16 @@ namespace
 		C->RegisterComponent();
 		return C;
 	}
+	// the ground a boat meets under (X, Y): the first solid thing below deck height (a trace starting inside something, like
+	// a cliff face above the hull, is ignored), else the planet's own seabed height
+	float KeelFloor(const UWorld* W, const AXeniaPlanet* Pl, const FVector& At, const AActor* Ignore, const AActor* Ignore2)
+	{
+		float Floor = Pl ? Pl->LandZ(At.X, At.Y) : -1e9f;
+		FHitResult GH; FCollisionQueryParams Q(TEXT("XeniaKeel"), false, Ignore);
+		if (Ignore2) Q.AddIgnoredActor(Ignore2);
+		if (W->LineTraceSingleByObjectType(GH, At + FVector(0, 0, 90.f), At - FVector(0, 0, 1500.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z;   // object type: other boats are not ground
+		return Floor;
+	}
 	UMaterialInstanceDynamic* PaintMat(UObject* Outer, const FLinearColor& C)
 	{
 		AXeniaAssetHub* Hub = AXeniaAssetHub::Get(Outer);
@@ -154,8 +164,16 @@ bool AXeniaBuggy::WaterSpotNear(const UWorld* W, const FVector2D& XY, float MinD
 		{
 			const float A = k * PI / 8.f + R * 0.0007f;
 			const FVector2D P = XY + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R;
-			const float G = Pl->FloorZ(P.X, P.Y);
-			if (Pl->WaterDepthAt(FVector(P.X, P.Y, G)) >= MinDepth) { Out = FVector(P.X, P.Y, Pl->SeaZ(P.X, P.Y)); return true; }
+			// the real keel clearance under the hull: the centre and four points round it must all be deep enough
+			const float Sea = Pl->SeaZ(P.X, P.Y);
+			float Shallow = 1e9f;
+			for (int32 j = 0; j < 5; ++j)
+			{
+				const FVector Q = FVector(P.X, P.Y, Sea) + (j ? FRotator(0, j * 90.f, 0).Vector() * 280.f : FVector::ZeroVector);
+				const float Floor = KeelFloor(W, Pl, Q, nullptr, nullptr);
+				Shallow = FMath::Min(Shallow, Pl->WaterDepthAt(FVector(Q.X, Q.Y, Floor)));
+			}
+			if (Shallow >= MinDepth) { Out = FVector(P.X, P.Y, Sea); return true; }
 		}
 	return false;
 }
@@ -171,8 +189,7 @@ void AXeniaBuggy::SimulateBoat(float Dt)
 	FCollisionQueryParams Q(TEXT("XeniaBoat"), false, this);
 	if (Driver) Q.AddIgnoredActor(Driver);
 	// what is under the keel
-	float GroundZ = Pl ? Pl->LandZ(L.X, L.Y) : -1e9f;
-	{ FHitResult GH; if (W->LineTraceSingleByChannel(GH, L + FVector(0, 0, 300.f), L - FVector(0, 0, 1500.f), ECC_WorldStatic, Q)) GroundZ = GH.ImpactPoint.Z; }
+	const float GroundZ = KeelFloor(W, Pl, L, this, Driver);
 	const float SeaZ = Pl ? Pl->SeaZ(L.X, L.Y) : 0.f;
 	bFloating = GroundZ < SeaZ - 45.f;
 	const float Top = bFloating ? BoatSpeed : BoatBeached;
@@ -196,6 +213,7 @@ void AXeniaBuggy::SimulateBoat(float Dt)
 	{
 		const FVector N = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
 		const float Into = FVector::DotProduct(H, N);
+		{ static int32 Dbg = 0; if (Dbg++ < 6) UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBoat bump actor=%s comp=%s at=%s normal=%s boat=%s"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *L.ToCompactString()); }
 		if (Into < 0.f) H -= N * Into * 1.2f;
 		H *= 0.55f; Fv *= 0.55f;
 		NewL = FVector(Hit.Location.X, Hit.Location.Y, L.Z) + N * 5.f + H * Dt;
@@ -203,9 +221,8 @@ void AXeniaBuggy::SimulateBoat(float Dt)
 	// the shore: it will not climb the beach (the server refuses the same thing)
 	if (Pl)
 	{
-		float NG = Pl->LandZ(NewL.X, NewL.Y);
-		FHitResult GH; if (W->LineTraceSingleByChannel(GH, NewL + FVector(0, 0, 300.f), NewL - FVector(0, 0, 1500.f), ECC_WorldStatic, Q)) NG = GH.ImpactPoint.Z;
-		if (NG > Pl->SeaZ(NewL.X, NewL.Y) + BoatMaxAboveSea) { NewL = L; H *= 0.2f; Fv *= 0.2f; }
+		const float NG = KeelFloor(W, Pl, NewL, this, Driver);
+		if (NG > Pl->SeaZ(NewL.X, NewL.Y) + BoatMaxAboveSea) { static int32 Dbg2 = 0; if (Dbg2++ < 4) UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBoat shore ng=%.0f sea=%.0f at=%s"), NG, Pl->SeaZ(NewL.X, NewL.Y), *NewL.ToCompactString()); NewL = L; H *= 0.2f; Fv *= 0.2f; }
 	}
 	NewL.X = FMath::Clamp(NewL.X, -XeniaWorld::WorldHalf + 1500.f, XeniaWorld::WorldHalf - 1500.f);
 	NewL.Y = FMath::Clamp(NewL.Y, -XeniaWorld::WorldHalf + 1500.f, XeniaWorld::WorldHalf - 1500.f);
@@ -327,7 +344,7 @@ void AXeniaBuggy::ServerSync_Implementation(FVector_NetQuantize10 Loc, float Yaw
 		if (Pl)
 		{
 			const float Sea = Pl->SeaZ(L.X, L.Y);
-			if (Pl->FloorZ(L.X, L.Y) > Sea + BoatMaxAboveSea + 60.f) { UE_LOG(LogXeniaBuggy, Warning, TEXT("XeniaBuggy reject boat sync on land at=%s"), *L.ToCompactString()); L = GetActorLocation(); }
+			if (KeelFloor(GetWorld(), Pl, L, this, Driver) > Sea + BoatMaxAboveSea + 60.f) { UE_LOG(LogXeniaBuggy, Warning, TEXT("XeniaBuggy reject boat sync on land at=%s"), *L.ToCompactString()); L = GetActorLocation(); }
 			L.Z = FMath::Clamp(L.Z, Sea - 40.f, Sea + 160.f);
 		}
 	}
