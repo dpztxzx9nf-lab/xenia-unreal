@@ -3,6 +3,7 @@
 #include "XeniaPlanet.h"
 #include "XeniaPhysics.h"
 #include "XeniaVoxels.h"
+#include "ProceduralMeshComponent.h"
 #include "XeniaLoot.h"
 #include "XeniaTypes.h"
 #include "XeniaSettings.h"
