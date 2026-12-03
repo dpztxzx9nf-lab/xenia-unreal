@@ -197,7 +197,7 @@ void AXeniaV16Test::Tick(float Dt)
 		int32 N = 0, Wet = 0, AtSea = 0; float MinDepth = 1e9f;
 		for (TActorIterator<AXeniaBuggy> It(W); It; ++It)
 		{
-			if (!It->Craft == 1) continue;
+			if (It->Craft != 1) continue;
 			++N;
 			const FVector L = It->GetActorLocation();
 			float Floor = Pl->LandZ(L.X, L.Y);
@@ -373,7 +373,7 @@ void AXeniaV16Test::Tick(float Dt)
 	{
 		// a swimmer can climb back aboard; and nothing else changed: the Dune Buggy still works
 		AXeniaBuggy* B = Boat.Get();
-		int32 Buggies = 0; for (TActorIterator<AXeniaBuggy> It(W); It; ++It) Buggies += !It->Craft == 1;
+		int32 Buggies = 0; for (TActorIterator<AXeniaBuggy> It(W); It; ++It) Buggies += (It->Craft == 0);
 		Check(TEXT("buggies_still_there"), Buggies >= 12, FString::Printf(TEXT("buggies=%d"), Buggies));
 		if (B)
 		{
