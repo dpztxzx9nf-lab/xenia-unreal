@@ -662,6 +662,7 @@ void AXeniaPlayerController::XWarp(const FString& Where)
 	const FVector Dest(To.X, To.Y, Z + 150.f);
 	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) V->EnsureLoadedAround(Dest, 4000.f);
 	Pw->TeleportTo(Dest, Pw->GetActorRotation());
+	SetControlRotation(FRotator(-8.f, GetControlRotation().Yaw, 0.f));   // level the view after a warp
 	UE_LOG(LogTemp, Log, TEXT("XeniaWarp %s -> %s"), *Where, *Dest.ToCompactString());
 	ClientMessage(FString::Printf(TEXT("Warped to %s (%.0f, %.0f m)"), *Where, Dest.X / 100.f, Dest.Y / 100.f));
 #endif

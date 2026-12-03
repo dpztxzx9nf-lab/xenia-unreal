@@ -526,13 +526,15 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.5f; C.G /= 1.5f; C.B /= 1.5f; return C; };
 		if (M == Dirt) { Col = XeniaWorld::Palette(Wp.X, Wp.Y); if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, MatCol(Stone) * 1.3f, 0.55f); }
 		else if (M == Sand) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Sand), 0.3f);
-		else Col = MatCol(M) * (M >= Ferrite && M <= Voidstone ? 1.5f : 1.1f);
+		// v0.23 playtest: exposed ore read as neon cyan diamonds. Ore is a mineral vein in the rock: stone with a tint.
+		else if (M >= Ferrite && M <= Voidstone) Col = FMath::Lerp(MatCol(Stone) * 1.1f, MatCol(M), 0.3f);
+		else Col = MatCol(M) * 1.1f;
 		Col.A = 1.f;
 		if (Pl)
 		{
 			const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
 			if (Wp.Z < Sea - 30.f) { Col = Col * 0.55f; Col.A = 0.3f; }
-			else if (Wp.Z < Sea + 120.f) Col.A = 0.6f;
+			else if (Wp.Z < Sea + 25.f) Col.A = 0.75f;   // only the real wet edge gets a sheen
 		}
 		Slot = Verts.Add(P);
 		Norms.Add(Nn);
@@ -754,7 +756,7 @@ static void AddGroundPatch(const AXeniaVoxelField* F, FGroundBuild& B, int32 X0,
 			{
 				const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
 				if (Wp.Z < Sea - 30.f) { Col = Col * 0.55f; Col.A = 0.3f; }
-				else if (Wp.Z < Sea + 120.f) Col.A = 0.6f;
+				else if (Wp.Z < Sea + 25.f) Col.A = 0.75f;   // only the real wet edge gets a sheen
 			}
 			B.V.Add(Wp - ActorLoc); B.N.Add(Nn); B.UV.Add(FVector2D(Wp.X / 400.f, Wp.Y / 400.f)); B.C.Add(Col);
 			B.Tn.Add(FProcMeshTangent(FVector::CrossProduct(Nn, FVector(0, 1, 0)).GetSafeNormal(), false));

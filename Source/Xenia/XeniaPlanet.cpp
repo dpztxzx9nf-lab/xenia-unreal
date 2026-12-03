@@ -487,8 +487,8 @@ void AXeniaPlanet::BuildFlora()
 		return H;
 	};
 	UHierarchicalInstancedStaticMeshComponent* Brush = Make(TEXT("Emberbrush"), Hub->Sphere, FLinearColor(0.86f, 0.32f, 0.1f), false, false, XeniaObj::K_Plant);
-	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Cone, FLinearColor(0.16f, 0.36f, 0.34f), false, true, XeniaObj::K_Tree, 40000.f, true);
-	UHierarchicalInstancedStaticMeshComponent* Reed = Make(TEXT("GlassReed"), Hub->Cone, FLinearColor(0.25f, 0.85f, 1.f), true, false, XeniaObj::K_Crystal);
+	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Sphere, FLinearColor(0.2f, 0.36f, 0.22f), false, true, XeniaObj::K_Tree, 40000.f, true);   // v0.23: rounded spindle trees, not black spikes
+	UHierarchicalInstancedStaticMeshComponent* Reed = Make(TEXT("GlassReed"), Hub->Cone, FLinearColor(0.42f, 0.62f, 0.6f), false, false, XeniaObj::K_Crystal);   // v0.23: muted, not neon
 	UHierarchicalInstancedStaticMeshComponent* Stones = Hub->Rocks.Num() ? Make(TEXT("LooseRock"), Hub->Rocks[0].Get(), FLinearColor(0.5f, 0.38f, 0.3f), false, true, XeniaObj::K_Rock, 30000.f) : nullptr;
 	struct FD { float Brush, Tree, Reed, Rock; };
 	auto Dens = [](EXeniaBiome K) -> FD
@@ -520,7 +520,7 @@ void AXeniaPlanet::BuildFlora()
 		float Acc = D.Brush;
 		if (Roll < Acc) { const float S = FMath::Lerp(1.1f, 2.4f, S1); Brush->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 20.f * S), FVector(S, S * FMath::Lerp(0.8f, 1.2f, S2), S * 0.6f)), true); ++N[0]; return; }
 		Acc += D.Tree;
-		if (Roll < Acc) { const float S = FMath::Lerp(0.9f, 1.6f, S1), Hh = FMath::Lerp(3.5f, 7.f, S2); Tree->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 20.f), FVector(S, S, Hh)), true); ++N[1]; return; }
+		if (Roll < Acc) { const float S = FMath::Lerp(0.9f, 1.6f, S1), Hh = FMath::Lerp(3.5f, 7.f, S2); Tree->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 40.f), FVector(S * 1.15f, S * 1.15f, Hh)), true); ++N[1]; return; }
 		Acc += D.Reed;
 		if (Roll < Acc) { const float Hh = FMath::Lerp(1.4f, 3.2f, S1); Reed->AddInstance(FTransform(FRotator(S2 * 12.f - 6.f, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 10.f), FVector(0.22f, 0.22f, Hh)), true); ++N[2]; return; }
 		Acc += D.Rock;

@@ -1066,7 +1066,8 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 	if (bOn)
 	{
 		Lamp->SetWorldRotation(bLocal ? AimRotation() : GetBaseAimRotation());
-		Lamp->SetIntensity(90000.f);
+		// v0.23 playtest: in daylight the lamp was a blown-out disc on the sand; it only needs to be strong in the dark
+		Lamp->SetIntensity(FMath::Lerp(12000.f, 90000.f, FMath::Max(XeniaCaves::DarkOf(GetWorld()), bLocal ? CaveT : 0.f)));
 		const bool bShadow = bLocal && IsPlayerControlled();
 		if (Lamp->CastShadows != bShadow) Lamp->SetCastShadows(bShadow);
 	}
@@ -1455,6 +1456,22 @@ void AXeniaCharacter::Tick(float Dt)
 		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, Vehicle ? 820.f : FMath::Lerp(bAiming() ? 300.f : 380.f, 165.f, A), Dt, Vehicle ? 4.f : 12.f);
 		Boom->SocketOffset = Vehicle ? FVector(0, 0, 170) : FMath::Lerp(FVector(0, 70, 60), FVector(0, 58, 66), A);
 		Boom->CameraLagSpeed = FMath::Lerp(16.f, 40.f, A);
+		// v0.23 playtest: the camera ended up inside landing rocks (their simple collision is smaller than the rock).
+		// Check the real (complex) shape of static scenery between the shoulder and the camera and pull in before it.
+		if (!Vehicle)
+		{
+			const FVector From = Boom->GetComponentLocation() + GetActorRotation().RotateVector(FVector(0, 0, 40));
+			const FVector To = Cam->GetComponentLocation();
+			FHitResult CH;
+			FCollisionQueryParams CQ(SCENE_QUERY_STAT(XeniaCamClip), true, this);
+			if (GetWorld()->SweepSingleByObjectType(CH, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(14.f), CQ))
+			{
+				const float Dh = FVector::Dist(From, CH.Location);
+				Boom->TargetArmLength = FMath::Min(Boom->TargetArmLength, FMath::Max(60.f, Dh - 30.f));
+				Boom->bEnableCameraLag = false;   // lag would carry the camera back into the rock
+			}
+			else Boom->bEnableCameraLag = true;
+		}
 		{
 			const float Punch = XeniaSettings::MotionAndShake() ? FovPunch * 2.5f : 0.f;
 			const float Base = FMath::FInterpTo(Cam->FieldOfView + FovPunchApplied, AimFov(), Dt, 14.f);
