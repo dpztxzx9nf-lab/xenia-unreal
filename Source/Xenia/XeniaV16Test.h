@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "XeniaTestSeq.h"
 #include "GameFramework/Actor.h"
 #include "XeniaV16Test.generated.h"
 
@@ -19,6 +20,7 @@ private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
 	int32 Step = 0, Pass = 0, Fail = 0;
 	float T = 0.f, Wait = 0.f, HpBefore = 0.f, FloorZ0 = 0.f;
+	FXeniaSeq Seq;
 	FVector NetStart = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
 	float BestYaw16 = 0.f;

@@ -59,12 +59,25 @@ public:
 	void Simulate(float Dt);
 	void SimulateBoat(float Dt);
 	FVector Vel = FVector::ZeroVector;
+	// v0.21 Chaos: who simulates, and test hooks that drive through the real physics over time
+	bool ShouldSimulate() const;
+	void StopDead();
+	void TestDrive(float Throttle, float Steer, bool bBrake, float Secs);
+	bool IsSimulating() const;
 
 private:
 	void Build();
 	void BuildBoat();
 	void BuildDart();
 	void SettleOnGround();
+	void SetupBody(bool bSim);
+	UFUNCTION() void OnBoxHit(UPrimitiveComponent* Me, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit);
+	FVector NetLoc = FVector::ZeroVector, NetVel = FVector::ZeroVector, PrevVel = FVector::ZeroVector;
+	FRotator NetRot = FRotator::ZeroRotator;
+	FVector Anchor = FVector::ZeroVector;
+	float NetAge = 0.f, DbgT = 0.f, ParkT = 0.f, TestT = 0.f, TestTh = 0.f, TestSt = 0.f, FlipT = 0.f;
+	float Comp[4] = { 0.f, 0.f, 0.f, 0.f };
+	bool bNet = false, bTestBr = false;
 	UPROPERTY() TObjectPtr<UBoxComponent> Box;
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Wheels;

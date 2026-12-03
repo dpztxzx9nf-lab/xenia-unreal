@@ -5,6 +5,9 @@
 #include "XeniaFX.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "XeniaPhysics.h"
+#include "XeniaPlanet.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -16,8 +19,23 @@ AXeniaLootDrop::AXeniaLootDrop()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	bReplicates = true;
-	SetReplicateMovement(false);
-	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	// v0.21: a drop is a real body: it falls, slides, settles on slopes and floats on the sea (server simulates)
+	SetReplicateMovement(true);
+	SetNetUpdateFrequency(10.f);
+	UBoxComponent* B = CreateDefaultSubobject<UBoxComponent>(TEXT("Body"));
+	B->SetBoxExtent(FVector(30.f, 30.f, 12.f));
+	B->SetCollisionObjectType(ECC_WorldDynamic);   // the level's own meshes block WorldDynamic bodies (as they do the vehicles)
+	B->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	B->SetCollisionResponseToAllChannels(ECR_Block);
+	B->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);      // walk over it, never shoved
+	B->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	B->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+	B->SetCanEverAffectNavigation(false);
+	B->BodyInstance.bLockXRotation = true; B->BodyInstance.bLockYRotation = true; B->BodyInstance.bLockZRotation = true;
+	B->BodyInstance.DOFMode = EDOFMode::SixDOF;   // the light pillar stays upright
+	B->SetIsReplicated(true);
+	Body = B;
+	RootComponent = B;
 	Pivot = CreateDefaultSubobject<USceneComponent>(TEXT("Pivot"));
 	Pivot->SetupAttachment(RootComponent);
 	GunMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("GunMesh"));
@@ -47,7 +65,18 @@ void AXeniaLootDrop::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(AXeniaLootDrop, ItemCount);
 }
 
-void AXeniaLootDrop::BeginPlay() { Super::BeginPlay(); Build(); }
+void AXeniaLootDrop::BeginPlay()
+{
+	Super::BeginPlay();
+	Build();
+	if (HasAuthority() && Body)
+	{
+		XeniaPhysics::ApplyMaterial(Body, XeniaPhysics::PM_Wood, 60.f * 60.f * 24.f * 0.25f);   // a light case: ~5 kg, floats
+		Body->SetSimulatePhysics(true);
+		Body->SetEnableGravity(false);
+		Body->SetPhysicsLinearVelocity(FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), 220.f));   // a little pop out of the corpse
+	}
+}
 void AXeniaLootDrop::OnRep_Gun() { bBuilt = false; Build(); }
 
 void AXeniaLootDrop::Build()
@@ -92,6 +121,16 @@ void AXeniaLootDrop::Tick(float Dt)
 	// a listen-server host still has the second player's instanced drop in its world: hide it locally
 	const bool bMine = !For || For->IsLocallyControlled();
 	if (bMine != !IsHidden()) SetActorHiddenInGame(!bMine);
+	if (HasAuthority() && Body && Body->IsSimulatingPhysics())
+	{
+		XeniaPhysics::ApplyBodyForces(Body, Body->GetComponentLocation(), 15.f, Dt, 0.55f);
+		const FVector BL = Body->GetComponentLocation();
+		const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
+		const bool bWet = Pl && Pl->WaterDepthAt(BL) > 0.f;
+		// at rest on dry ground for half a second: sleep (in the water it keeps bobbing)
+		if (!bWet && T > 1.f && Body->GetPhysicsLinearVelocity().SizeSquared() < 15.f * 15.f) { StillT += Dt; if (StillT > 0.5f) Body->PutRigidBodyToSleep(); } else StillT = 0.f;
+		if (Pl && BL.Z < Pl->LandZ(BL.X, BL.Y) - 5000.f) { UE_LOG(LogXeniaLoot, Warning, TEXT("XeniaLoot fell out of the world at=%s"), *BL.ToCompactString()); Destroy(); return; }
+	}
 	if (!HasAuthority() || PickT > 0.f) return;
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
 	{
@@ -192,3 +231,5 @@ void AXeniaLootDrop::DropItemFor(UWorld* W, const FVector& Loc, float Chance, co
 		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot item drop why=%s item=%s for=%s"), Why, Xenia::ItemName(K), *H->DisplayName());
 	}
 }
+
+bool AXeniaLootDrop::IsSettled() const { return Body && (!Body->IsSimulatingPhysics() || !Body->IsAnyRigidBodyAwake() || Body->GetPhysicsLinearVelocity().Size() < 20.f); }

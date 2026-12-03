@@ -1,5 +1,6 @@
 #pragma once
 #include "CoreMinimal.h"
+#include "XeniaTestSeq.h"
 #include "GameFramework/Actor.h"
 #include "XeniaV14Test.generated.h"
 
@@ -20,6 +21,7 @@ private:
 	int32 Step = 0, Pass = 0, Fail = 0, Shot = 0;
 	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
 	float T = 0.f, Wait = 0.f;
+	FXeniaSeq Seq;
 	FVector Home = FVector::ZeroVector, NetStart = FVector::ZeroVector;
 	TWeakObjectPtr<class AXeniaBuggy> NetB;
 };

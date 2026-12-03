@@ -215,7 +215,7 @@ void AXeniaDebris::Tick(float Dt)
 		Destroy();
 		return;
 	}
-	if (YieldTier >= 0 && Mesh && Life < 89.4f)   // short grace so the burst can scatter first
+	if (YieldTier >= 0 && Mesh && Life < 89.f)   // a second of grace so the burst can scatter first
 	{
 		const FVector Loc = Mesh->GetComponentLocation();
 		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)

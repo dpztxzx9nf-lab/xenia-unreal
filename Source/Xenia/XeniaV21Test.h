@@ -25,5 +25,7 @@ private:
 	// v0.21 world objects
 	TWeakObjectPtr<class UInstancedStaticMeshComponent> ObjC;
 	int32 ObjI = -1, Ore0 = 0;
-	FVector ObjAt = FVector::ZeroVector;
+	FVector ObjAt = FVector::ZeroVector, LootGround = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> LootA, LootB;
+	int32 ChunkTries = 0;
 };

@@ -11,6 +11,7 @@ class XENIA_API AXeniaLootDrop : public AActor
 {
 	GENERATED_BODY()
 public:
+	bool IsSettled() const;
 	AXeniaLootDrop();
 	virtual void BeginPlay() override;
 	virtual void Tick(float Dt) override;
@@ -30,10 +31,11 @@ public:
 private:
 	UFUNCTION() void OnRep_Gun();
 	void Build();
+	UPROPERTY() TObjectPtr<class UBoxComponent> Body;
 	UPROPERTY() TObjectPtr<USceneComponent> Pivot;
 	UPROPERTY() TObjectPtr<class UStaticMeshComponent> GunMesh;
 	UPROPERTY() TObjectPtr<class UStaticMeshComponent> Pillar;
 	UPROPERTY() TObjectPtr<class UPointLightComponent> Light;
-	float T = 0.f, PickT = 0.6f;
+	float T = 0.f, PickT = 0.6f, StillT = 0.f;
 	bool bBuilt = false;
 };

@@ -15,6 +15,7 @@
 #include "XeniaGameState.h"
 #include "XeniaPhysics.h"
 #include "XeniaSave.h"
+#include "XeniaLoot.h"
 #include "Components/InstancedStaticMeshComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaTest21, Log, All);
@@ -278,7 +279,7 @@ void AXeniaV21Test::Tick(float Dt)
 			FString::Printf(TEXT("hits=%d hp %.0f->%.0f ore %d->%d"), Hits, Hp0, Hp1, Ore0, OreSum()));
 		// finish it with the beam: it breaks, disappears and drops chunks
 		if (C && O) O->Damage(C, ObjI, 100000.f, P, true, ObjAt, FVector::UpVector);
-		Step = 32; Wait = 0.8f; return;
+		Step = 32; Wait = 0.4f; return;
 	}
 	if (Step == 32)
 	{
@@ -295,6 +296,12 @@ void AXeniaV21Test::Tick(float Dt)
 	}
 	if (Step == 33)
 	{
+		if (OreSum() <= Ore0 && ChunkTries++ < 10)
+		{
+			// a chunk can still be tumbling down the slope: walk onto it again
+			for (TActorIterator<AXeniaDebris> It(GetWorld()); It; ++It) if (It->YieldTier >= 0) { P->TeleportTo(It->GetActorLocation() + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true); break; }
+			Wait = 0.3f; return;
+		}
 		Check(TEXT("chunk_pickup"), OreSum() > Ore0, FString::Printf(TEXT("ore %d->%d"), Ore0, OreSum()));
 		// a plant is harvested, a tree is felled by gunfire, a site wall is broken by a blast
 		int32 Ok = 0; FString D;
@@ -335,6 +342,39 @@ void AXeniaV21Test::Tick(float Dt)
 		FTransform Tr; if (C) C->GetInstanceTransform(ObjI, Tr, true);
 		Check(TEXT("regrows"), O && O->NumChanged() == 0 && C && !O->IsGone(C, ObjI) && FVector::Dist(Tr.GetLocation(), ObjAt) < 5.f,
 			FString::Printf(TEXT("changed=%d z=%.0f"), O ? O->NumChanged() : -1, Tr.GetLocation().Z));
+		// loot is a real body: dropped from 4 m it falls and settles on the ground; over the sea it floats
+		const AXeniaPlanet* Pz = AXeniaPlanet::Get(GetWorld());
+		if (!Pz) { Step = 1000; return; }
+		FVector Land = Pz->DryLandNear(FVector2D(6000.f, 6000.f), 100.f);
+		{
+			// the real ground (the landing basin is a sculpted mesh, not the analytic height)
+			FHitResult GH; FCollisionQueryParams GQ(TEXT("V21LootGround"), false, P);
+			if (GetWorld()->LineTraceSingleByChannel(GH, Land + FVector(0, 0, 8000.f), Land - FVector(0, 0, 8000.f), ECC_WorldStatic, GQ)) Land = GH.ImpactPoint;
+		}
+		const FVector SeaAt(0.f, -150000.f, Pz->SeaZ(0.f, -150000.f));
+		LootGround = Land;
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		LootA = GetWorld()->SpawnActor<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), Land + FVector(0, 0, 400.f), FRotator::ZeroRotator, SP);
+		LootB = GetWorld()->SpawnActor<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), SeaAt + FVector(0, 0, 300.f), FRotator::ZeroRotator, SP);
+		Step = 35; Wait = 5.f; return;
+	}
+	if (Step == 35)
+	{
+		const AXeniaPlanet* Pz = AXeniaPlanet::Get(GetWorld());
+		AXeniaLootDrop* A = Cast<AXeniaLootDrop>(LootA.Get());
+		AXeniaLootDrop* B = Cast<AXeniaLootDrop>(LootB.Get());
+		float Gap = 9999.f;
+		if (A)
+		{
+			FHitResult GH; FCollisionQueryParams GQ(TEXT("V21Loot"), false, A);
+			const FVector L = A->GetActorLocation();
+			if (GetWorld()->LineTraceSingleByChannel(GH, L + FVector(0, 0, 200.f), L - FVector(0, 0, 3000.f), ECC_WorldStatic, GQ)) Gap = L.Z - GH.ImpactPoint.Z;
+		}
+		Check(TEXT("loot_falls_and_settles"), A && Gap > -5.f && Gap < 60.f && A->IsSettled(), FString::Printf(TEXT("gap=%.0f settled=%d dropped=%.0f land=%s"), Gap, A && A->IsSettled() ? 1 : 0, A ? LootGround.Z + 400.f - A->GetActorLocation().Z : -1.f, *LootGround.ToCompactString()));
+		const float Above = B && Pz ? B->GetActorLocation().Z - Pz->SeaZ(B->GetActorLocation().X, B->GetActorLocation().Y) : -9999.f;
+		Check(TEXT("loot_floats_on_sea"), B && Above > -40.f && Above < 60.f, FString::Printf(TEXT("above_sea=%.0f"), Above));
+		if (A) A->Destroy();
+		if (B) B->Destroy();
 		Step = 1000; return;
 	}
 	if (Step == 1000)
