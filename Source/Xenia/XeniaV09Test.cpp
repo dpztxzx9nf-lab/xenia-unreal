@@ -51,7 +51,7 @@ void AXeniaV09Test::Tick(float Dt)
 	{
 	case 0:
 	{
-		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.9")) == 0, Xenia::Version);
+		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.9.1")) == 0, Xenia::Version);
 		const FString Join = Xenia::ServerAddress();
 		Check(TEXT("join_host"), Join.Contains(TEXT("xenia.thinkcore.io")) && Join.Contains(TEXT("7777")), Join);
 		FString Api;

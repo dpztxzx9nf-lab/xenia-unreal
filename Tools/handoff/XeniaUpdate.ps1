@@ -1,9 +1,11 @@
 # Xenia automatic update. Xenia starts this script itself; nobody runs it by hand.
 #   -Mode Prefetch  (v0.8.1+) while you play: download the new release, check its SHA-256 against the release's
 #                   .sha256 file and unpack it next to your saves. Nothing in the game folder is touched.
-#   -Mode Apply     (v0.8.1+) when the server goes down for the update (or Xenia is on its menu): wait for Xenia to
-#                   close, swap the prefetched build into this folder and start Xenia again (it joins the server by itself).
-#   -Mode All       (default; what v0.7/v0.8 do) download + check + swap + start Xenia, in one go.
+#   -Mode Apply     (v0.8.1+) when the server goes down for the update (or Xenia is on its menu): close the running
+#                   game if it is still open, install the prefetched build into a staging folder, swap it in, and
+#                   start Xenia again with -XeniaRejoin so it joins by itself. A failed copy never relaunches (that
+#                   used to start a second copy of the still-running game).
+#   -Mode All       (default; what v0.7/v0.8 do) download + check + close + swap + start Xenia, in one go.
 # Your progress isn't in this folder (it's on the server and in %LOCALAPPDATA%\Xenia), so nothing of yours is touched.
 # Log: <saved folder>\Logs\XeniaUpdate.log  (usually %LOCALAPPDATA%\Xenia\Saved\Logs\XeniaUpdate.log)
 param(
@@ -45,6 +47,66 @@ $updRoot = Join-Path $SavedDir 'Update'
 $stage = Join-Path $updRoot "stage-$safeTag"      # holds x\ (the unpacked release) and ready.ok once it is downloaded and verified
 $ok = $false
 
+function Get-XeniaInstallProcesses {
+  Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Id -ne $PID -and $_.Path -and $_.Path.StartsWith($InstallDir + '\', [System.StringComparison]::OrdinalIgnoreCase)
+  }
+}
+
+# Close only Xenia processes that are running from this install folder. Graceful first, then forced after a timeout.
+function Stop-XeniaInstall {
+  $left = @(Get-XeniaInstallProcesses)
+  if ($left.Count -eq 0) { return }
+  Say ("closing {0} running process(es) in the install folder" -f $left.Count)
+  foreach ($p in $left) {
+    try { $p.CloseMainWindow() | Out-Null } catch {}
+  }
+  for ($i = 0; $i -lt 20 -and @(Get-XeniaInstallProcesses).Count -gt 0; $i++) { Start-Sleep 1 }
+  $left = @(Get-XeniaInstallProcesses)
+  if ($left.Count -gt 0) {
+    Say ("forcing close of {0} process(es) still running" -f $left.Count)
+    foreach ($p in $left) {
+      try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}
+    }
+    for ($i = 0; $i -lt 10 -and @(Get-XeniaInstallProcesses).Count -gt 0; $i++) { Start-Sleep 1 }
+  }
+  $left = @(Get-XeniaInstallProcesses)
+  if ($left.Count -gt 0) {
+    $ids = ($left | ForEach-Object { $_.Id }) -join ','
+    throw "the game is still running (pids $ids); will not copy over it"
+  }
+}
+
+function Install-Swap {
+  param([string]$Src)
+  $next = $InstallDir + '.next'
+  $prev = $InstallDir + '.prev'
+  if (Test-Path $next) { Remove-Item $next -Recurse -Force -ErrorAction SilentlyContinue }
+  New-Item -ItemType Directory -Force $next | Out-Null
+  foreach ($d in 'Engine', 'Xenia') {
+    if (Test-Path (Join-Path $Src $d)) {
+      robocopy (Join-Path $Src $d) (Join-Path $next $d) /MIR /XD Saved /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+      if ($LASTEXITCODE -ge 8) { throw "staging copy failed for $d (robocopy $LASTEXITCODE)" }
+    }
+  }
+  robocopy $Src $next /LEV:1 /R:2 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "staging copy failed (robocopy $LASTEXITCODE)" }
+  if (-not (Test-Path (Join-Path $next 'Xenia.exe'))) { throw 'staging folder has no Xenia.exe' }
+  # keep the player's Saved folder if one was sitting in the install dir
+  if ((Test-Path (Join-Path $InstallDir 'Saved')) -and -not (Test-Path (Join-Path $next 'Saved'))) {
+    Copy-Item (Join-Path $InstallDir 'Saved') (Join-Path $next 'Saved') -Recurse -ErrorAction SilentlyContinue
+  }
+  if (Test-Path $prev) { Remove-Item $prev -Recurse -Force -ErrorAction SilentlyContinue }
+  Rename-Item -LiteralPath $InstallDir -NewName (Split-Path $prev -Leaf)
+  try {
+    Rename-Item -LiteralPath $next -NewName (Split-Path $InstallDir -Leaf)
+  } catch {
+    try { Rename-Item -LiteralPath $prev -NewName (Split-Path $InstallDir -Leaf) } catch {}
+    throw "could not swap in the new build: $($_.Exception.Message)"
+  }
+  Remove-Item $prev -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # download + verify + unpack into $stage (skipped when this release is already staged and verified)
 function Prepare-Stage {
   $readyFile = Join-Path $stage 'ready.ok'
@@ -79,32 +141,27 @@ try {
   Prepare-Stage
   if ($Mode -eq 'Prefetch') { Say "prefetch done"; exit 0 }
   $src = (Get-ChildItem (Join-Path $stage 'x') -Recurse -Depth 2 -Filter 'Xenia.exe' | Select-Object -First 1).Directory.FullName
-  # wait for the game to close (it closes itself right after starting this)
   if ($WaitPid -gt 0) { try { Wait-Process -Id $WaitPid -Timeout 90 -ErrorAction SilentlyContinue } catch {} }
-  for ($i = 0; $i -lt 90 -and (Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.Path -and $_.Path.StartsWith($InstallDir + '\', 'OrdinalIgnoreCase') }); $i++) { Start-Sleep 1 }
-  # swap: the game's own folders are mirrored (old files go), top-level files are replaced; nothing else here is deleted
-  foreach ($d in 'Engine', 'Xenia') {
-    if (Test-Path (Join-Path $src $d)) {
-      robocopy (Join-Path $src $d) (Join-Path $InstallDir $d) /MIR /XD Saved /R:10 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
-      if ($LASTEXITCODE -ge 8) { throw "copy failed for $d (robocopy $LASTEXITCODE)" }
-    }
-  }
-  robocopy $src $InstallDir /LEV:1 /R:10 /W:2 /NFL /NDL /NJH /NJS /NP | Out-Null
-  if ($LASTEXITCODE -ge 8) { throw "copy failed (robocopy $LASTEXITCODE)" }
+  # the game usually closes itself; if it is still running, this script closes it (graceful, then forced)
+  Stop-XeniaInstall
+  Install-Swap -Src $src
   Say "installed $Tag"
   $ok = $true
 } catch {
   Say "FAILED: $($_.Exception.Message)"
   if ($Mode -eq 'Prefetch') { exit 1 }
-} finally {
-  if ($Mode -ne 'Prefetch' -and $ok) { Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue }
 }
-# start Xenia again whatever happened (a failed update must never leave a player without the game); it rejoins the server by itself
-if (-not $NoLaunch) {
-  $launchArgs = ''
-  if ($ArgsFile -and (Test-Path $ArgsFile)) { $launchArgs = (Get-Content $ArgsFile -Raw).Trim() }
+if ($Mode -ne 'Prefetch' -and $ok) { Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue }
+# Only relaunch after a successful install. A failed copy must not start a second game over the old one.
+if ($ok -and -not $NoLaunch) {
+  $launchArgs = '-XeniaRejoin'
+  if ($ArgsFile -and (Test-Path $ArgsFile)) {
+    $fromFile = (Get-Content $ArgsFile -Raw).Trim()
+    if ($fromFile) { $launchArgs = $fromFile }
+  }
   Say "starting Xenia $launchArgs"
-  if ($launchArgs) { Start-Process -FilePath (Join-Path $InstallDir 'Xenia.exe') -WorkingDirectory $InstallDir -ArgumentList $launchArgs }
-  else { Start-Process -FilePath (Join-Path $InstallDir 'Xenia.exe') -WorkingDirectory $InstallDir }
+  Start-Process -FilePath (Join-Path $InstallDir 'Xenia.exe') -WorkingDirectory $InstallDir -ArgumentList $launchArgs
+} elseif (-not $ok) {
+  Say "not starting Xenia after a failed update"
 }
 if ($ok) { exit 0 } else { exit 1 }

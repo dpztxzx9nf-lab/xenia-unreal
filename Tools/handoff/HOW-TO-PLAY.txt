@@ -1,13 +1,13 @@
-HOW TO PLAY XENIA  (version 0.9)
+HOW TO PLAY XENIA  (version 0.9.1)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
 There is nothing to host and nothing to set up.
 
 1. INSTALL (5 minutes)
-   - Download Xenia-v0.9.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
+   - Download Xenia-v0.9.1.zip from github.com/dpztxzx9nf-lab/xenia-unreal/releases
    - Right-click it > Extract All... > pick a folder such as C:\Games > Extract.
-   - Open the Xenia-v0.9 folder and double-click Xenia.exe.
+   - Open the Xenia-v0.9.1 folder and double-click Xenia.exe.
    - You only do this once. From v0.8.1 on, Xenia UPDATES ITSELF while you
      play: new versions download in the background, and when the server
      restarts for an update Xenia installs it, opens again and puts you back
