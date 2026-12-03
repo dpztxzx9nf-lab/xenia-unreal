@@ -777,6 +777,8 @@ void AXeniaPlanet::SpawnRuinLoot()
 	if (!GetWorld()) return;
 	// unowned drop so anyone can pick it up (DropFor only rolls when a human is already in the world)
 	FRandomStream R(91010);
+	// v0.23: sit it on the real (voxel) lagoon floor
+	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld())) if (V->IsReady()) RuinLoot.Z = V->SurfaceZ(RuinLoot.X, RuinLoot.Y) + 60.f;
 	const FXeniaGun G = Xenia::RollGun(R, 2, 1);
 	const FTransform T(RuinLoot);
 	if (AXeniaLootDrop* D = GetWorld()->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), T))

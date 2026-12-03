@@ -106,11 +106,11 @@ void AXeniaPlanetTest::Tick(float Dt)
 		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
 			if (FVector::Dist(It->GetActorLocation(), Ruin) < 400.f) ++LootN;
 		Check(TEXT("ruin_loot"), LootN >= 1, FString::Printf(TEXT("drops=%d"), LootN));
-		Check(TEXT("mountain_pass"), FVector::Dist2D(Planet->PassCenter(), FVector(AXeniaPlanet::PassXY(), 0.f)) < 500.f
-			&& Planet->PassCenter().Y > 5000.f, Planet->PassCenter().ToCompactString());
-		Check(TEXT("mesa_shaft_mouth"), FVector::Dist2D(Planet->ShaftMouth(), AXeniaPlanet::MesaMouth()) < 300.f, Planet->ShaftMouth().ToCompactString());
-		Check(TEXT("mesa_shaft_link"), Planet->IsInShaft(FVector(4300.f, -350.f, -480.f))
-			&& Planet->IsInShaft(FVector(4000.f, -1000.f, -940.f)), TEXT("path"));
+		// v0.23: the box-built pass and mesa shaft are gone; the pass is real, diggable ground now
+		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());
+		const FVector2D PXY = AXeniaPlanet::PassXY();
+		Check(TEXT("pass_is_real_ground"), VF && VF->IsReady() && VF->SurfaceZ(PXY.X, PXY.Y) > -30000.f && (!Planet->PassMesh || Planet->PassMesh->GetNumSections() == 0),
+			FString::Printf(TEXT("z=%.0f"), VF ? VF->SurfaceZ(PXY.X, PXY.Y) : -1.f));
 		const FVector G0 = XeniaPhysics::GravityDir(GetWorld(), FVector(0, 0, 100));
 		Check(TEXT("planet_gravity_dir"), G0.Z < -0.99f && G0.Size() > 0.99f,
 			FString::Printf(TEXT("dir=%s"), *G0.ToCompactString()));
