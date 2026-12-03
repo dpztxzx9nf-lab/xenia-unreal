@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.22)
+HOW TO PLAY XENIA  (version 0.23)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
