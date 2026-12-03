@@ -660,7 +660,8 @@ void AXeniaPlanet::BuildRuin()
 	Box(FVector(C.X, C.Y, FloorZ + 15.f), FVector(420.f, 420.f, 30.f), Stone); // plinth
 	Box(FVector(C.X - 180.f, C.Y - 80.f, FloorZ + 220.f), FVector(70.f, 70.f, 400.f), Stone);
 	Box(FVector(C.X + 180.f, C.Y - 80.f, FloorZ + 220.f), FVector(70.f, 70.f, 400.f), Stone);
-	Box(FVector(C.X, C.Y - 80.f, FloorZ + 430.f), FVector(420.f, 70.f, 50.f), Stone); // lintel
+	// fallen lintel on the plinth, not a lid under the surface: a swimmer must be able to rise
+	Box(FVector(C.X + 30.f, C.Y + 120.f, FloorZ + 50.f), FVector(420.f, 70.f, 50.f), Stone);
 	Box(FVector(C.X + 40.f, C.Y + 200.f, FloorZ + 90.f), FVector(80.f, 60.f, 160.f), Stone * 0.8f); // fallen drum
 	B.Commit(RuinMesh, true, VertCount);
 	ApplyMat(RuinMesh, Stone, false);

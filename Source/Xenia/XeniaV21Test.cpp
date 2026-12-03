@@ -1,0 +1,241 @@
+#include "XeniaV21Test.h"
+#include "XeniaCharacter.h"
+#include "XeniaPlayerController.h"
+#include "XeniaPlanet.h"
+#include "XeniaSites.h"
+#include "XeniaPOI.h"
+#include "XeniaTypes.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogXeniaTest21, Log, All);
+
+AXeniaV21Test::AXeniaV21Test() { PrimaryActorTick.bCanEverTick = true; PrimaryActorTick.TickGroup = TG_PostUpdateWork; }
+
+void AXeniaV21Test::MaybeStart(APlayerController* PC)
+{
+	if (!PC || !PC->IsLocalController() || !FParse::Param(FCommandLine::Get(), TEXT("XeniaV21Test"))) return;
+	if (PC->GetWorld()->SpawnActor<AXeniaV21Test>()) XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaV21Test start netmode=%d"), (int32)PC->GetNetMode());
+}
+
+void AXeniaV21Test::Check(const TCHAR* Name, bool bOk, const FString& Detail)
+{
+	if (bOk) ++Pass; else ++Fail;
+	XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaV21Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+}
+
+void AXeniaV21Test::CollectWaterPlaces()
+{
+	Places.Reset(); PlaceNames.Reset();
+	UWorld* W = GetWorld();
+	AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+	if (!Pl) return;
+	auto Add = [&](const FVector& At, const FString& Name)
+	{
+		for (const FVector& E : Places) if (FVector::Dist2D(E, At) < 400.f) return;
+		Places.Add(At);
+		PlaceNames.Add(Name);
+	};
+	Add(Pl->RuinLootAt(), TEXT("sunken ruin"));
+	for (TActorIterator<AXeniaSite> It(W); It; ++It)
+	{
+		const FVector At = It->GetActorLocation();
+		bool bWet = Pl->WaterDepthAt(At) > 30.f;
+		if (!bWet)
+			for (int32 k = 0; k < 8 && !bWet; ++k)
+			{
+				const float A = k * PI / 4.f;
+				const FVector P = At + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * FMath::Min(It->Radius(), 2000.f);
+				bWet = Pl->WaterDepthAt(P) > 30.f || Pl->WaterDepthAt(FVector(P.X, P.Y, Pl->SeaZ(P.X, P.Y) - 80.f)) > 30.f;
+			}
+		if (bWet || It->Kind == 0) Add(At, AXeniaSite::KindName(It->Kind));
+	}
+	for (TActorIterator<AXeniaRuinKit> It(W); It; ++It)
+	{
+		const FVector At = It->GetActorLocation();
+		if (Pl->WaterDepthAt(At) > 30.f || Pl->WaterDepthAt(At - FVector(0, 0, 80.f)) > 30.f)
+			Add(At, AXeniaRuinKit::KindName(It->Kind));
+	}
+}
+
+void AXeniaV21Test::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	T += Dt; Wait -= Dt;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
+	UWorld* W = GetWorld();
+	AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+	if (P && Step < 1000) P->Health = P->MaxHealth;
+	if (T > 180.f && Step < 1000) { Check(TEXT("timeout"), false, FString::Printf(TEXT("step=%d place=%d"), Step, PlaceI)); Step = 1000; }
+	// drive swim probes even during the wait (rise, and a forward push so we can tell if we're stuck)
+	if (P && !P->bDead && (Step == 4 || Step == 6 || Step == 12) && Wait > 0.f)
+	{
+		P->bPressedJump = true;
+		P->AddMovementInput(P->GetActorForwardVector(), 1.f);
+		if (UCharacterMovementComponent* M = P->GetCharacterMovement())
+		{
+			FVector V = M->Velocity;
+			if (V.Size2D() < 80.f) V += P->GetActorForwardVector() * 200.f;
+			if (V.Z < 80.f) V.Z += 160.f;
+			M->Velocity = V;
+		}
+	}
+	if (Step < 1000 && (!P || P->bDead || T < 5.f || Wait > 0.f)) return;
+
+	if (GetNetMode() == NM_Client)
+	{
+		if (Step == 0)
+		{
+			CollectWaterPlaces();
+			Check(TEXT("net_water_places"), Places.Num() >= 1, FString::Printf(TEXT("n=%d"), Places.Num()));
+			Step = 1000;
+		}
+		if (Step == 1000)
+		{
+			XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaV21Test DONE pass=%d fail=%d"), Pass, Fail);
+			if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+			Step = 1001;
+		}
+		return;
+	}
+
+	if (Step == 0)
+	{
+		CollectWaterPlaces();
+		Check(TEXT("planet"), Pl != nullptr, TEXT(""));
+		Check(TEXT("water_places"), Places.Num() >= 2, FString::Printf(TEXT("n=%d"), Places.Num()));
+		for (int32 i = 0; i < Places.Num(); ++i)
+			XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaV21Test place[%d]=%s at=%s depth=%.0f"), i, *PlaceNames[i], *Places[i].ToCompactString(), Pl ? Pl->WaterDepthAt(Places[i]) : -1.f);
+		// open water beside the sunken ruin: must swim, then rise toward the surface
+		if (Pl)
+		{
+			const FVector Ruin = Pl->RuinLootAt();
+			const FVector Open = Ruin + FVector(900.f, 0.f, 0.f);
+			const float Sea = Pl->SeaZ(Open.X, Open.Y);
+			P->TeleportTo(FVector(Open.X, Open.Y, Sea - 250.f), FRotator::ZeroRotator, false, true);
+		}
+		Step = 1; Wait = 0.5f; return;
+	}
+	if (Step == 1)
+	{
+		const UCharacterMovementComponent* M = P->GetCharacterMovement();
+		Check(TEXT("open_water_swims"), P->bSwimming || (M && M->MovementMode == MOVE_Flying) || (M && M->MovementMode == MOVE_Swimming),
+			FString::Printf(TEXT("swim=%d mode=%d depth=%.1f"), P->bSwimming ? 1 : 0, M ? (int32)M->MovementMode : -1,
+				Pl ? Pl->WaterDepthAt(P->GetActorLocation() - FVector(0, 0, 90.f)) : -1.f));
+		ProbeStart = P->GetActorLocation();
+		Step = 2; Wait = 1.6f; return;
+	}
+	if (Step == 2)
+	{
+		const float Rose = P->GetActorLocation().Z - ProbeStart.Z;
+		const float SeaNow = Pl ? Pl->SeaZ(P->GetActorLocation().X, P->GetActorLocation().Y) : 0.f;
+		const float HalfH = P->GetCapsuleComponent() ? P->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+		const float HeadDepth = SeaNow - (P->GetActorLocation().Z + HalfH);
+		Check(TEXT("rise_in_open_water"), Rose > 40.f && HeadDepth < 30.f,
+			FString::Printf(TEXT("dz=%.0f head_depth=%.0f start=%s now=%s"), Rose, HeadDepth, *ProbeStart.ToCompactString(), *P->GetActorLocation().ToCompactString()));
+		// into the sunken ruin itself
+		if (Pl) P->TeleportTo(Pl->RuinLootAt() + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
+		Step = 5; Wait = 0.5f; return;
+	}
+	if (Step == 5)
+	{
+		Check(TEXT("ruin_swims"), P->bSwimming, FString::Printf(TEXT("swim=%d mode=%d at=%s"), P->bSwimming ? 1 : 0,
+			P->GetCharacterMovement() ? (int32)P->GetCharacterMovement()->MovementMode : -1, *P->GetActorLocation().ToCompactString()));
+		ProbeStart = P->GetActorLocation();
+		Step = 6; Wait = 1.3f; return;
+	}
+	if (Step == 6)
+	{
+		const float Moved = FVector::Dist(P->GetActorLocation(), ProbeStart);
+		Check(TEXT("ruin_not_stuck"), Moved > 80.f,
+			FString::Printf(TEXT("moved=%.0f start=%s now=%s swim=%d"), Moved, *ProbeStart.ToCompactString(), *P->GetActorLocation().ToCompactString(), P->bSwimming ? 1 : 0));
+		PlaceI = 0;
+		Step = 10; return;
+	}
+	if (Step == 10)
+	{
+		if (PlaceI >= Places.Num()) { Step = 20; return; }
+		const FVector At = Places[PlaceI];
+		// start in the water beside (or at) the place
+		FVector Wet = At;
+		if (Pl)
+		{
+			const float Sea = Pl->SeaZ(At.X, At.Y);
+			if (Pl->WaterDepthAt(FVector(At.X, At.Y, Sea - 160.f)) > 80.f)
+				Wet = FVector(At.X, At.Y, Sea - 160.f);
+			else
+			{
+				bool bFound = false;
+				for (int32 k = 0; k < 12 && !bFound; ++k)
+				{
+					const float A = k * PI / 6.f;
+					const FVector Q = At + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 1200.f;
+					const float S = Pl->SeaZ(Q.X, Q.Y);
+					if (Pl->WaterDepthAt(FVector(Q.X, Q.Y, S - 160.f)) > 80.f) { Wet = FVector(Q.X, Q.Y, S - 160.f); bFound = true; }
+				}
+				if (!bFound) Wet = FVector(At.X, At.Y, Sea - 80.f);
+			}
+		}
+		P->TeleportTo(Wet, FRotator(0, 40.f * PlaceI, 0), false, true);
+		Step = 11; Wait = 0.45f; return;
+	}
+	if (Step == 11)
+	{
+		ProbeStart = P->GetActorLocation();
+		Step = 12; Wait = 1.1f; return;
+	}
+	if (Step == 12)
+	{
+		const float Moved = FVector::Dist(P->GetActorLocation(), ProbeStart);
+		const FString Tag = FString::Printf(TEXT("move_%s"), *PlaceNames[PlaceI]);
+		Check(*Tag, Moved > 70.f,
+			FString::Printf(TEXT("moved=%.0f swim=%d at=%s"), Moved, P->bSwimming ? 1 : 0, *P->GetActorLocation().ToCompactString()));
+		++PlaceI;
+		Step = 10; return;
+	}
+	if (Step == 20)
+	{
+		// walk out: a wading shelf, then dry land at the landing
+		if (Pl)
+		{
+			FVector Beach = FVector::ZeroVector; float Best = 1e9f;
+			for (float Yp = AXeniaPlanet::CoastY; Yp >= -8000.f; Yp -= 300.f)
+				for (float Xp = -8000.f; Xp <= 8000.f; Xp += 300.f)
+				{
+					const float F = Pl->FloorZ(Xp, Yp), Dp = Pl->SeaZ(Xp, Yp) - F;
+					if (Dp > 30.f && Dp < 90.f && FVector2D(Xp, Yp).Size() < Best) { Best = FVector2D(Xp, Yp).Size(); Beach = FVector(Xp, Yp, F + 100.f); }
+				}
+			Check(TEXT("exit_beach_found"), Best < 12000.f, FString::Printf(TEXT("dist=%.0f"), Best));
+			if (Best < 12000.f) P->TeleportTo(Beach, FRotator::ZeroRotator, false, true);
+		}
+		Step = 21; Wait = 0.5f; return;
+	}
+	if (Step == 21)
+	{
+		Check(TEXT("exit_to_wading"), P->bWading || !P->bSwimming,
+			FString::Printf(TEXT("wade=%d swim=%d mode=%d"), P->bWading ? 1 : 0, P->bSwimming ? 1 : 0,
+				P->GetCharacterMovement() ? (int32)P->GetCharacterMovement()->MovementMode : -1));
+		P->TeleportTo(FVector(0, 0, 200.f), FRotator::ZeroRotator, false, true);
+		Step = 22; Wait = 0.4f; return;
+	}
+	if (Step == 22)
+	{
+		Check(TEXT("exit_to_dry_land"), !P->bSwimming && !P->bWading && P->GetCharacterMovement() && P->GetCharacterMovement()->MovementMode != MOVE_Flying,
+			FString::Printf(TEXT("swim=%d wade=%d mode=%d"), P->bSwimming ? 1 : 0, P->bWading ? 1 : 0,
+				P->GetCharacterMovement() ? (int32)P->GetCharacterMovement()->MovementMode : -1));
+		Step = 1000; return;
+	}
+	if (Step == 1000)
+	{
+		XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaV21Test DONE pass=%d fail=%d"), Pass, Fail);
+		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
+		Step = 1001;
+	}
+}
+
+// while waiting on a rise/move probe, keep driving the pawn

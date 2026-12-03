@@ -556,7 +556,7 @@ void AXeniaBase::BeginPlay()
 	if (!HasAuthority()) return;
 	{
 		const TCHAR* C = FCommandLine::Get();
-		bAutoRaids = !(FParse::Param(C, TEXT("XeniaDemo")) || FParse::Param(C, TEXT("XeniaCampTest")) || FParse::Param(C, TEXT("XeniaCaveTest")) || FParse::Param(C, TEXT("XeniaBaseTest")) || FParse::Param(C, TEXT("XeniaLagTest")) || FParse::Param(C, TEXT("XeniaAuto")) || FParse::Param(C, TEXT("XeniaMenuTour")));
+		bAutoRaids = !(FParse::Param(C, TEXT("XeniaDemo")) || FParse::Param(C, TEXT("XeniaCampTest")) || FParse::Param(C, TEXT("XeniaCaveTest")) || FParse::Param(C, TEXT("XeniaBaseTest")) || FParse::Param(C, TEXT("XeniaLagTest")) || FParse::Param(C, TEXT("XeniaAuto")) || FParse::Param(C, TEXT("XeniaMenuTour")) || FParse::Param(C, TEXT("XeniaV21Test")));
 	}
 	FindSites();
 	Load();
