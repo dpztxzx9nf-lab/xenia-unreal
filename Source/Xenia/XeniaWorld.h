@@ -23,6 +23,7 @@ namespace XeniaWorld
 	constexpr float WorldHalf = 500000.f;   // 5 km: the dense walkable, colliding ground
 	constexpr float FarRange = 4000000.f;   // 40 km: visual ring out to the horizon
 	constexpr float SliceKeep = 13000.f;    // inside this the old landing slice rules
+	constexpr float RealHalf = 60000.f;     // v0.23: the real, diggable ground is this square (1.2 km) around the landing
 	constexpr int32 NumSites = 9;
 	XENIA_API const FXeniaBiomeSite& Site(int32 I);
 	// height above the sphere (cm) for land north of the coast, ignoring the sea

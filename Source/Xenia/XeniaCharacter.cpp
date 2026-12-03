@@ -103,9 +103,9 @@ AXeniaCharacter::AXeniaCharacter()
 	Lamp->SetupAttachment(RootComponent);
 	Lamp->SetRelativeLocation(FVector(25, 0, 72));
 	Lamp->SetIntensity(0.f);
-	Lamp->SetAttenuationRadius(2600.f);
-	Lamp->SetInnerConeAngle(12.f);
-	Lamp->SetOuterConeAngle(30.f);
+	Lamp->SetAttenuationRadius(3600.f);
+	Lamp->SetInnerConeAngle(16.f);
+	Lamp->SetOuterConeAngle(42.f);   // a soft wide pool on the ground, not a hard disc
 	Lamp->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
 	Lamp->SetCastShadows(false);
 	Lamp->SetVisibility(false);
@@ -925,7 +925,7 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	FireTrace(Start, Dir, 2200.f, Hit, End, bHit);
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 	{
-		int32 VI; FVector VHit, VN; float VDist = 0.f;
+		AXeniaVoxelField::FCell VI; FVector VHit, VN; float VDist = 0.f;
 		if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist) && (!bHit || VDist <= Hit.Distance + 2.f))
 		{
 			const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
@@ -1066,7 +1066,7 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 	if (bOn)
 	{
 		Lamp->SetWorldRotation(bLocal ? AimRotation() : GetBaseAimRotation());
-		Lamp->SetIntensity(60000.f);
+		Lamp->SetIntensity(90000.f);
 		const bool bShadow = bLocal && IsPlayerControlled();
 		if (Lamp->CastShadows != bShadow) Lamp->SetCastShadows(bShadow);
 	}
@@ -1078,7 +1078,7 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 		const AXeniaBase* NB = AXeniaBase::Get(GetWorld());
 		NightT = FMath::FInterpConstantTo(NightT, NB ? NB->Night : 0.f, Dt, 0.25f);
 		// v0.11: a much smaller boost underground and none at night: dark is dark, your lamp is the light
-		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 0.35f * CaveT - 0.5f * NightT - 0.6f * DarkT;
+		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 0.35f * CaveT - 0.3f * NightT + 0.35f * DarkT;   // v0.23 playtest: night was near black
 		Cam->PostProcessBlendWeight = 1.f;
 		XeniaCaves::ApplyAmbience(GetWorld(), CaveT, NightT, DarkT);
 	}
@@ -1315,6 +1315,27 @@ void AXeniaCharacter::EnsureStarterAmmo(bool bTell, const TCHAR* Why)
 {
 	if (!HasAuthority() || !bItems || bIsBot) return;
 	SyncPouch();
+	// v0.23 playtest: never stand in the open with empty hands. With no gun anywhere in the bag, the stock gun from
+	// the loadout goes into the first free hotbar slot, loaded, and into the hand.
+	{
+		bool bAnyGun = false;
+		for (const FXeniaItem& It : Inv) if (It.Kind == Xenia::IT_Gun) { bAnyGun = true; break; }
+		if (!bAnyGun)
+		{
+			int32 Slot = INDEX_NONE;
+			for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i) if (Inv[i].IsEmpty()) { Slot = i; break; }
+			if (Slot != INDEX_NONE)
+			{
+				const uint8 Ty = (uint8)FMath::Min<int32>(Loadout.Weapon, Xenia::NumWeapons - 1);
+				Inv[Slot] = Xenia::MakeStockGun(Ty);
+				Inv[Slot].Uid = XeniaItems::NewUid();
+				Inv[Slot].Mag = Xenia::Weapon(Ty).Mag;
+				XeniaItems::Log(this, TEXT("starter_gun"), Inv[Slot]);
+				EquipSlot(Slot);
+				UE_LOG(LogTemp, Log, TEXT("XeniaStarterGun %s why=%s slot=%d type=%d"), *DisplayName(), Why, Slot, (int32)Ty);
+			}
+		}
+	}
 	FString Got; int32 Guns = 0;
 	for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i)
 	{

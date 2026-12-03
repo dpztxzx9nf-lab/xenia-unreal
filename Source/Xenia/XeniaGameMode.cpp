@@ -484,15 +484,7 @@ void AXeniaGameMode::SpawnLootRun()
 				UGameplayStatics::FinishSpawningActor(Rk, T);
 				++NewRuins;
 			}
-			const int32 Tier = FVector2D(Site.Center).Size() > 300000.f ? 2 : 1;
-			for (int32 k = 0; k < 4; ++k)
-			{
-				const float A = k * 1.57f + s;
-				const FVector O = Pl->DryLandNear(FVector2D(At.X, At.Y) + FVector2D(FMath::Cos(A), FMath::Sin(A)) * 2600.f, 60.f);
-				const FTransform To(FRotator(0, k * 61.f + s * 13.f, 0), O - FVector(0, 0, 25));
-				if (AXeniaOreNode* N = W->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), To))
-				{ N->Tier = (uint8)Tier; N->Tint = Xenia::OreColor(Tier); N->Seed = 9000 + s * 1000 + k * 7919; UGameplayStatics::FinishSpawningActor(N, To); ++NewOre; }
-			}
+			// v0.23: no separate ore crystals; ore is part of the real rock
 			UE_LOG(LogXenia, Log, TEXT("XeniaWorld poi region=%s ruin_at=%s dist_m=%.0f"), Site.Name, *At.ToCompactString(), FVector2D(At).Size() / 100.f);
 		}
 	// v0.14 VEHICLES: Dune Buggies parked at the landing (one each, more at every region ruin to drive home in)
@@ -785,16 +777,8 @@ void AXeniaGameMode::SpawnCaves()
 		{
 			FVector G; const bool bFloor = XeniaCaves::CaveFloor(GetWorld(), C.Ores[k], G);
 			if (k == 0) UE_LOG(LogXenia, Log, TEXT("XeniaCaves probe cave=%s floor_hit=%d at=%s depth=%.0f incave=%.0f"), C.Name, bFloor ? 1 : 0, *G.ToCompactString(), XeniaCaves::DepthBelowSurface(GetWorld(), G), XeniaCaves::CaveFactor(GetWorld(), G + FVector(0, 0, 60)));
-			const int32 Tier = Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), G));
-			// v0.22: inside the real (diggable) area the cave ore is part of the rock instead
-			if (FMath::Abs(G.X) < 15000.f && FMath::Abs(G.Y) < 15000.f) continue;
-			const FTransform T(FRotator(0, k * 61.f, 0), G - FVector(0, 0, 20));
-			if (AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), T))
-			{
-				N->Tier = (uint8)Tier; N->Tint = Xenia::OreColor(Tier); N->Seed = 5000 + c * 1000 + k * 7919;
-				UGameplayStatics::FinishSpawningActor(N, T);
-				++Count[Tier];
-			}
+			// v0.23: the whole world is real matter; cave ore is part of the rock everywhere (no separate crystals)
+			++Count[Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), G))];
 		}
 		if (C.bPlug)
 		{

@@ -5,6 +5,7 @@
 #include "XeniaTypes.h"
 #include "XeniaFeel.h"
 #include "XeniaWorld.h"
+#include "XeniaVoxels.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "XeniaObjects.h"
 #include "Misc/CommandLine.h"
@@ -147,6 +148,9 @@ float AXeniaPlanet::WaterDepthAt(const FVector& P) const
 	if (R < 23000.f && P.Y > CoastY + BeachWidth) return 0.f;
 	const float Surface = SeaZ(P.X, P.Y);
 	if (R >= 23000.f && LandZ(P.X, P.Y) >= Surface) return 0.f;   // v0.13: dry land in the new regions
+	// v0.23 playtest: "SWIMMING" on dry sand. Water only where the real ground under you is actually below the sea.
+	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
+		if (V->IsReady() && V->SurfaceZ(P.X, P.Y) >= Surface - 20.f) return 0.f;
 	return FMath::Max(0.f, Surface - P.Z);
 }
 
@@ -198,16 +202,11 @@ void AXeniaPlanet::ApplyMat(UProceduralMeshComponent* Mesh, const FLinearColor& 
 void AXeniaPlanet::BuildAll()
 {
 	OpenSliceWalls();
-	BuildBasin();
-	BuildWorld();
-	// v0.22: the painted horizon ring is cut. The real area is diggable matter around the landing.
+	// v0.23: the whole walkable world is real matter (AXeniaVoxelField). The old heightmap land, the baked basin,
+	// the box-built pass, shaft and sunken ruin are gone; what you walk on everywhere is cells you can dig.
 	BuildLandmarks();
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();   // perf diagnostics only
 	BuildWater();
-	BuildPass();
-	BuildShaft();
-	BuildRuin();
-	if (HasAuthority()) SpawnRuinLoot();
 	Tags.AddUnique(TEXT("Terrain"));
 	if (ShaftMesh) ShaftMesh->ComponentTags.AddUnique(TEXT("XeniaCave"));
 	Tags.AddUnique(TEXT("XeniaCave")); // so a ceiling trace inside the shaft counts as a cave

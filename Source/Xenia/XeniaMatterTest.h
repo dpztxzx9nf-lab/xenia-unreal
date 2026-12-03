@@ -17,7 +17,7 @@ private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
 	int32 Step = 0, Pass = 0, Fail = 0;
 	float Wait = 0.f;
-	int32 HoleI = -1, WallBase = -1, WallTop = -1, BrushI = -1, WoodI = -1;
+	int64 HoleI = -1, WallBase = -1, WallTop = -1, BrushI = -1, WoodI = -1;
 	uint8 HoleWas = 0;
 	// building: free-form placement, support, fire on pieces
 	TWeakObjectPtr<class AXeniaPiece> F1, W1, W2, W3;
@@ -42,7 +42,7 @@ private:
 	int32 Step = 0;
 	float Wait = 0.f;
 	FVector A = FVector::ZeroVector, B = FVector::ZeroVector;
-	TArray<int32> Cells;
+	TArray<int64> Cells;
 	TWeakObjectPtr<class AXeniaPiece> Wall;
 	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
 };

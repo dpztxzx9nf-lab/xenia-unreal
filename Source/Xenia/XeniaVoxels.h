@@ -22,17 +22,32 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 
-	// 80 cm cells: the whole 300 x 300 m landing (it replaces the old baked landing patch), 89.6 m deep (caves included).
+	// v0.23: the whole walkable world (a 5 km radius) is real matter in 80 cm cells. Cells are made on demand from the
+	// generated ground; only chunks someone changed are stored. Near a player the ground is full cell meshes; farther
+	// out it is a lighter surface built from the same heights (with collision), so nothing anywhere is painted on.
 	static constexpr int32 CellCm = 80;
-	static constexpr int32 SX = 375;
-	static constexpr int32 SY = 375;
-	static constexpr int32 SZ = 112;
 	static constexpr int32 Chunk = 32;
+	static constexpr int32 NCX = 391;
+	static constexpr int32 NCY = 391;
+	static constexpr int32 NCZ = 24;
+	static constexpr int32 SX = NCX * Chunk;   // 12512 cells = 10 km
+	static constexpr int32 SY = NCY * Chunk;
+	static constexpr int32 SZ = NCZ * Chunk;   // 768 cells = 614 m
+	static constexpr float OX = -500040.f;   // the old landing cells land on whole cells
+	static constexpr float OY = -500040.f;
+	static constexpr float OZ = -30000.f;   // the old landing cells land on whole cells
+	static constexpr int32 CoreCells = 375;     // the old landing square (its baked heights are sampled once)
+	static constexpr float DetailRange = 14000.f;   // full cell meshes within this of a player
+	static constexpr float FineRange = 65000.f;     // the 3.2 m stand-in surface within this of the view
+	static constexpr float PawnRange = 15000.f;     // on the server: the 3.2 m surface around every creature
+	static constexpr int32 Tile = 4;            // stand-in tiles: 4 x 4 chunk columns (102 m)
+	static constexpr int32 SuperN = 8;          // far surface: 8 x 8 tiles (819 m)
 	static constexpr int32 FloodLimit = 6000;   // a piece bigger than this that still touches the rest counts as held up
 	static constexpr int32 Area = 16;          // save tiles (cells)
 	static constexpr int32 MaxDigsPerSec = 8;
 	static constexpr float UpdateRange = 8000.f;
 	static constexpr int32 MeshBudget = 2;
+	using FCell = int64;
 
 	// material ids — same numbers as XeniaMatter::EMat (kept here so existing call sites compile)
 	enum : uint8 {
@@ -59,19 +74,31 @@ public:
 	void LoadSave(const FXeniaVoxelSave& S);
 	void WriteSave(FXeniaVoxelSave& Out) const;
 
-	bool TraceBeam(const FVector& Start, const FVector& Dir, float MaxDist, int32& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const;
+	bool TraceBeam(const FVector& Start, const FVector& Dir, float MaxDist, FCell& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const;
 	bool ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt);
-	bool DigIndex(int32 Index, AXeniaCharacter* Who, float Damage, bool bForce = false);
+	bool DigIndex(FCell Index, AXeniaCharacter* Who, float Damage, bool bForce = false);
 
-	uint8 At(int32 Index) const { return Cells.IsValidIndex(Index) ? Cells[Index] : (uint8)Air; }
-	uint8 AtWorld(const FVector& W) const { const int32 I = IndexAtWorld(W); return I >= 0 ? At(I) : (uint8)Air; }
+	uint8 At(FCell Index) const { return CellAt(Index); }
+	uint8 CellAt(FCell Index) const;
+	bool IsReady() const { return bGenerated; }
+	bool IsCell(FCell I) const { return bGenerated && I >= 0 && I < (FCell)SX * SY * SZ; }
+	/** Tests and tools: the first cell (top down, nearest column first) within R cells of At that matches. -1 if none. */
+	FCell FindNear(const FVector& At, int32 R, TFunctionRef<bool(uint8)> Pred) const;
+	int32 LoadedChunks() const;
+	int32 LoadedColumns() const { int32 N = 0; for (uint8 B : ColLoaded) N += B ? 1 : 0; return N; }
+	int32 FineTiles() const { int32 N = 0; for (uint8 B : TileFine) N += B ? 1 : 0; return N; }
+	uint8 AtWorld(const FVector& W) const { const FCell I = IndexAtWorld(W); return I >= 0 ? At(I) : (uint8)Air; }
+	// counts in the old landing square (the whole world is too big to count)
 	int32 CountMat(uint8 M) const;
 	int32 NumEdits() const { return Edits.Num(); }
 	int32 NoiseEvents = 0;
-	FVector FieldOrigin() const { return OriginRep; }
+	FVector FieldOrigin() const { return FVector(OX, OY, OZ); }
 	int32 FieldSeed() const { return SeedRep; }
-	int32 IndexAtWorld(const FVector& W) const;
-	FVector CellCenter(int32 I) const;
+	FCell IndexAtWorld(const FVector& W) const;
+	FCell IXYZ(int32 X, int32 Y, int32 Z) const { return (FCell)X + (FCell)SX * ((FCell)Y + (FCell)SY * (FCell)Z); }
+	bool Coords(FCell I, int32& X, int32& Y, int32& Z) const;
+	bool WorldToCell(const FVector& W, int32& X, int32& Y, int32& Z) const;
+	FVector CellCenter(FCell I) const;
 	FVector FieldCenter() const;
 	bool IsNear(const FVector& W, float Range) const;
 	bool ContainsXY(float X, float Y) const;
@@ -79,23 +106,27 @@ public:
 	static int32 OreTierOfVoxel(uint8 M);
 	static int32 VoxelHP(uint8 M);
 	static FLinearColor VoxelColor(uint8 M);
+	// the generated ground height (world Z) at a world point: valid everywhere, before any mesh exists
+	float SurfaceZ(float X, float Y) const;
 
 	// support: after a cell goes, any piece no longer joined to the ground falls (small ones as real physics chunks).
-	int32 CollapseAround(int32 Index);
+	int32 CollapseAround(FCell Index);
 	int32 CollapseUnsupported() const { return LastFell; }   // cells that fell after the last change
 	int32 LastFell = 0;
 	// the ground height (world Z) the field was generated with at X,Y
-	float GroundZAt(float X, float Y) const;
+	float GroundZAt(float X, float Y) const { return SurfaceZ(X, Y); }
 	// place a solid column (for tests and ruin-like stacks). Returns the base index, or -1.
-	int32 PlaceColumn(const FVector& Base, int32 Height, uint8 Mat);
-	void SetCellPublic(int32 I, uint8 M) { SetCell(I, M, true); }
+	FCell PlaceColumn(const FVector& Base, int32 Height, uint8 Mat);
+	void SetCellPublic(FCell I, uint8 M) { SetCell(I, M, true); }
+	// make sure the full meshes around a point exist now (spawns, teleports)
+	void EnsureLoadedAround(const FVector& At, float Range);
 
 	// chemistry v1
-	bool IgniteCell(int32 Index);
+	bool IgniteCell(FCell Index);
 	int32 IgniteAt(const FVector& At, float Radius);
 	int32 DouseAt(const FVector& At, float Radius);
 	int32 BurningCount() const { return Burning.Num(); }
-	bool IsBurning(int32 Index) const { return Burning.Contains(Index); }
+	bool IsBurning(FCell Index) const { return Burning.Contains(Index); }
 	void AdvanceFire(float Sec);
 	// fire you can see: burning cells, objects and base pieces, gathered by the server
 	UPROPERTY(Replicated) TArray<FVector_NetQuantize> FirePts;
@@ -108,15 +139,14 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Edits) TArray<FXeniaVoxelEdit> Edits;
 	UFUNCTION() void OnRep_Placed();
 	UFUNCTION() void OnRep_Edits();
-	UFUNCTION(NetMulticast, Reliable) void MulticastCell(int32 Index, uint8 Mat);
+	UFUNCTION(NetMulticast, Reliable) void MulticastCell(int64 Index, uint8 Mat);
 
 	void Generate();
 	void ApplyEditsFrom(int32 Start);
-	void SetCell(int32 I, uint8 M, bool bRecord);
-	void MarkChunkDirty(int32 I);
+	void SetCell(FCell I, uint8 M, bool bRecord);
+	void MarkChunkDirty(FCell I);
 	void RemeshDirty(int32 Budget);
 	void RemeshChunk(int32 CX, int32 CY, int32 CZ);
-	void EnsureMeshes();
 	void NotifyNoise(const FVector& At, AXeniaCharacter* Who, uint8 Mat);
 	void PersistSoon();
 	void TickFire(float Dt);
@@ -127,23 +157,56 @@ private:
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> FlameParts;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> FireLights;
 	void HideFakeGround() const;
-	int32 IXYZ(int32 X, int32 Y, int32 Z) const { return X + SX * (Y + SY * Z); }
-	bool Coords(int32 I, int32& X, int32& Y, int32& Z) const;
 	int32 ChunkId(int32 CX, int32 CY, int32 CZ) const;
-	bool WorldToCell(const FVector& W, int32& X, int32& Y, int32& Z) const;
-	int32 AreaOfIndex(int32 I) const;
-
-	void SampleTerrain(const FVector& Origin);
+	int32 AreaOfIndex(FCell I) const;
 	bool SolidC(int32 X, int32 Y, int32 Z) const;
-	TArray<uint8> Cells;
-	TArray<float> ColH;          // generated surface height per column (world Z): smooth ground
-	TArray<uint8> ColTop;
-	TMap<int32, TArray<FVector2f>> CaveAir;   // open cave spans per column (world Z low, high)        // first air cell of each generated column
-	TMap<int32, int32> EditIndex;
-	TArray<int32> BurntOut;
-	bool bAsyncCook = false;
-	TMap<int32, float> CellHP;
-	TMap<int32, float> Burning;   // cell -> seconds alight
+	void PutCell(FCell I, uint8 M);
+	uint8 GenCell(int32 X, int32 Y, int32 Z) const;
+
+	// the generated ground, per chunk column, made when first needed
+	struct FColData
+	{
+		float H[Chunk * Chunk];
+		uint16 Top[Chunk * Chunk];
+		uint8 Shore[Chunk * Chunk];
+		bool bCave = false;
+		double Used = 0.0;
+	};
+	mutable TMap<int32, TUniquePtr<FColData>> ColCache;
+	const FColData& ColumnData(int32 CX, int32 CY) const;
+	float CellSurface(int32 X, int32 Y) const;   // ground height for a cell column without the cache (grid samples)
+	float LandAt(int32 GX, int32 GY) const;      // the land function at a 4-cell grid point
+	void TrimCache();
+	void SampleCore();
+	TArray<float> CoreH;                          // the old baked landing patch heights (sampled once, before it is hidden)
+	TBitArray<> CoreHole;
+	TMap<int64, TArray<FVector2f>> CaveAir;      // open cave spans per cell column (world Z low, high)
+	TMap<int64, float> CaveSurf;                 // cave mouths: the ground there is the old cave floor
+	TMap<FCell, uint8> OreCells;                 // ore around the old cave nodes
+	TArray<int32> ChunkSlot;                     // chunk id -> stored chunk (or -1: made from the ground)
+	TArray<TArray<uint8>> ChunkStore;
+
+	// streaming
+	TArray<uint8> ColLoaded, ColWant;            // per chunk column: full meshes
+	TArray<uint8> TileFine;                      // per tile: 3.2 m stand-in (else part of the far surface)
+	TArray<uint8> TileDirty, SuperDirty;
+	float StreamT = 0.f;
+	void StreamTick(float Dt, bool bAll);
+	void LoadColumn(int32 C);
+	void UnloadColumn(int32 C);
+	void RebuildTile(int32 T);
+	void RebuildSuper(int32 S);
+	UProceduralMeshComponent* NewGroundMesh(bool bCollide);
+	void SetGroundMat(UProceduralMeshComponent* M);
+	bool InWorld(int32 CX, int32 CY) const;
+	UPROPERTY() TMap<int32, TObjectPtr<UProceduralMeshComponent>> ChunkMeshes;
+	UPROPERTY() TMap<int32, TObjectPtr<UProceduralMeshComponent>> TileMeshes;
+	UPROPERTY() TMap<int32, TObjectPtr<UProceduralMeshComponent>> SuperMeshes;
+
+	TMap<FCell, int32> EditIndex;
+	TArray<FCell> BurntOut;
+	TMap<FCell, float> CellHP;
+	TMap<FCell, float> Burning;   // cell -> seconds alight
 	TArray<int32> DirtyChunks;
 	TMap<uint32, float> DigTokens;
 	int32 AppliedEdits = 0;
@@ -151,7 +214,6 @@ private:
 	float FireT = 0.f;
 	bool bGenerated = false;
 	bool bHidGround = false;
-	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> ChunkMeshes;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Beacon;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> MatMI;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMI;
