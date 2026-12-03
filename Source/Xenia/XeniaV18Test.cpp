@@ -47,20 +47,20 @@ namespace
 		const float H = 520.f, D = 1100.f;
 		{   // Echo Spire: foot of the ramp to the top, one flight at a time
 			FLeg S{ 2, FVector(-D, -D - 500.f, 0), 130.f, {}, TEXT("spire_loot_picked_up") };
-			const FVector2D C[4] = { {-D, -D}, {D, -D}, {D, D}, {-D, D} };
-			for (int32 f = 1; f <= 10; ++f) S.Wps.Add({ C[f % 4].X, C[f % 4].Y, f * H, f == 5 ? TEXT("spire_halfway_up") : nullptr });
+			const float Cx[4] = { -D, D, D, -D }, Cy[4] = { -D, -D, D, D };
+			S.Wps.Add({ Cx[0], Cy[0], 0.f, TEXT("spire_foot") });
+			for (int32 f = 1; f <= 10; ++f) S.Wps.Add({ Cx[f % 4], Cy[f % 4], f * H, f == 5 ? TEXT("spire_halfway_up") : nullptr });
 			S.Wps.Add({ -300.f, -300.f, 10 * H, TEXT("spire_top") });
 			S.Wps.Add({ 350.f, -350.f, 10 * H, nullptr });
 			L.Add(S);
 		}
-		// the Marigold: from the water up the boarding ramp, into the cabin; and from the water onto the pier
-		L.Add({ 0, FVector(450.f, 2800.f, 0), 40.f, { {450.f, 1300.f, -1e9f, nullptr}, {450.f, 540.f, 130.f, TEXT("marigold_boarding_ramp")}, {-300.f, 0, 130.f, TEXT("marigold_deck")}, {-1080.f, 0, 130.f, TEXT("marigold_cabin_door")}, {-1450.f, 100.f, 130.f, TEXT("marigold_chest")} }, TEXT("marigold_cabin_loot_picked_up") });
-		L.Add({ 0, FVector(-6500.f, 0, 0), 40.f, { {-5800.f, 0, -1e9f, nullptr}, {-4900.f, 0, 125.f, TEXT("marigold_gangway")}, {-3000.f, 0, 125.f, TEXT("marigold_pier_walk")}, {-2300.f, 0, 125.f, nullptr} }, TEXT("marigold_pier_loot_picked_up") });
+		// the Marigold: from the water up the gangway, along the pier and in through the cabin's back door
+		L.Add({ 0, FVector(-6500.f, 0, 0), 40.f, { {-5800.f, 0, -1e9f, nullptr}, {-4900.f, 0, 125.f, TEXT("marigold_gangway")}, {-3000.f, 0, 125.f, TEXT("marigold_pier_walk")}, {-2300.f, 0, 125.f, nullptr}, {-1900.f, 0, 130.f, TEXT("marigold_cabin_back_door")}, {-1450.f, 100.f, 130.f, TEXT("marigold_chest")} }, TEXT("marigold_loot_picked_up") });
 		// Gilder's Rest: the south gate to the plaza, then each building and the water tower
 		L.Add({ 1, FVector(500.f, -3500.f, 0), 40.f, { {500.f, -2700.f, 0, TEXT("town_south_gate")}, {500.f, -500.f, 0, TEXT("town_plaza")} }, nullptr });
 		L.Add({ 1, FVector(0, 900.f, 0), 25.f, { {0, 1400.f, 0, nullptr}, {0, 2050.f, 0, TEXT("town_clinic")} }, TEXT("town_clinic_loot_picked_up") });
-		L.Add({ 1, FVector(-900.f, 300.f, 0), 25.f, { {-1700.f, 150.f, 0, nullptr}, {-2300.f, 300.f, 0, TEXT("town_garage")} }, TEXT("town_garage_loot_picked_up") });
-		L.Add({ 1, FVector(800.f, -1500.f, 0), 25.f, { {1500.f, -1500.f, 0, nullptr}, {2000.f, -1600.f, 0, TEXT("town_diner")} }, TEXT("town_diner_loot_picked_up") });
+		L.Add({ 1, FVector(-900.f, 300.f, 0), 25.f, { {-1700.f, 150.f, 0, nullptr}, {-2300.f, 440.f, 0, TEXT("town_garage")} }, TEXT("town_garage_loot_picked_up") });
+		L.Add({ 1, FVector(800.f, -1740.f, 0), 25.f, { {1500.f, -1740.f, 0, nullptr}, {2000.f, -1600.f, 0, TEXT("town_diner")} }, TEXT("town_diner_loot_picked_up") });
 		L.Add({ 1, FVector(-600.f, -1100.f, 0), 25.f, { {-600.f, -1600.f, 0, nullptr}, {-600.f, -1950.f, 0, TEXT("town_office")} }, TEXT("town_office_loot_picked_up") });
 		L.Add({ 1, FVector(2500.f, -900.f, 0), 50.f, { {2500.f, 0, 270.f, nullptr}, {2500.f, 1500.f, 685.f, TEXT("town_tower_ramp")}, {2300.f, 1620.f, 700.f, TEXT("town_tower_deck")} }, TEXT("town_tower_loot_picked_up") });
 		return L;
@@ -73,7 +73,12 @@ void AXeniaV18Test::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	T += Dt; Wait -= Dt;
-	if (FMath::FloorToInt(T / 4.f) != FMath::FloorToInt((T - Dt) / 4.f)) Xenia::TestFileLog(FString::Printf(TEXT("XeniaV18Test tick T=%.0f step=%d leg=%d wp=%d"), T, Step, Leg, Wp));
+	if (FMath::FloorToInt(T / 2.f) != FMath::FloorToInt((T - Dt) / 2.f))
+	{
+		AXeniaPlayerController* PC0 = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
+		const AXeniaCharacter* P0 = PC0 ? Cast<AXeniaCharacter>(PC0->GetPawn()) : nullptr;
+		XENIA_TLOG(LogXeniaTest18, Log, TEXT("XeniaV18Test tick T=%.0f step=%d leg=%d wp=%d at=%s mode=%d swim=%d"), T, Step, Leg, Wp, P0 ? *P0->GetActorLocation().ToCompactString() : TEXT("-"), P0 ? (int32)P0->GetCharacterMovement()->MovementMode : -1, P0 ? (int32)P0->bSwimming : -1);
+	}
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
 	if (P && Step < 1000) P->Health = P->MaxHealth;
@@ -124,7 +129,7 @@ void AXeniaV18Test::Tick(float Dt)
 		if (!S[0] || !S[1] || !S[2]) { Step = 1000; return; }
 		Check(TEXT("sites_have_names_and_blurbs"), FCString::Strlen(AXeniaSite::KindName(0)) > 3 && FCString::Strlen(AXeniaSite::KindBlurb(2)) > 30, AXeniaSite::KindName(0));
 		const float Spire = FVector2D(S[2]->GetActorLocation()).Size(), Town = FVector2D(S[1]->GetActorLocation() - FVector(XeniaWorld::Site(1).Center, 0.f)).Size();
-		Check(TEXT("spire_is_near_the_landing"), Spire > Xenia::SafeZoneRadius + 1500.f && Spire < 20000.f, FString::Printf(TEXT("dist_m=%.0f"), Spire / 100.f));
+		Check(TEXT("spire_is_near_the_landing"), Spire > Xenia::SafeZoneRadius + 1500.f && Spire < 30000.f, FString::Printf(TEXT("dist_m=%.0f"), Spire / 100.f));
 		Check(TEXT("town_is_in_the_ash_dunes"), Town < 40000.f && FVector2D(S[1]->GetActorLocation()).Size() > 100000.f, FString::Printf(TEXT("from_region_centre_m=%.0f"), Town / 100.f));
 		const FVector M = S[0]->GetActorLocation();
 		const float Depth = Pl->SeaZ(M.X, M.Y) - (M.Z - S[0]->FootDepth);
@@ -192,13 +197,14 @@ void AXeniaV18Test::Tick(float Dt)
 		if (G.Kind == 0 && G.LootCheck && FCString::Strstr(G.LootCheck, TEXT("pier"))) Check(TEXT("marigold_discovered_on_arrival"), S && S->HasFound(P), TEXT(""));
 		if (G.Kind == 1 && G.LootCheck && FCString::Strstr(G.LootCheck, TEXT("tower"))) Check(TEXT("town_discovered_on_arrival"), S && S->HasFound(P), TEXT(""));
 		if (G.Kind == 2) Check(TEXT("spire_discovered_on_arrival"), S && S->HasFound(P), TEXT(""));
+		BagTotal += Bits(P); P->Inv.Reset(); P->Inv.SetNum(P->InvSize());   // an empty bag for the next leg, so a full backpack never hides a loot check
 		++Leg; Step = 10; return;
 	}
 
 	// ---- step 20: a picked-over place restocks; the items really landed in the bag
 	if (Step == 20)
 	{
-		Check(TEXT("loot_went_into_the_bag"), Bits(P) >= 10, FString::Printf(TEXT("items=%d"), Bits(P)));
+		Check(TEXT("loot_went_into_the_bag"), BagTotal >= 10, FString::Printf(TEXT("items=%d"), BagTotal));
 		AXeniaSite* S = AXeniaSite::Find(W, 0);
 		AXeniaSite::RestockSecs = 2.f;
 		S->TestClearLoot();

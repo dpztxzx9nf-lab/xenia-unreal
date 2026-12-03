@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.17)
+HOW TO PLAY XENIA  (version 0.18)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -95,6 +95,12 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - PLACES (v0.18): THE MARIGOLD is a wrecked ship on the southern sea (walk
+     out its pier, or swim or boat to it), GILDER'S REST is a town in the Ash
+     Dunes with a water tower you can climb, and THE ECHO SPIRE is a black tower
+     near the landing with ramps to the top. Each has its own loot, shown as a
+     square on the world map. The loot comes back about nine minutes after you
+     take it all.
    - THE SEA (v0.17): Glintfin schools, Lanternrays and Reefjaw sharks live
      in the southern sea. Shoot or ram one and press E next to it to harvest
      (it works from a boat too). Sharks hunt swimmers and boat drivers outside

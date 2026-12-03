@@ -37,9 +37,9 @@ AXeniaSite::AXeniaSite()
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
 
-void AXeniaSite::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AXeniaSite::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME_CONDITION(AXeniaSite, Kind, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AXeniaSite, FootDepth, COND_InitialOnly);
 }
@@ -168,7 +168,7 @@ void AXeniaSite::BuildWreck()
 	B(Tin, 1480.f, 0, 262.f, 1750.f, 1000.f, 36.f, 0.f, 9.f);
 	B(Red, -900.f, 560.f, 150.f, 2200.f, 36.f, 60.f); B(Red, -800.f, -560.f, 150.f, 1500.f, 36.f, 60.f);   // red gunwales, one side broken
 	// the captain's cabin on the stern deck, door facing the bow, with half its roof gone
-	B(Wall, -2100.f, 0, 340.f, 40.f, 1100.f, 420.f);
+	B(Wall, -2100.f, 335.f, 340.f, 40.f, 430.f, 420.f); B(Wall, -2100.f, -335.f, 340.f, 40.f, 430.f, 420.f); B(Wall, -2100.f, 0, 520.f, 40.f, 240.f, 60.f);   // back wall with a door onto the pier
 	B(Wall, -1500.f, 540.f, 340.f, 1200.f, 40.f, 420.f); B(Wall, -1500.f, -540.f, 340.f, 1200.f, 40.f, 420.f);
 	B(Wall, -900.f, 330.f, 340.f, 40.f, 440.f, 420.f); B(Wall, -900.f, -330.f, 340.f, 40.f, 440.f, 420.f); B(Wall, -900.f, 0, 520.f, 40.f, 230.f, 60.f);
 	B(Tin, -1600.f, 270.f, 565.f, 1000.f, 540.f, 30.f, 0.f, 0.f, 5.f);
@@ -225,7 +225,7 @@ void AXeniaSite::BuildTown()
 	// the diner (south-east): a counter, stools and a glowing sign
 	Hut(2000, -1800, 1500, 1100, 300, 1, 260, Wall, Red);
 	B(Tin, 2000, -2000, 55.f, 1000.f, 90.f, 110.f);
-	for (int32 k = 0; k < 4; ++k) B(Red, 1650.f + k * 230.f, -1830.f, 40.f, 60.f, 60.f, 80.f);
+	for (int32 k = 0; k < 4; ++k) B(Red, 1650.f + k * 230.f, -1890.f, 40.f, 60.f, 60.f, 80.f);
 	B(Glow, 2000, -1800, 700.f, 700.f, 50.f, 160.f); B(Wall, 2000, -1800, 520.f, 40.f, 40.f, 260.f);
 	B(Glow, 1700, -1800, 40.f, 150.f, 150.f, 4.f);
 	// the marshal's office (south): a safe with a red stripe
@@ -307,6 +307,7 @@ void AXeniaSite::SpawnLoot()
 		if (G) D->Gun = *G;
 		else { D->Full = It; D->ItemKind = It.Kind; D->ItemCount = It.Count; }
 		D->FinishSpawning(TT);
+		D->SetLifeSpan(0.f);   // a loot drop normally times out after 150 s; a place's loot stays until it is taken
 		Loot.Add(D);
 	};
 	auto Gun = [&](const FVector& L, int32 MinRarity) { const FXeniaGun G = Xenia::RollGun(R, MinRarity, 1); Drop(L, FXeniaItem(), &G); };
@@ -392,6 +393,13 @@ namespace
 		if (!W->LineTraceSingleByChannel(H, FVector(X, Y, 20000.f), FVector(X, Y, -20000.f), ECC_WorldStatic, Q)) return false;
 		Z = H.ImpactPoint.Z; return true;
 	}
+	// the ground under (X, Y): the real collision where it exists (the landing slice), else the planet's own height (the far regions only collide near players)
+	bool GroundOrPlanet(UWorld* W, const AXeniaPlanet* Pl, float X, float Y, float& Z)
+	{
+		if (GroundHit(W, X, Y, Z)) return true;
+		if (FVector2D(X, Y).Size() < 20000.f) return false;
+		Z = Pl->LandZ(X, Y); return true;
+	}
 	float Seabed(UWorld* W, float X, float Y, float Sea)
 	{
 		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaSiteBed"), false);
@@ -400,11 +408,12 @@ namespace
 	}
 
 	// a flat, dry patch near Target big enough for a HalfX x HalfY footprint; relaxes the flatness limit if it has to
-	bool FindFlat(UWorld* W, const AXeniaPlanet* Pl, const FVector2D& Target, float HalfX, float HalfY, FVector& OutOrigin, float& OutMin, FVector2D& Info)
+	bool FindFlat(UWorld* W, const AXeniaPlanet* Pl, const FVector2D& Target, float HalfX, float HalfY, int32 MaxRing, FVector& OutOrigin, float& OutMin, FVector2D& Info)
 	{
-		const float Spreads[3] = { 150.f, 260.f, 380.f };
-		for (int32 sp = 0; sp < 3; ++sp)
-			for (int32 Ring = 0; Ring < 40; ++Ring)
+		const float Spreads[5] = { 150.f, 260.f, 380.f, 520.f, 700.f };
+		float BestSpread = 1e9f; int32 Misses = 0, Tried = 0;
+		for (int32 sp = 0; sp < 5; ++sp)
+			for (int32 Ring = 0; Ring < MaxRing; ++Ring)
 				for (int32 k = 0; k < (Ring == 0 ? 1 : 12); ++k)
 				{
 					const float A = k * (2.f * PI / 12.f) + Ring * 0.41f, Rad = Ring * 1800.f;
@@ -413,13 +422,15 @@ namespace
 					for (int32 j = 0; j < 9 && bOk; ++j)
 					{
 						float Z;
-						if (!GroundHit(W, C.X + ((j % 3) - 1) * HalfX, C.Y + ((j / 3) - 1) * HalfY, Z) || Z < Pl->SeaZ(C.X, C.Y) + 150.f) { bOk = false; break; }
+						if (!GroundOrPlanet(W, Pl, C.X + ((j % 3) - 1) * HalfX, C.Y + ((j / 3) - 1) * HalfY, Z) || Z < Pl->SeaZ(C.X, C.Y) + 150.f) { bOk = false; ++Misses; break; }
 						Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z);
 					}
+					if (bOk) { ++Tried; BestSpread = FMath::Min(BestSpread, Hi - Lo); }
 					if (!bOk || Hi - Lo > Spreads[sp]) continue;
 					OutOrigin = FVector(C.X, C.Y, Hi + 10.f); OutMin = Lo; Info = FVector2D(Hi - Lo, Ring);
 					return true;
 				}
+		UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite FindFlat failed near %s: spots_with_full_ground=%d misses=%d best_spread=%.0f"), *Target.ToString(), Tried, Misses, BestSpread);
 		return false;
 	}
 
@@ -470,10 +481,10 @@ int32 AXeniaSite::SpawnAll(UWorld* W)
 	};
 	FVector At; float Lo = 0.f, Foot = 0.f; FVector2D Info;
 	// Echo Spire: a few tens of metres from the landing
-	if (FindFlat(W, Pl, FVector2D(-7500.f, 3500.f), 1300.f, 1300.f, At, Lo, Info)) Place(2, At, 0.f, At.Z - Lo + 50.f, Info);
+	if (FindFlat(W, Pl, FVector2D(-7500.f, 3500.f), 1300.f, 1300.f, 9, At, Lo, Info)) Place(2, At, 0.f, At.Z - Lo + 50.f, Info);
 	else UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for Echo Spire"));
 	// Gilder's Rest: the Ash Dunes
-	if (FindFlat(W, Pl, XeniaWorld::Site(1).Center + FVector2D(0.f, -12000.f), 3200.f, 2800.f, At, Lo, Info)) Place(1, At, 17.f, At.Z - Lo + 50.f, Info);
+	if (FindFlat(W, Pl, XeniaWorld::Site(1).Center + FVector2D(0.f, -12000.f), 3200.f, 2800.f, 40, At, Lo, Info)) Place(1, At, 17.f, At.Z - Lo + 50.f, Info);
 	else UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for Gilder's Rest"));
 	// the Marigold: in the lagoon south of the landing, pier toward the beach
 	if (FindWreck(W, Pl, FVector2D(3000.f, -10200.f), -90.f, At, Foot, Info)) Place(0, At, -90.f, Foot, Info);

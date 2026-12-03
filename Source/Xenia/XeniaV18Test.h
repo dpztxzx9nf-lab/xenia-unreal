@@ -16,7 +16,7 @@ public:
 	static void MaybeStart(class APlayerController* PC);
 private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
-	int32 Step = 0, Pass = 0, Fail = 0, Leg = 0, Wp = 0, LootBefore = 0;
+	int32 Step = 0, Pass = 0, Fail = 0, Leg = 0, Wp = 0, LootBefore = 0, BagTotal = 0;
 	float T = 0.f, Wait = 0.f, LegT = 0.f, StuckT = 0.f, JumpT = 0.f;
 	FVector LastP = FVector::ZeroVector;
 	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
