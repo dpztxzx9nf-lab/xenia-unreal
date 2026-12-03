@@ -97,6 +97,7 @@ void AXeniaBuggy::Build()
 {
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
 	if (!Hub || GetNetMode() == NM_DedicatedServer) return;
+	if (IsDart()) { BuildDart(); return; }
 	if (IsBoat()) { BuildBoat(); return; }
 	UMaterialInterface* Coat = PaintMat(this, Paints[Paint % 4]);
 	UMaterialInterface* Steel = PaintMat(this, FLinearColor(0.18f, 0.18f, 0.19f));
@@ -155,6 +156,37 @@ void AXeniaBuggy::BuildBoat()
 	Lamp->SetLightColor(FLinearColor(0.9f, 0.95f, 1.f)); Lamp->SetIntensity(0.f); Lamp->SetAttenuationRadius(2400.f); Lamp->SetCastShadows(false); Lamp->RegisterComponent();
 }
 
+// v0.17: the Sea Dart. A long, low, sharp hull with a red or yellow coat and a white stripe, a tinted canopy,
+// twin outboards, a big tail fin and a glowing nose light. It looks fast standing still.
+void AXeniaBuggy::BuildDart()
+{
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub) return;
+	static const FLinearColor Coats[4] = { FLinearColor(0.85f, 0.1f, 0.08f), FLinearColor(0.95f, 0.72f, 0.05f), FLinearColor(0.08f, 0.45f, 0.85f), FLinearColor(0.9f, 0.9f, 0.88f) };
+	UMaterialInterface* Hull = PaintMat(this, Coats[Paint % 4]);
+	UMaterialInterface* Stripe = PaintMat(this, FLinearColor(0.96f, 0.94f, 0.88f));
+	UMaterialInterface* Steel = PaintMat(this, FLinearColor(0.12f, 0.12f, 0.14f));
+	UMaterialInterface* Seat = PaintMat(this, FLinearColor(0.1f, 0.1f, 0.12f));
+	Part(this, Body, Hub->Cube, FVector(-10, 0, -8), FVector(4.2f, 1.05f, 0.34f), Hull);                       // long narrow hull
+	Part(this, Body, Hub->Cone, FVector(255, 0, -8), FVector(1.05f, 1.05f, 2.2f), Hull, FRotator(-90, 0, 0));   // sharp bow
+	Part(this, Body, Hub->Cube, FVector(0, 0, 11), FVector(3.9f, 0.18f, 0.05f), Stripe);                      // white racing stripe
+	Part(this, Body, Hub->Cube, FVector(-40, 0, 22), FVector(1.2f, 0.9f, 0.22f), Seat);                         // low seat tub
+	Part(this, Body, Hub->Cube, FVector(40, 0, 36), FVector(0.05f, 0.85f, 0.32f), Steel, FRotator(-35, 0, 0));  // raked screen
+	for (int32 i = 0; i < 2; ++i) Part(this, Body, Hub->Cube, FVector(-5, i ? 55.f : -55.f, 14), FVector(3.2f, 0.07f, 0.12f), Steel);
+	for (int32 i = 0; i < 2; ++i)   // twin outboards
+	{
+		const float Y = i ? 32.f : -32.f;
+		Part(this, Body, Hub->Cube, FVector(-215, Y, 26), FVector(0.4f, 0.26f, 0.5f), Steel);
+		Part(this, Body, Hub->Cylinder, FVector(-225, Y, -20), FVector(0.08f, 0.08f, 0.9f), Steel);
+		Part(this, Body, Hub->Cylinder, FVector(-228, Y, -60), FVector(0.26f, 0.26f, 0.03f), Steel);
+	}
+	Part(this, Body, Hub->Cone, FVector(-170, 0, 60), FVector(0.55f, 0.05f, 0.8f), Hull, FRotator(75, 0, 0));    // tail fin
+	Part(this, Body, Hub->Sphere, FVector(285, 0, 4), FVector(0.2f), AXeniaFX::Glow(this, FLinearColor(1.f, 0.9f, 0.5f), 14.f));
+	for (int32 i = 0; i < 2; ++i) Part(this, Body, Hub->Sphere, FVector(-232, i ? 32.f : -32.f, 4), FVector(0.14f), AXeniaFX::Glow(this, FLinearColor(0.2f, 0.9f, 1.f), 10.f));   // engine glow
+	Lamp = NewObject<UPointLightComponent>(this); Lamp->SetupAttachment(Body); Lamp->SetRelativeLocation(FVector(330, 0, 50));
+	Lamp->SetLightColor(FLinearColor(1.f, 0.95f, 0.8f)); Lamp->SetIntensity(0.f); Lamp->SetAttenuationRadius(3000.f); Lamp->SetCastShadows(false); Lamp->RegisterComponent();
+}
+
 bool AXeniaBuggy::WaterSpotNear(const UWorld* W, const FVector2D& XY, float MinDepth, float Reach, FVector& Out)
 {
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
@@ -192,16 +224,16 @@ void AXeniaBuggy::SimulateBoat(float Dt)
 	const float GroundZ = KeelFloor(W, Pl, L, this, Driver);
 	const float SeaZ = Pl ? Pl->SeaZ(L.X, L.Y) : 0.f;
 	bFloating = GroundZ < SeaZ - 45.f;
-	const float Top = bFloating ? BoatSpeed : BoatBeached;
+	const float Top = bFloating ? TopSpeed() : BoatBeached;
 	float Fv = FVector::DotProduct(Vel, Fwd), Rv = FVector::DotProduct(Vel, Right);
-	if (InThrottle > 0.05f) Fv += InThrottle * (Fv < 0.f ? 1800.f : 950.f) * Dt;
+	if (InThrottle > 0.05f) Fv += InThrottle * (Fv < 0.f ? 1800.f : (IsDart() ? 1700.f : 950.f)) * Dt;
 	else if (InThrottle < -0.05f) Fv += InThrottle * (Fv > 0.f ? 1800.f : 520.f) * Dt;
 	else Fv = FMath::FInterpConstantTo(Fv, 0.f, Dt, bFloating ? 240.f : 700.f);
 	if (bInBrake) Fv = FMath::FInterpConstantTo(Fv, 0.f, Dt, 1500.f);
 	Fv = FMath::Clamp(Fv, -Top * 0.35f, Top);
 	Rv *= FMath::Exp(-1.3f * Dt);   // the stern slides a little in a turn
 	// a boat turns while it moves (a little even when nearly still, so you can swing the bow round)
-	const float Mov = FMath::Clamp(FMath::Abs(Fv) / 450.f, 0.25f, 1.f) * FMath::Lerp(1.f, 0.6f, FMath::Clamp(FMath::Abs(Fv) / BoatSpeed, 0.f, 1.f));
+	const float Mov = FMath::Clamp(FMath::Abs(Fv) / 450.f, 0.25f, 1.f) * FMath::Lerp(1.f, IsDart() ? 0.45f : 0.6f, FMath::Clamp(FMath::Abs(Fv) / TopSpeed(), 0.f, 1.f));
 	const float Yaw = Yaw0 + InSteer * 75.f * Mov * (Fv < -20.f ? -1.f : 1.f) * Dt;
 	const FVector Fwd2 = FRotator(0, Yaw, 0).Vector(), Right2 = FRotator(0, Yaw + 90.f, 0).Vector();
 	FVector H = Fwd2 * Fv + Right2 * Rv;
@@ -211,12 +243,20 @@ void AXeniaBuggy::SimulateBoat(float Dt)
 	FCollisionObjectQueryParams OQ; OQ.AddObjectTypesToQuery(ECC_WorldStatic); OQ.AddObjectTypesToQuery(ECC_WorldDynamic); OQ.AddObjectTypesToQuery(ECC_Pawn);
 	if (H.SizeSquared2D() > 1.f && W->SweepSingleByObjectType(Hit, L + FVector(0, 0, 40.f), NewL + FVector(0, 0, 40.f), FRotator(0, Yaw, 0).Quaternion(), OQ, FCollisionShape::MakeBox(FVector(190.f, 80.f, 20.f)), Q) && !Hit.bStartPenetrating)
 	{
+		// v0.17: a live animal or Rattler in the way is rammed at speed (and ploughed through), not a wall
+		AActor* Rm = Cast<AXeniaRattler>(Hit.GetActor());
+		if (const AXeniaCreature* Cr = Cast<AXeniaCreature>(Hit.GetActor()); Cr && !Cr->bDead) Rm = Hit.GetActor();
+		const float RamSp = H.Size2D();
+		if (Rm && RamCd <= 0.f && RamSp > 600.f && LocallyDriven()) { RamCd = 0.4f; if (HasAuthority()) ServerRam_Implementation(Rm, RamSp); else ServerRam(Rm, RamSp); }
+		if (Rm && RamSp >= 600.f) H *= 0.9f;
+		else {
 		const FVector N = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
 		const float Into = FVector::DotProduct(H, N);
 		{ static int32 Dbg = 0; if (Dbg++ < 6) UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBoat bump actor=%s comp=%s at=%s normal=%s boat=%s"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *L.ToCompactString()); }
 		if (Into < 0.f) H -= N * Into * 1.2f;
 		H *= 0.55f; Fv *= 0.55f;
 		NewL = FVector(Hit.Location.X, Hit.Location.Y, L.Z) + N * 5.f + H * Dt;
+		}
 	}
 	// the shore: it will not climb the beach (the server refuses the same thing)
 	if (Pl)
@@ -230,7 +270,8 @@ void AXeniaBuggy::SimulateBoat(float Dt)
 	const float WantZ = (bFloating ? Pl->SeaZ(NewL.X, NewL.Y) + 22.f + 6.f * FMath::Sin(Now * 1.9f) : FMath::Max(GroundZ + 18.f, Pl->SeaZ(NewL.X, NewL.Y) + 10.f));
 	NewL.Z = FMath::FInterpTo(L.Z, WantZ, Dt, 5.f);
 	Vel = FVector(H.X, H.Y, 0.f);
-	const float Sp = FMath::Clamp(Fv / BoatSpeed, -1.f, 1.f);
+	RamCd -= Dt;
+	const float Sp = FMath::Clamp(Fv / TopSpeed(), -1.f, 1.f);
 	const FRotator Cur = GetActorRotation();
 	const FRotator Want(bFloating ? -5.f * FMath::Max(0.f, Sp) + 2.f * FMath::Sin(Now * 1.3f) : 0.f, Yaw, bFloating ? -InSteer * 9.f * FMath::Abs(Sp) + 2.5f * FMath::Sin(Now * 1.7f) : 0.f);
 	SetActorLocationAndRotation(NewL, FRotator(FMath::FInterpTo(Cur.Pitch, Want.Pitch, Dt, 5.f), Yaw, FMath::FInterpTo(Cur.Roll, Want.Roll, Dt, 5.f)), false, nullptr, ETeleportType::TeleportPhysics);
@@ -508,7 +549,7 @@ void AXeniaBuggy::Tick(float Dt)
 			const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
 			FVector At = GetActorLocation() - GetActorForwardVector() * 230.f;
 			if (Pl) At.Z = Pl->SeaZ(At.X, At.Y) + 8.f;
-			AXeniaFX::Burst(GetWorld(), At, FLinearColor(0.88f, 0.96f, 1.f), 70.f + Vel.Size2D() * 0.03f, 0.55f, 3);
+			AXeniaFX::Burst(GetWorld(), At, FLinearColor(0.88f, 0.96f, 1.f), 70.f + Vel.Size2D() * (IsDart() ? 0.05f : 0.03f), 0.55f, IsDart() ? 5 : 3);
 		}
 	}
 	if (Driver && !Hum) Hum = XeniaSynth::StartLoop(this, XeniaSynth::EngineRoar, 0.3f, false);

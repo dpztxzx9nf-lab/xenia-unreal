@@ -29,10 +29,13 @@ public:
 	static constexpr float BoatMaxAboveSea = 100.f; // the ground it may sit on, above the waterline (anti-cheat and sim agree)
 
 	// v0.16 VEHICLES stage 2: the same class is also the Sea Skiff (Craft = 1): a boat for the southern sea.
-	UPROPERTY(Replicated) uint8 Craft = 0;   // 0 Dune Buggy, 1 Sea Skiff
-	bool IsBoat() const { return Craft == 1; }
-	float TopSpeed() const { return IsBoat() ? BoatSpeed : MaxSpeed; }
-	const TCHAR* CraftName() const { return IsBoat() ? TEXT("Sea Skiff") : TEXT("Dune Buggy"); }
+	// v0.17: Craft 2 is the Sea Dart, a fast sleek boat that is clearly quicker than the skiff.
+	UPROPERTY(Replicated) uint8 Craft = 0;   // 0 Dune Buggy, 1 Sea Skiff, 2 Sea Dart
+	static constexpr float DartSpeed = 3700.f;    // v0.17: 133 km/h on open water
+	bool IsBoat() const { return Craft >= 1; }
+	bool IsDart() const { return Craft == 2; }
+	float TopSpeed() const { return IsDart() ? DartSpeed : (IsBoat() ? BoatSpeed : MaxSpeed); }
+	const TCHAR* CraftName() const { return IsDart() ? TEXT("Sea Dart") : (IsBoat() ? TEXT("Sea Skiff") : TEXT("Dune Buggy")); }
 	// a spot of open water (deeper than MinDepth) near XY, searching outward; false when there is none within 'Reach'
 	static bool WaterSpotNear(const UWorld* W, const FVector2D& XY, float MinDepth, float Reach, FVector& Out);
 
@@ -60,6 +63,7 @@ public:
 private:
 	void Build();
 	void BuildBoat();
+	void BuildDart();
 	void SettleOnGround();
 	UPROPERTY() TObjectPtr<UBoxComponent> Box;
 	UPROPERTY() TObjectPtr<USceneComponent> Body;

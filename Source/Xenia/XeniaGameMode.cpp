@@ -536,6 +536,20 @@ void AXeniaGameMode::SpawnLootRun()
 		}
 	}
 	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles skiffs=%d"), Skiffs);
+	// v0.17: Sea Darts, the fast boat: one a few hundred metres out from the landing, the rest out across the sea
+	int32 Darts = 0;
+	{
+		const FVector2D DartAt[] = { FVector2D(9500, -16000), FVector2D(-32000, -80000), FVector2D(70000, -140000), FVector2D(50000, -250000), FVector2D(280000, -95000) };
+		for (int32 i = 0; i < UE_ARRAY_COUNT(DartAt); ++i)
+		{
+			FVector At;
+			if (!AXeniaBuggy::WaterSpotNear(W, DartAt[i], 200.f, 30000.f, At)) continue;
+			const FTransform T(FRotator(0, 200.f + i * 41.f, 0), At + FVector(0, 0, 22.f));
+			if (AXeniaBuggy* B = W->SpawnActorDeferred<AXeniaBuggy>(AXeniaBuggy::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{ B->Craft = 2; B->Paint = (uint8)(i % 4); UGameplayStatics::FinishSpawningActor(B, T); ++Darts; }
+		}
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles darts=%d"), Darts);
 	// v0.15 LIFE: herds in every region and a few Stalkhorns hunting them
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoWildlife"))) AXeniaWildlife::SpawnAll(W);
 	UE_LOG(LogXenia, Log, TEXT("XeniaLootRun ready pads=%d vault=%d ruins=%d region_ruins=%d region_ore=%d"), AXeniaRocketPad::NumPads, AXeniaVault::Get(W) ? 1 : 0, 4 + NewRuins, NewRuins, NewOre);
