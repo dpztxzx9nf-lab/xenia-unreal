@@ -37,6 +37,15 @@ void AXeniaSeaLifeTest::Check(const TCHAR* Name, bool bOk, const FString& Detail
 static float WaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, float Yaw, float Max)
 {
 	const FVector Dir = FRotator(0, Yaw, 0).Vector();
+	// v0.23: a clear lane for the dart too: nothing at hull height (wreck, pier post, new ground)
+	{
+		const float Sea0 = Pl->SeaZ(From.X, From.Y);
+		const FVector A(From.X, From.Y, Sea0 + 40.f);
+		FHitResult OH; FCollisionQueryParams OQ(TEXT("V17Obst"), false);
+		FCollisionObjectQueryParams OO; OO.AddObjectTypesToQuery(ECC_WorldStatic); OO.AddObjectTypesToQuery(ECC_WorldDynamic);
+		if (W->SweepSingleByObjectType(OH, A + Dir * 300.f, A + Dir * Max, FQuat::Identity, OO, FCollisionShape::MakeSphere(110.f), OQ) && !OH.bStartPenetrating)
+			Max = FMath::Min(Max, 300.f + OH.Distance - 200.f);
+	}
 	for (float D = 200.f; D <= Max; D += 200.f)
 	{
 		const FVector P = From + Dir * D;

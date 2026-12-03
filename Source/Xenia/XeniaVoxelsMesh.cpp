@@ -762,14 +762,20 @@ static void AddGroundPatch(const AXeniaVoxelField* F, FGroundBuild& B, int32 X0,
 {
 	const float S = (float)AXeniaVoxelField::CellCm;
 	const int32 N = Count + 1, First = B.V.Num();
-	auto Hc = [&](int32 X, int32 Y) { return F->SurfaceZ(AXeniaVoxelField::OX + X * S, AXeniaVoxelField::OY + Y * S); };
+	// v0.23 perf: sample each grid height once (it was five times per vertex), with a one-step border for the normals
+	const int32 NB = N + 2;
+	TArray<float> Hg; Hg.SetNumUninitialized(NB * NB);
+	for (int32 j = 0; j < NB; ++j)
+		for (int32 i = 0; i < NB; ++i)
+			Hg[i + NB * j] = F->SurfaceZ(AXeniaVoxelField::OX + (X0 + (i - 1) * Step) * S, AXeniaVoxelField::OY + (Y0 + (j - 1) * Step) * S);
+	auto Hi = [&](int32 i, int32 j) { return Hg[(i + 1) + NB * (j + 1)]; };
 	for (int32 j = 0; j < N; ++j)
 		for (int32 i = 0; i < N; ++i)
 		{
 			const int32 GX = X0 + i * Step, GY = Y0 + j * Step;
-			const float Z = Hc(GX, GY) - 10.f;
+			const float Z = Hi(i, j) - 10.f;
 			const FVector Wp(AXeniaVoxelField::OX + GX * S, AXeniaVoxelField::OY + GY * S, Z);
-			const float Dx = Hc(GX + Step, GY) - Hc(GX - Step, GY), Dy = Hc(GX, GY + Step) - Hc(GX, GY - Step);
+			const float Dx = Hi(i + 1, j) - Hi(i - 1, j), Dy = Hi(i, j + 1) - Hi(i, j - 1);
 			const FVector Nn = FVector(-Dx / (2.f * Step * S), -Dy / (2.f * Step * S), 1.f).GetSafeNormal();
 			FLinearColor Col = XeniaWorld::Palette(Wp.X, Wp.Y);
 			if (Nn.Z < 0.55f) { FLinearColor St = XeniaMatter::Color(XeniaMatter::Stone); St.R /= 1.5f; St.G /= 1.5f; St.B /= 1.5f; Col = FMath::Lerp(Col, St * 1.3f, 0.55f); }

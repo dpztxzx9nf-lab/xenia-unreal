@@ -2797,7 +2797,7 @@ void AXeniaCharacter::TickItemsServer(float Dt)
 		LootScanT = 0.2f;
 		const FVector Me = GetActorLocation();
 		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
-			if (FVector::DistSquared2D(It->GetActorLocation(), Me) < 170.f * 170.f) { It->TryPickup(this); }
+			if (FVector::DistSquared2D(It->GetActorLocation(), Me) < 210.f * 210.f) { It->TryPickup(this); }   // a short reach: stand by it and it's yours
 	}
 	if (FullMsgT > 0.f) FullMsgT -= Dt;
 	if (StimT > 0.f) StimT = FMath::Max(0.f, StimT - Dt);
