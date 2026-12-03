@@ -144,9 +144,9 @@ void AXeniaDigTest::Tick(float Dt)
 		for (int32 i = 0; i < N && Broke < 40; ++i)
 		{
 			if (V->At(i) == AXeniaVoxelField::Air) continue;
-			const int32 Before = V->CountMat(AXeniaVoxelField::Air);
+			// v0.22: the field is 15 M cells, so check the one cell instead of counting the whole field
 			V->DigIndex(i, P, 9999.f, false);
-			if (V->CountMat(AXeniaVoxelField::Air) > Before) ++Broke;
+			if (V->At(i) == AXeniaVoxelField::Air) ++Broke;
 		}
 		Check(TEXT("dig_rate_limit"), Broke <= AXeniaVoxelField::MaxDigsPerSec + 1, FString::Printf(TEXT("broke=%d cap=%d"), Broke, AXeniaVoxelField::MaxDigsPerSec));
 		// beam trace hits a remaining solid
