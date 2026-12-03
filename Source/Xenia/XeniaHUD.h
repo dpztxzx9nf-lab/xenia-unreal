@@ -21,5 +21,9 @@ private:
 	void DrawBase(class AXeniaCharacter* P, float S);
 	double SmoothMs = 0.0;
 	float HelpT = 0.f;
+	// v0.13: "entering <region>" banner
+	FString AreaNow;
+	float AreaT = 99.f;
+	float AreaCheckT = 0.f;
 	bool bWasSafe = true; float ZoneFlashT = 0.f;   // open PvP: entering / leaving the safe zone
 };

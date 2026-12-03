@@ -1,4 +1,5 @@
 #include "XeniaHUD.h"
+#include "XeniaWorld.h"
 #include "XeniaExtract.h"
 #include "XeniaIcons.h"
 #include "Engine/Texture2D.h"
@@ -57,6 +58,20 @@ void AXeniaHUD::DrawHUD()
 	DrawText(Perf, FLinearColor(0.7f, 1, 0.8f), W - TW - 20 * S, 16 * S, Med, S * 1.2f);
 
 	if (!P) return;
+	// v0.13 THE NEW WORLD: say which region you just walked into
+	AreaT += Dt; AreaCheckT -= Dt;
+	if (AreaCheckT <= 0.f && !(GS && GS->bRange))
+	{
+		AreaCheckT = 0.5f;
+		const FString A = XeniaWorld::AreaName(P->GetActorLocation());
+		if (A != AreaNow) { const bool bFirst = AreaNow.IsEmpty(); AreaNow = A; AreaT = bFirst ? 1.5f : 0.f; }
+	}
+	if (AreaT < 5.f && !AreaNow.IsEmpty())
+	{
+		const float Al = FMath::Clamp(FMath::Min(AreaT / 0.6f, (5.f - AreaT) / 1.2f), 0.f, 1.f);
+		DrawCentered(AreaNow.ToUpper(), H * 0.16f, Big, S * 1.25f, FLinearColor(0.92f, 0.88f, 0.8f, Al));
+		DrawCentered(FString::Printf(TEXT("%.1f km from the landing"), FVector2D(P->GetActorLocation()).Size() / 100000.f), H * 0.16f + 44 * S, Med, S * 0.95f, FLinearColor(0.8f, 0.78f, 0.72f, Al * 0.85f));
+	}
 	if (GS && GS->bRange) DrawCentered(TEXT("TEST RANGE  -  targets at 10 / 25 / 50 / 80 m   -   Esc > MAIN MENU to leave"), 20 * S, Med, S * 1.0f, FLinearColor(0.45f, 0.95f, 1.f, 0.95f));
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	// open PvP: always show whether other players can hurt you right here
@@ -617,6 +632,25 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		if (!bMe) DrawText(It->DisplayName(), C, M.X + 10 * S, M.Y - 8 * S, Med, S);
 	}
 	DrawText(TEXT("MAP  (M to close)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
+	// v0.13: the map shows the landing basin; the wider world is listed by direction and distance
+	{
+		const FVector Me = P->GetActorLocation();
+		float Yl = Y0 + Sz + 10 * S;
+		DrawText(FString::Printf(TEXT("YOU ARE IN: %s   (%.1f km from the landing)"), *XeniaWorld::AreaName(Me).ToUpper(), FVector2D(Me).Size() / 100000.f), FLinearColor(1.f, 0.9f, 0.6f), X0, Yl, Med, S); Yl += 22 * S;
+		FString Line;
+		static const TCHAR* Dir[8] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+		for (int32 i = 1; i < XeniaWorld::NumSites; ++i)
+		{
+			const FXeniaBiomeSite& St = XeniaWorld::Site(i);
+			const FVector2D D = St.Center - FVector2D(Me);
+			// +X is up (north) on the map
+			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+			const int32 Oct = ((FMath::RoundToInt(Ang / 45.f) % 8) + 8) % 8;
+			Line += FString::Printf(TEXT("%s %s %.1f km   "), St.Name, Dir[Oct], D.Size() / 100000.f);
+			if (i % 4 == 0) { DrawText(Line, FLinearColor(0.85f, 0.85f, 0.9f), X0, Yl, Med, S * 0.85f); Yl += 20 * S; Line.Reset(); }
+		}
+		if (!Line.IsEmpty()) DrawText(Line, FLinearColor(0.85f, 0.85f, 0.9f), X0, Yl, Med, S * 0.85f);
+	}
 }
 
 // claims, building and the base economy

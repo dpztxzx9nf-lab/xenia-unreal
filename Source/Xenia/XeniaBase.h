@@ -189,7 +189,8 @@ public:
 	void BeamRepair(AXeniaCharacter* By, AXeniaPiece* P, float Dt);
 	void OnPieceBroken(AXeniaPiece* P);
 	void OnCoreDown();
-	void CoreDownRaid();   // raids: the core fell
+	void CoreDownRaid();
+	void RaidResupply();   // v0.13: ammo for the defenders at every wave   // raids: the core fell
 	float RepairAccum = 0.f;
 
 	UPROPERTY() TArray<TObjectPtr<AXeniaPiece>> Pieces;   // server list (clients iterate actors)

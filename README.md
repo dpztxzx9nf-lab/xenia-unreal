@@ -57,15 +57,16 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.12: the loot run, deeper**. Highlights:
+The current playable build is **v0.13: the new world**. Highlights:
 
-- **Sleeping Bag.** Craft one at a Workbench and put it down out in the world. When you go down, choose where you come back: your base, the landing site or your bag (keys 1–3 on the death screen). Others can destroy it.
-- **Know what you lose.** The death screen says exactly what you dropped (in your loot capsule for 5 minutes) and what you kept (slot 1, your base, banked ore and your Storage Crate).
-- **Never stuck with an empty gun.** You get starter ammo for your guns when you join or come back.
-- **Raid alerts.** If Rattlers hit your base while you were away, you're told when you sign in: when, whether it held, what broke and what was taken. During a raid you're told how far away the base is and which way to go.
-- **Guns feel better.** Bullets kick up stone, dirt, sparks or water depending on what they hit. Shots have a sharp crack and a far-off echo that arrives late at a distance. Big hits punch the view for a moment, and recoil settles faster.
-- **Fixes.** Crates and other base pieces now sit on the ground or the seabed instead of floating on the water. Drills are squat rigs instead of tall grey stilts, and their labels only show when you're close.
-- Earlier: the loot run (rocket pads, the Ashfall Vault, smoke, mines, turrets, weapon parts). See [docs/loot-run.md](docs/loot-run.md).
+- **A much bigger world.** The home planet is now 64 km round. The old walls are gone: walk out past the landing rim into 10 km of open ground, with mountains and a sea all the way to the horizon.
+- **Eight new regions, each with its own look.** Ash Dunes, Rust Badlands, Salt Flats, Basalt Highlands, Shale Fen, Glass Barrens, Bone Isles and Ember Steppe. A banner tells you when you walk into one, and the map (M) lists which way each is and how far.
+- **A real sea and coastlines.** The southern sea now wraps the land, with beaches, islands and black pools in the fen.
+- **Something to find out there.** Every region has a ruin and a field of richer ore. The farther you go, the better the ore.
+- **The art pass.** Real sand, rock and cracked-ground textures in muted colours, a dark glossy sea, grey haze and better-looking base pieces.
+- **Your stuff stays put.** Bases, plots, stashes, pads and the vault are exactly where you left them.
+- **Ammo fix.** Rejoining no longer turns the gun in your hands into a "light ammo" rifle. If you run dry, press reload for a small emergency supply (every 2 minutes), and every raid wave tops up defenders near the base.
+- Earlier: Sleeping Bag respawns, raid alerts, gun feel (v0.12) and the loot run (v0.11). See [docs/loot-run.md](docs/loot-run.md).
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

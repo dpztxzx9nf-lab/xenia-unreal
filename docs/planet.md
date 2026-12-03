@@ -1,5 +1,19 @@
 # Home planet (v0.10)
 
+## v0.13: the new world (current)
+
+- **Radius 64 km** (`AXeniaPlanet::RadiusCm = 6400000`). The landing slice (300 m baked terrain, bases, plots, pads, vault, lagoon) is unchanged; inside 130 m the planet height is exactly the v0.10 formula.
+- **Walkable ground:** one 10 x 10 km ProceduralMesh grid (50 m cells, ~40k vertices, collision on server and clients). Vertices on the slice edge copy the baked terrain height (a trace on `SM_Terrain`), so the two meet without a step. The hidden v0.9 boundary walls lose their collision at runtime.
+- **Horizon:** a visual ring from 5 to 40 km (clients only, no collision). The sea is one mesh at sea level out to 40 km, with rings every 100 m inside 6 km so the flat triangles follow the curve.
+- **Regions** (`Source/Xenia/XeniaWorld.*`): eight biome sites blended by inverse distance with a domain warp: Ash Dunes, Rust Badlands, Salt Flats, Basalt Highlands, Shale Fen, Glass Barrens, Bone Isles, Ember Steppe. Each has a height shape, a terrain palette (vertex rgb, read x1.5 by `M_XTerrain`; vertex alpha = wet to dry) and rock colours. Pure maths: the server and every client build the same ground.
+- **Coast:** straight by the landing (the v0.10 beach), bending 1.6 km south on both flanks. South of it the seabed deepens to ~25 m; the Bone Isles rise out of it.
+- **Landmarks:** ~1,300 rocks, mesas and spires (instanced, colliding) inside 5 km, plus big far silhouettes out to 24 km on clients. Fixed seed.
+- **POIs:** a ruin and four ore nodes per region (`XeniaRegionRuin` tag); ore tier 1 within 3 km, tier 2 beyond.
+- **Water:** `WaterDepthAt` keeps the v0.10 rule inside 230 m; beyond it, water is wherever the ground is under sea level.
+- **Sky:** the sky planet and moon were 3 to 6 km out; they are pushed 60x farther and made 60x bigger so they look the same.
+- Next: World Partition / streaming if the 10 km grid gets too heavy, real roads between regions, a map texture for the whole world.
+
+
 This is the first slice of a real curved home world. The playable landing patch from earlier releases is still a local Z-up tangent so claims, voxels, camps and nav keep working. Around and beyond that patch, the ground and the ocean follow a sphere, so you can see a horizon and watch the world fall away.
 
 ## What v0.10 ships

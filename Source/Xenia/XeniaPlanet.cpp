@@ -3,6 +3,11 @@
 #include "XeniaFX.h"
 #include "XeniaLoot.h"
 #include "XeniaTypes.h"
+#include "XeniaFeel.h"
+#include "XeniaWorld.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMesh.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
@@ -35,6 +40,11 @@ AXeniaPlanet::AXeniaPlanet()
 	PassMesh = Make(TEXT("PlanetPass"));
 	ShaftMesh = Make(TEXT("PlanetShaft"));
 	RuinMesh = Make(TEXT("PlanetRuin"));
+	FarMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PlanetFar"));
+	FarMesh->SetupAttachment(RootComponent);
+	FarMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FarMesh->SetCanEverAffectNavigation(false);
+	LandMesh->SetCanEverAffectNavigation(false);   // 10 km of ground: keep the nav build on the slice
 	WaterMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("PlanetWater"));
 	WaterMesh->SetupAttachment(RootComponent);
 	WaterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -72,23 +82,69 @@ float AXeniaPlanet::FloorZ(float X, float Y) const
 float AXeniaPlanet::LandZ(float X, float Y) const
 {
 	const float Sph = SphereZ(X, Y, 0.f);
-	// near-shore basin: ramp the existing flat patch down into the water south of the beach
-	if (Y < CoastY + BeachWidth)
+	const float R = FMath::Sqrt(X * X + Y * Y);
+	if (R < XeniaWorld::SliceKeep)
 	{
-		// v0.10: a wading shelf (knee to waist deep) past the edge of the landing slab, then the drop-off into swimming water
-		const float D = CoastY + BeachWidth - Y;
+		// the landing slice: exactly the v0.10 shape (near-shore basin south of the beach)
+		if (Y < CoastY + BeachWidth)
+		{
+			// v0.10: a wading shelf (knee to waist deep) past the edge of the landing slab, then the drop-off into swimming water
+			const float D = CoastY + BeachWidth - Y;
+			const float Shelf = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(D / 1600.f, 0.f, 1.f)) * 60.f;
+			const float Off = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((D - 1600.f) / 1000.f, 0.f, 1.f)) * (BasinDepth - 60.f);
+			return Sph - Shelf - Off;
+		}
+		return Sph;
+	}
+	// v0.13 the new world: the southern sea with a real coastline, regions on the land side
+	const float Cy = XeniaWorld::CoastYAt(X);
+	const float Dl = Y - Cy;   // > 0: the land side
+	float Sea;
+	{
+		const float D = Cy + BeachWidth - Y;
 		const float Shelf = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(D / 1600.f, 0.f, 1.f)) * 60.f;
 		const float Off = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((D - 1600.f) / 1000.f, 0.f, 1.f)) * (BasinDepth - 60.f);
-		return Sph - Shelf - Off;
+		const float Deep = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((-Dl - 20000.f) / 180000.f, 0.f, 1.f)) * 2500.f;
+		Sea = Sph - Shelf - Off - Deep;
+		// the Bone Isles rise out of the sea
+		const FVector2D Isle = XeniaWorld::Site(7).Center;
+		const float Di = FVector2D::Distance(FVector2D(X, Y), Isle);
+		if (Di < 150000.f)
+		{
+			const float Fall = 1.f - FMath::SmoothStep(0.f, 1.f, FMath::Clamp((Di - 50000.f) / 90000.f, 0.f, 1.f));
+			const float IsleH = FMath::Lerp(-3200.f, -600.f + 5200.f * FMath::Max(0.f, XeniaWorld::Fbm(X / 60000.f, Y / 60000.f, 4) + 0.2f), Fall);
+			Sea = FMath::Max(Sea, Sph + IsleH);
+		}
 	}
-	return Sph;
+	float H = FMath::Lerp(60.f, XeniaWorld::LandHeight(X, Y), FMath::SmoothStep(0.f, 1.f, FMath::Clamp(Dl / 25000.f, 0.f, 1.f)));
+	H *= FMath::SmoothStep(0.f, 1.f, FMath::Clamp((R - 11000.f) / 3500.f, 0.f, 1.f));   // rise to meet the old slice wall
+	const float Land = Sph + H;
+	const float K = FMath::SmoothStep(0.f, 1.f, FMath::Clamp((Dl + 1500.f) / 2000.f, 0.f, 1.f));
+	return FMath::Lerp(Sea, Land, K);
+}
+
+FVector AXeniaPlanet::DryLandNear(const FVector2D& XY, float MinAboveSea) const
+{
+	for (int32 Ring = 0; Ring < 12; ++Ring)
+		for (int32 k = 0; k < (Ring == 0 ? 1 : 12); ++k)
+		{
+			const float A = k * (2.f * PI / 12.f) + Ring * 0.37f, Rad = Ring * 6000.f;
+			const float X = XY.X + FMath::Cos(A) * Rad, Y = XY.Y + FMath::Sin(A) * Rad;
+			const float Z = LandZ(X, Y);
+			// flat enough to stand a ruin on
+			const float S = FMath::Max(FMath::Abs(LandZ(X + 600.f, Y) - Z), FMath::Abs(LandZ(X, Y + 600.f) - Z));
+			if (Z > SeaZ(X, Y) + MinAboveSea && S < 260.f) return FVector(X, Y, Z);
+		}
+	return FVector(XY.X, XY.Y, FMath::Max(LandZ(XY.X, XY.Y), SeaZ(XY.X, XY.Y) + MinAboveSea));
 }
 
 float AXeniaPlanet::WaterDepthAt(const FVector& P) const
 {
-	// only the coastal basin and the open sea south of the beach are swimable this slice
-	if (P.Y > CoastY + BeachWidth) return 0.f;
+	const float R = FMath::Sqrt(P.X * P.X + P.Y * P.Y);
+	// the landing slice: only the coastal basin south of the beach is swimmable (unchanged)
+	if (R < 23000.f && P.Y > CoastY + BeachWidth) return 0.f;
 	const float Surface = SeaZ(P.X, P.Y);
+	if (R >= 23000.f && LandZ(P.X, P.Y) >= Surface) return 0.f;   // v0.13: dry land in the new regions
 	return FMath::Max(0.f, Surface - P.Z);
 }
 
@@ -121,6 +177,15 @@ void AXeniaPlanet::ApplyMat(UProceduralMeshComponent* Mesh, const FLinearColor& 
 	UMaterialInterface* Base = nullptr;
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
 		Base = (bGlow && Hub->GlowMat) ? Hub->GlowMat.Get() : (Hub->ColorMat ? Hub->ColorMat.Get() : Hub->RockMat.Get());
+	// v0.13: land uses the textured terrain material (vertex colour = wet/dry shade), the sea a dark glossy water
+	if (bGlow) { if (UMaterialInterface* Wm = XeniaFeel::LookMat(TEXT("M_XWater"))) { Mesh->SetMaterial(0, Wm); return; } }
+	else if (C.A < 0.5f) if (UMaterialInterface* Tm = XeniaFeel::LookMat(TEXT("M_XTerrain")))
+	{
+		UMaterialInstanceDynamic* L = UMaterialInstanceDynamic::Create(Tm, this);
+		L->SetScalarParameterValue(TEXT("UseVC"), 1.f);
+		Mesh->SetMaterial(0, L);
+		return;
+	}
 	if (!Base) return;
 	UMaterialInstanceDynamic* MI = UMaterialInstanceDynamic::Create(Base, this);
 	MI->SetVectorParameterValue(TEXT("Color"), C);
@@ -130,8 +195,11 @@ void AXeniaPlanet::ApplyMat(UProceduralMeshComponent* Mesh, const FLinearColor& 
 
 void AXeniaPlanet::BuildAll()
 {
+	OpenSliceWalls();
 	BuildBasin();
-	BuildCap();
+	BuildWorld();
+	if (!IsNetMode(NM_DedicatedServer)) BuildFar();
+	BuildLandmarks();
 	BuildWater();
 	BuildPass();
 	BuildShaft();
@@ -147,8 +215,8 @@ void AXeniaPlanet::BuildAll()
 	Tags.Remove(TEXT("XeniaCave"));
 
 	const float HorizonEye = FMath::Sqrt(2.f * RadiusCm * 180.f); // ~1.8 m eye
-	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaPlanet ready radius_km=%.1f verts=%d horizon_eye_m=%.0f coast_y=%.0f ruin=%s pass=%s mesa_shaft=%s"),
-		RadiusCm / 100000.f, VertCount, HorizonEye / 100.f, CoastY,
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaPlanet ready radius_km=%.1f verts=%d world_verts=%d landmarks=%d walls_opened=%d horizon_eye_m=%.0f coast_y=%.0f ruin=%s pass=%s mesa_shaft=%s"),
+		RadiusCm / 100000.f, VertCount, WorldVerts, LandmarkCount, WallsOpened, HorizonEye / 100.f, CoastY,
 		*RuinLoot.ToCompactString(), *PassAt.ToCompactString(), *ShaftMouthAt.ToCompactString());
 }
 
@@ -182,45 +250,226 @@ namespace
 	};
 }
 
-void AXeniaPlanet::BuildCap()
+// v0.13 THE NEW WORLD: 10 km of walkable, colliding ground around the untouched landing slice
+void AXeniaPlanet::BuildWorld()
 {
-	// spherical land cap around the existing slice, hole in the middle so the baked landscape stays in charge
+	using namespace XeniaWorld;
+	const float Step = 5000.f;     // 50 m: the slice edge (150 m) is a grid line, so the two meet exactly
+	const float Sq = 15000.f;      // the baked slice square
+	const int32 N = FMath::RoundToInt(2.f * WorldHalf / Step) + 1;
+	// the baked slice terrain: grid vertices on its edge copy its height so the two join without a step
+	UStaticMeshComponent* Slice = nullptr;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It && !Slice; ++It)
+		if (UStaticMeshComponent* C = It->GetStaticMeshComponent())
+			if (C->GetStaticMesh() && C->GetStaticMesh()->GetName() == TEXT("SM_Terrain")) Slice = C;
+	auto XAt = [&](int32 i) { return -WorldHalf + (i - 1) * Step; };
+	const int32 M = N + 2;
+	TArray<float> Hs; Hs.SetNumUninitialized(M * M);
+	int32 Edge = 0;
+	for (int32 j = 0; j < M; ++j)
+		for (int32 i = 0; i < M; ++i)
+		{
+			const float X = XAt(i), Y = XAt(j);
+			float Z = LandZ(X, Y);
+			if (Slice && FMath::Abs(X) <= Sq && FMath::Abs(Y) <= Sq)
+			{
+				FHitResult H;
+				const float Cx = FMath::Clamp(X, -Sq + 30.f, Sq - 30.f), Cy = FMath::Clamp(Y, -Sq + 30.f, Sq - 30.f);
+				if (Slice->LineTraceComponent(H, FVector(Cx, Cy, 20000.f), FVector(Cx, Cy, -20000.f), FCollisionQueryParams(SCENE_QUERY_STAT(XeniaSliceEdge), true)))
+				{ Z = H.ImpactPoint.Z - 15.f; ++Edge; }
+			}
+			Hs[j * M + i] = Z;
+		}
 	FBld B;
-	const int32 Rings = 14;
-	const int32 Segs = 48;
-	const bool bFarVisual = !IsNetMode(NM_DedicatedServer);
-	const int32 UseRings = bFarVisual ? Rings : 8;
-	const float R0 = InnerFlat;
-	const float R1 = CapRange;
-	for (int32 r = 0; r <= UseRings; ++r)
+	B.V.Reserve(N * N);
+	for (int32 j = 1; j <= N; ++j)
+		for (int32 i = 1; i <= N; ++i)
+		{
+			const float X = XAt(i), Y = XAt(j), Z = Hs[j * M + i];
+			const FVector Nn = FVector(-(Hs[j * M + i + 1] - Hs[j * M + i - 1]) / (2.f * Step), -(Hs[(j + 1) * M + i] - Hs[(j - 1) * M + i]) / (2.f * Step), 1.f).GetSafeNormal();
+			FLinearColor Col = Palette(X, Y);
+			const float Sea = SeaZ(X, Y);
+			if (Z < Sea - 30.f) { Col = Col * 0.5f; Col.A = 0.3f; }
+			else if (Z < Sea + 150.f) Col.A = FMath::Min(Col.A, 0.6f);
+			B.Add(FVector(X, Y, Z), Nn, FVector2D(X / 400.f, Y / 400.f), Col);
+		}
+	auto In = [&](float X, float Y) { return FMath::Abs(X) <= Sq + 1.f && FMath::Abs(Y) <= Sq + 1.f; };
+	for (int32 j = 0; j < N - 1; ++j)
+		for (int32 i = 0; i < N - 1; ++i)
+		{
+			const float X0 = XAt(i + 1), Y0 = XAt(j + 1), X1 = X0 + Step, Y1 = Y0 + Step;
+			if (In(X0, Y0) && In(X1, Y0) && In(X0, Y1) && In(X1, Y1)) continue;   // under the baked slice
+			const float Cx = (X0 + X1) * 0.5f, Cy = (Y0 + Y1) * 0.5f;
+			if (Cx * Cx + Cy * Cy > WorldHalf * WorldHalf) continue;
+			const int32 A = j * N + i;
+			B.Quad(A, A + N, A + N + 1, A + 1);
+		}
+	B.Commit(LandMesh, true, VertCount);
+	WorldVerts = B.V.Num();
+	ApplyMat(LandMesh, FLinearColor(0.48f, 0.24f, 0.15f, 0.f), false);
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld ground grid=%dx%d tris=%d slice_edge_samples=%d slice_found=%d"), N, N, B.T.Num() / 3, Edge, Slice ? 1 : 0);
+}
+
+// the horizon: coarse rings from 5 km out to 40 km (no collision; clients only)
+void AXeniaPlanet::BuildFar()
+{
+	using namespace XeniaWorld;
+	FBld B;
+	const int32 Rings = 34, Segs = 192;
+	for (int32 r = 0; r <= Rings; ++r)
 	{
-		const float U = (float)r / (float)UseRings;
-		// more rings near the inner edge, coarser farther out (LOD)
-		const float T = U * U;
-		const float Rad = FMath::Lerp(R0, R1, T);
+		const float U = (float)r / Rings;
+		const float Rad = FMath::Lerp(WorldHalf - 2500.f, FarRange, FMath::Pow(U, 1.7f));
+		const float E = FMath::Max(2000.f, Rad * 0.01f);
 		for (int32 s = 0; s <= Segs; ++s)
 		{
 			const float A = (2.f * PI * s) / Segs;
 			const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad;
-			const float Z = LandZ(X, Y);
-			const FVector P(X, Y, Z);
-			const FVector Nn = (P - PlanetCenter()).GetSafeNormal();
-			const bool bBeach = Y < CoastY + BeachWidth;
-			const FLinearColor Col = bBeach
-				? FLinearColor(0.72f, 0.58f, 0.32f)
-				: FLinearColor(0.45f, 0.22f, 0.14f);
-			B.Add(P, Nn, FVector2D(s / (float)Segs, U), Col);
+			const float Z = LandZ(X, Y) - 40.f;
+			const FVector Nn = (FVector(-(LandZ(X + E, Y) - LandZ(X - E, Y)) / (2.f * E), -(LandZ(X, Y + E) - LandZ(X, Y - E)) / (2.f * E), 1.f).GetSafeNormal() + (FVector(X, Y, Z) - PlanetCenter()).GetSafeNormal() - FVector::UpVector).GetSafeNormal();
+			FLinearColor Col = Palette(X, Y);
+			if (Z < SeaZ(X, Y) - 30.f) { Col = Col * 0.5f; Col.A = 0.3f; }
+			B.Add(FVector(X, Y, Z), Nn, FVector2D(s / (float)Segs, U), Col);
 		}
 	}
 	const int32 Stride = Segs + 1;
-	for (int32 r = 0; r < UseRings; ++r)
+	for (int32 r = 0; r < Rings; ++r)
 		for (int32 s = 0; s < Segs; ++s)
 			B.Quad(r * Stride + s, r * Stride + s + 1, (r + 1) * Stride + s + 1, (r + 1) * Stride + s);
-	// collision only on the nearer half of the cap
-	LandMesh->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, B.Tan, true);
-	LandMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-	VertCount += B.V.Num();
-	ApplyMat(LandMesh, FLinearColor(0.48f, 0.24f, 0.15f), false);
+	B.Commit(FarMesh, false, VertCount);
+	ApplyMat(FarMesh, FLinearColor(0.48f, 0.24f, 0.15f, 0.f), false);
+	FarMesh->SetCastShadow(false);
+}
+
+// rocks, mesas and spires in every region (same seed on server and clients; near ones collide)
+void AXeniaPlanet::BuildLandmarks()
+{
+	using namespace XeniaWorld;
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	auto Load = [](const TCHAR* N) { return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Xenia/Meshes/%s/StaticMeshes/%s.%s"), N, N, N), nullptr, LOAD_NoWarn | LOAD_Quiet); };
+	UStaticMesh* Mesa[3] = { Load(TEXT("SM_Mesa0")), Load(TEXT("SM_Mesa1")), Load(TEXT("SM_Mesa2")) };
+	UStaticMesh* Spire[2] = { Load(TEXT("SM_Spire0")), Load(TEXT("SM_Spire1")) };
+	UMaterialInterface* RockBase = XeniaFeel::LookMat(TEXT("M_XRock"));
+	if (!RockBase && Hub) RockBase = Hub->RockMat;
+	const bool bClient = !IsNetMode(NM_DedicatedServer);
+	TMap<int32, UHierarchicalInstancedStaticMeshComponent*> Comps;
+	auto Comp = [&](int32 Site, int32 Kind, UStaticMesh* Mesh, bool bCollide) -> UHierarchicalInstancedStaticMeshComponent*
+	{
+		if (!Mesh) return nullptr;
+		const int32 Key = Site * 100 + Kind * 2 + (bCollide ? 1 : 0);
+		if (UHierarchicalInstancedStaticMeshComponent** F = Comps.Find(Key)) return *F;
+		UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		H->SetStaticMesh(Mesh);
+		H->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+		H->SetCollisionObjectType(ECC_WorldStatic);
+		H->SetCollisionResponseToAllChannels(ECR_Block);
+		H->SetCanEverAffectNavigation(false);
+		H->SetCullDistances(0, bCollide ? 900000 : 0);
+		H->SetupAttachment(RootComponent);
+		H->RegisterComponent();
+		if (RockBase)
+		{
+			UMaterialInstanceDynamic* MI = UMaterialInstanceDynamic::Create(RockBase, this);
+			const FXeniaBiomeSite& S = XeniaWorld::Site(Site);
+			MI->SetVectorParameterValue(TEXT("Color"), Kind == 0 ? S.RockA : S.RockA * 1.2f);
+			MI->SetVectorParameterValue(TEXT("Color2"), S.RockB);
+			H->SetMaterial(0, MI);
+		}
+		H->ComponentTags.Add(TEXT("XeniaLandmark"));
+		Comps.Add(Key, H);
+		Landmarks.Add(H);
+		return H;
+	};
+	// how busy each region is: rocks, and big landmarks (0 mesa, 1 spire)
+	struct FDens { float Rocks; float Big; int32 Kind; };
+	auto Dens = [](EXeniaBiome K) -> FDens
+	{
+		switch (K)
+		{
+		case EXeniaBiome::AshDunes: return { 0.25f, 0.025f, 0 };
+		case EXeniaBiome::RustBadlands: return { 0.4f, 0.1f, 0 };
+		case EXeniaBiome::SaltFlats: return { 0.04f, 0.006f, 0 };
+		case EXeniaBiome::BasaltHighlands: return { 0.55f, 0.07f, 1 };
+		case EXeniaBiome::ShaleFen: return { 0.2f, 0.015f, 1 };
+		case EXeniaBiome::GlassBarrens: return { 0.3f, 0.09f, 1 };
+		case EXeniaBiome::BoneIsles: return { 0.35f, 0.06f, 0 };
+		default: return { 0.2f, 0.f, 0 };
+		}
+	};
+	FRandomStream Rs(130013);
+	const int32 NumRocks = Hub ? Hub->Rocks.Num() : 0;
+	auto Place = [&](float X, float Y, bool bNear)
+	{
+		const int32 Site = NearestSite(X, Y);
+		const FDens D = Dens(XeniaWorld::Site(Site).Kind);
+		const float Roll = Rs.FRand(), Yaw = Rs.FRandRange(0.f, 360.f), S1 = Rs.FRand(), S2 = Rs.FRand();
+		const float Z = LandZ(X, Y);
+		if (Z < SeaZ(X, Y) + 60.f) return;
+		for (int32 i = 1; i < NumSites; ++i) if (FVector2D::DistSquared(FVector2D(X, Y), XeniaWorld::Site(i).Center) < 9000.f * 9000.f) return;   // keep POIs clear
+		if (Roll < D.Big)
+		{
+			UStaticMesh* Ms = D.Kind == 0 ? Mesa[(int32)(S1 * 2.99f)] : Spire[(int32)(S1 * 1.99f)];
+			const float Far = bNear ? 1.f : 2.2f;
+			const FVector Sc = D.Kind == 0 ? FVector(FMath::Lerp(12.f, 30.f, S2), FMath::Lerp(12.f, 30.f, S2), FMath::Lerp(10.f, 32.f, S1)) * Far : FVector(FMath::Lerp(6.f, 14.f, S2), FMath::Lerp(6.f, 14.f, S2), FMath::Lerp(10.f, 30.f, S1)) * Far;
+			if (UHierarchicalInstancedStaticMeshComponent* H = Comp(Site, 1 + D.Kind, Ms, bNear))
+			{ H->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z - 150.f * Far), Sc), true); ++LandmarkCount; }
+		}
+		else if (bNear && Roll < D.Big + D.Rocks && NumRocks > 0)
+		{
+			const float Sc = FMath::Lerp(1.5f, 7.f, S2 * S2);
+			if (UHierarchicalInstancedStaticMeshComponent* H = Comp(Site, 0, Hub->Rocks[Site % NumRocks].Get(), true))
+			{ H->AddInstance(FTransform(FRotator(S1 * 20.f, Yaw, 0), FVector(X, Y, Z - 30.f * Sc), FVector(Sc)), true); ++LandmarkCount; }
+		}
+	};
+	for (int32 k = 0; k < 5200; ++k)
+	{
+		const float A = Rs.FRandRange(0.f, 2.f * PI), R = FMath::Sqrt(Rs.FRandRange(0.f, 1.f)) * WorldHalf * 0.97f;
+		if (R < 30000.f) { Rs.FRand(); Rs.FRand(); Rs.FRand(); Rs.FRand(); continue; }
+		Place(FMath::Cos(A) * R, FMath::Sin(A) * R, true);
+	}
+	if (bClient)
+		for (int32 k = 0; k < 2400; ++k)
+		{
+			const float A = Rs.FRandRange(0.f, 2.f * PI), R = FMath::Lerp(WorldHalf, 2400000.f, FMath::Pow(Rs.FRand(), 1.5f));
+			Place(FMath::Cos(A) * R, FMath::Sin(A) * R, false);
+		}
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld landmarks=%d comps=%d"), LandmarkCount, Landmarks.Num());
+}
+
+// the v0.9 slice had hidden boundary walls at +-145 m. The world goes on now.
+void AXeniaPlanet::OpenSliceWalls()
+{
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		UStaticMeshComponent* C = It->GetStaticMeshComponent();
+		if (!C || !C->GetStaticMesh()) continue;
+		const FVector S = It->GetActorScale3D();
+		const FVector L = It->GetActorLocation();
+		const bool bWallShape = FMath::Max(S.X, S.Y) >= 100.f && S.Z >= 40.f && FMath::Min(S.X, S.Y) <= 10.f;
+		const bool bAtEdge = FMath::Max(FMath::Abs(L.X), FMath::Abs(L.Y)) > 12000.f;
+		if (bWallShape && bAtEdge && (It->IsHidden() || !C->IsVisible() || C->GetStaticMesh()->GetName().Contains(TEXT("Cube"))))
+		{
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			++WallsOpened;
+		}
+	}
+	// the sky planet and moon sat 3-6 km out: fine when the world was 300 m, inside the new one. Push them 60x farther
+	// and 60x bigger (same size in the sky) and keep them out of the fog.
+	int32 Sky = 0;
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		UStaticMeshComponent* C = It->GetStaticMeshComponent();
+		const UMaterialInterface* Mt = C ? C->GetMaterial(0) : nullptr;
+		if (!Mt || It->GetActorLocation().Size() < 100000.f) continue;
+		const FString N = Mt->GetName();
+		if (!N.StartsWith(TEXT("MI_Planet")) && !N.StartsWith(TEXT("MI_Moon"))) continue;
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		It->SetActorLocation(It->GetActorLocation() * 60.f);
+		It->SetActorScale3D(It->GetActorScale3D() * 60.f);
+		++Sky;
+	}
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld slice walls opened=%d sky_bodies_moved=%d"), WallsOpened, Sky);
 }
 
 void AXeniaPlanet::BuildBasin()
@@ -243,7 +492,7 @@ void AXeniaPlanet::BuildBasin()
 			const FVector P(X, Y, Z);
 			FVector Nn = (P - PlanetCenter()).GetSafeNormal();
 			const float Wet = FMath::Clamp((CoastY - Y) / 2000.f, 0.f, 1.f);
-			const FLinearColor Col = FMath::Lerp(FLinearColor(0.78f, 0.64f, 0.36f), FLinearColor(0.18f, 0.22f, 0.16f), Wet);
+			FLinearColor Col = FMath::Lerp(XeniaWorld::Palette(0.f, 0.f), XeniaWorld::Palette(0.f, 0.f) * 0.5f, Wet); Col.A = 1.f - 0.75f * Wet;   // wet seabed: darker and glossier (alpha = dry)
 			B.Add(P, Nn, FVector2D(U, V), Col);
 		}
 	}
@@ -252,37 +501,46 @@ void AXeniaPlanet::BuildBasin()
 		for (int32 ix = 0; ix < Nx; ++ix)
 			B.Quad(iy * Stride + ix, iy * Stride + ix + 1, (iy + 1) * Stride + ix + 1, (iy + 1) * Stride + ix);
 	B.Commit(BasinMesh, true, VertCount);
-	ApplyMat(BasinMesh, FLinearColor(0.7f, 0.55f, 0.3f), false);
+	ApplyMat(BasinMesh, FLinearColor(0.7f, 0.55f, 0.3f, 0.f), false);
 }
 
 void AXeniaPlanet::BuildWater()
 {
 	FBld B;
-	const int32 Rings = 10, Segs = 36;
-	// a half-cap of water south of the coast, plus a little wrap so the horizon reads as a curve
-	const float R0 = 200.f;
-	const float R1 = CapRange;
-	for (int32 r = 0; r <= Rings; ++r)
+	// v0.13: one sea at sea level for the whole globe out to the horizon. The southern half-disc reaches into the
+	// v0.10 lagoon; the northern half starts past the landing rim (the land there sits well above it).
+	// rings every 100 m out to 6 km (so the flat triangles follow the curve: the sea meets the coast at the right height),
+	// then growing 12% a ring out to the horizon
+	TArray<float> Radii;
+	auto Disc = [&](float R0, float A0, int32 Segs, bool bClampCoast)
 	{
-		const float U = (float)r / (float)Rings;
-		const float Rad = FMath::Lerp(R0, R1, U * U);
-		for (int32 s = 0; s <= Segs; ++s)
+		Radii.Reset();
+		for (float R = R0; R < XeniaWorld::FarRange; R = R < 600000.f ? R + 10000.f : R * 1.12f) Radii.Add(R);
+		Radii.Add(XeniaWorld::FarRange);
+		const int32 Base = B.V.Num();
+		for (int32 r = 0; r < Radii.Num(); ++r)
 		{
-			const float A = PI + (PI * s) / Segs; // southern half, plus a bit of east/west
-			const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad;
-			// keep the near edge at the coastline, far rings follow the sphere
-			const float YUse = (r == 0) ? FMath::Min(Y, CoastY) : Y;
-			const float Z = SeaZ(X, YUse) + 4.f; // a hair above the seabed at the shore
-			const FVector P(X, YUse, Z);
-			B.Add(P, FVector::UpVector, FVector2D(s / (float)Segs, U), FLinearColor(0.08f, 0.28f, 0.42f, 0.65f));
+			const float Rad = Radii[r];
+			for (int32 s = 0; s <= Segs; ++s)
+			{
+				const float A = A0 + (PI * s) / Segs;
+				const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad;
+				const float YUse = (bClampCoast && r == 0) ? FMath::Min(Y, CoastY) : Y;
+				const float Z = SeaZ(X, YUse) + 4.f;
+				B.Add(FVector(X, YUse, Z), (FVector(X, YUse, Z) - PlanetCenter()).GetSafeNormal(), FVector2D(X / 2000.f, YUse / 2000.f), FLinearColor(0.08f, 0.28f, 0.42f, 0.65f));
+			}
 		}
-	}
-	const int32 Stride = Segs + 1;
-	for (int32 r = 0; r < Rings; ++r)
-		for (int32 s = 0; s < Segs; ++s)
-			B.Quad(r * Stride + s, r * Stride + s + 1, (r + 1) * Stride + s + 1, (r + 1) * Stride + s);
+		const int32 Stride = Segs + 1;
+		for (int32 r = 0; r + 1 < Radii.Num(); ++r)
+			for (int32 s = 0; s < Segs; ++s)
+				B.Quad(Base + r * Stride + s, Base + r * Stride + s + 1, Base + (r + 1) * Stride + s + 1, Base + (r + 1) * Stride + s);
+	};
+	if (IsNetMode(NM_DedicatedServer)) return;   // the server swims by WaterDepthAt; the mesh is only for eyes
+	Disc(200.f, PI, 200, true);
+	Disc(23000.f, 0.f, 200, false);
 	B.Commit(WaterMesh, false, VertCount);
 	ApplyMat(WaterMesh, FLinearColor(0.07f, 0.32f, 0.5f), true);
+	WaterMesh->SetCastShadow(false);
 }
 
 void AXeniaPlanet::BuildPass()
@@ -305,7 +563,7 @@ void AXeniaPlanet::BuildPass()
 				const float X = C.X + XOff + FMath::Lerp(-Width, Width, U);
 				const float Peak = 1.f - FMath::Abs(2.f * U - 1.f);
 				const float Z = SphereZ(X, Y, 0.f) + Height * Peak * (0.7f + 0.3f * FMath::Sin(V * PI));
-				B.Add(FVector(X, Y, Z), FVector::UpVector, FVector2D(U, V), FLinearColor(0.38f, 0.2f, 0.14f));
+				B.Add(FVector(X, Y, Z), FVector::UpVector, FVector2D(U, V), FLinearColor::White);
 			}
 		}
 		const int32 Stride = Nw + 1;
@@ -319,7 +577,7 @@ void AXeniaPlanet::BuildPass()
 	Ridge(-700.f, 2200.f, 1800.f, 500.f);
 	Ridge(+700.f, 2200.f, 1800.f, 500.f);
 	B.Commit(PassMesh, true, VertCount);
-	ApplyMat(PassMesh, FLinearColor(0.36f, 0.18f, 0.12f), false);
+	ApplyMat(PassMesh, FLinearColor(0.36f, 0.18f, 0.12f, 0.f), false);
 	if (PassMesh) PassMesh->ComponentTags.Add(TEXT("Terrain"));
 }
 
@@ -351,7 +609,7 @@ void AXeniaPlanet::BuildShaft()
 		{
 			const float A = (2.f * PI * s) / Sides;
 			const FVector P = Centers[i] + (Right * FMath::Cos(A) + Up * FMath::Sin(A)) * Rad;
-			B.Add(P, (Centers[i] - P).GetSafeNormal(), FVector2D(s / (float)Sides, (float)i / (Np - 1)), FLinearColor(0.22f, 0.12f, 0.1f));
+			B.Add(P, (Centers[i] - P).GetSafeNormal(), FVector2D(s / (float)Sides, (float)i / (Np - 1)), FLinearColor(0.8f, 0.8f, 0.8f));
 		}
 	}
 	const int32 Stride = Sides + 1;
@@ -364,7 +622,7 @@ void AXeniaPlanet::BuildShaft()
 			B.T.Add(A + 1); B.T.Add(A + Stride); B.T.Add(A + Stride + 1);
 		}
 	B.Commit(ShaftMesh, true, VertCount);
-	ApplyMat(ShaftMesh, FLinearColor(0.2f, 0.11f, 0.09f), false);
+	ApplyMat(ShaftMesh, FLinearColor(0.2f, 0.11f, 0.09f, 0.f), false);
 	if (ShaftMesh)
 	{
 		ShaftMesh->ComponentTags.Add(TEXT("XeniaCave"));

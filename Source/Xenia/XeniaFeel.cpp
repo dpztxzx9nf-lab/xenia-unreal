@@ -10,6 +10,9 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Engine/PostProcessVolume.h"
+#include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -62,33 +65,56 @@ UFont* HudFont(UFont* Eng, bool bBold)
 	return F;
 }
 
+UMaterialInterface* LookMat(const TCHAR* Name)
+{
+	const FString P = FString::Printf(TEXT("/Game/Xenia/Materials/%s.%s"), Name, Name);
+	return LoadObject<UMaterialInterface>(nullptr, *P, nullptr, LOAD_NoWarn | LOAD_Quiet);
+}
+
 void ApplyWorldLook(UWorld* W)
 {
 	static TWeakObjectPtr<UWorld> Done;
 	if (!W || Done.Get() == W) return;
 	Done = W;
-	// late-afternoon desert: a warmer sun with light shafts, dust in the air that glows toward the sun, softer sky fill
+	// v0.13 art pass: a dark, muted, real-world desert. Neutral sun, grey-blue haze instead of orange dust,
+	// a plain sky, no purple shadows and no ink outlines. Only light, loot and danger glow.
 	for (TActorIterator<ADirectionalLight> It(W); It; ++It)
 		if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
-			Sun->SetLightColor(FLinearColor(1.f, 0.9f, 0.78f));
-			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.12f); Sun->SetBloomThreshold(4.f);
+			Sun->SetLightColor(FLinearColor(1.f, 0.94f, 0.86f));
+			Sun->SetIntensity(FMath::Min(Sun->Intensity, 7.f));
+			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.08f); Sun->SetBloomThreshold(5.f);
 			break;
 		}
 	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
 		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
 		{
-			Fog->SetFogDensity(FMath::Max(Fog->FogDensity * 1.35f, 0.012f));
-			Fog->SetFogInscatteringColor(FLinearColor(0.42f, 0.33f, 0.26f));
-			Fog->SetDirectionalInscatteringExponent(7.f);
-			Fog->SetDirectionalInscatteringColor(FLinearColor(0.9f, 0.6f, 0.32f));
-			Fog->SetStartDistance(700.f);
+			// v0.13 the new world: thin enough to see the far ridges as dark silhouettes, thick enough to grey the horizon
+			Fog->SetFogDensity(0.0045f);
+			Fog->SetFogHeightFalloff(0.22f);
+			Fog->SetFogMaxOpacity(0.92f);
+			Fog->SetFogInscatteringColor(FLinearColor(0.2f, 0.215f, 0.235f));
+			Fog->SetDirectionalInscatteringExponent(9.f);
+			Fog->SetDirectionalInscatteringColor(FLinearColor(0.42f, 0.36f, 0.3f));
+			Fog->SetStartDistance(1500.f);
 			Fog->SetVolumetricFog(XeniaSettings::Quality() >= 3);   // Epic only: it costs GPU time
 			break;
 		}
 	for (TActorIterator<ASkyLight> It(W); It; ++It)
-		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.86f, 0.9f, 1.f)); break; }
-	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied"));
+		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.88f, 0.9f, 0.95f)); Sky->SetIntensity(FMath::Min(Sky->Intensity, 0.75f)); break; }
+	for (TObjectIterator<USkyAtmosphereComponent> It; It; ++It)
+		if (It->GetWorld() == W) { It->SetSkyLuminanceFactor(FLinearColor(0.85f, 0.86f, 0.9f)); It->SetMieScatteringScale(0.012f); }
+	for (TActorIterator<APostProcessVolume> It(W); It; ++It)
+	{
+		FPostProcessSettings& S = It->Settings;
+		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(0.86f, 0.86f, 0.86f, 1.f);
+		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.05f, 1.05f, 1.05f, 1.f);
+		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(0.98f, 0.99f, 1.02f, 1.f);
+		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(0.9f, 0.9f, 0.9f, 1.f);
+		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.02f, 1.f, 0.97f, 1.f);
+		S.WeightedBlendables.Array.Reset();   // the stylised ink outline is gone
+	}
+	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.13 muted)"));
 }
 
 void ApplyCameraPost(UCameraComponent* Cam)
@@ -98,7 +124,7 @@ void ApplyCameraPost(UCameraComponent* Cam)
 	P.bOverride_BloomIntensity = true; P.BloomIntensity = 0.85f;
 	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.38f;
 	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.07f, 1.07f, 1.07f, 1.f);
-	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(0.9f, 0.9f, 0.9f, 1.f);   // v0.11: a muted, real world; only light, loot and danger glow
+	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(0.88f, 0.88f, 0.88f, 1.f);   // v0.11: a muted, real world; only light, loot and danger glow
 	P.bOverride_ColorGainShadows = true; P.ColorGainShadows = FVector4(0.95f, 0.98f, 1.05f, 1.f);    // cool shadows
 	P.bOverride_ColorGainHighlights = true; P.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f); // warm highlights
 	P.bOverride_WhiteTemp = true; P.WhiteTemp = 6200.f;

@@ -245,12 +245,15 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 		// v0.8: the gun in your hands is the hotbar item, never whatever the loadout screen says (no free spawns)
 		Loadout.Weapon = Before.Weapon; Loadout.bLootGun = Before.bLootGun; Loadout.Gun = Before.Gun;
 	}
-	Loadout.Weapon = FMath::Min<uint8>(L.Weapon, Xenia::NumWeapons - 1);
+	// v0.13 fix (Brock's "0 / 0 LIGHT AMMO" in a raid): these clamps used to read the client's L, which undid the
+	// line above. Every join or rejoin (the client sends its menu loadout, a VX-9 Rifle) turned the gun in your hands
+	// into a rifle on paper: light ammo, the rifle's magazine, an empty light pouch, while you held another gun.
+	Loadout.Weapon = FMath::Min<uint8>(Loadout.Weapon, Xenia::NumWeapons - 1);
 	Loadout.Perk = FMath::Min<uint8>(L.Perk, Xenia::NumPerks - 1);
-	Loadout.Gun.Maker = FMath::Min<uint8>(L.Gun.Maker, Xenia::NumMakers - 1);
-	Loadout.Gun.Type = FMath::Min<uint8>(L.Gun.Type, Xenia::NumWeapons - 1);
-	Loadout.Gun.Rarity = FMath::Min<uint8>(L.Gun.Rarity, Xenia::NumRarities - 1);
-	Loadout.Gun.Perk = FMath::Min<uint8>(L.Gun.Perk, Xenia::NumGunPerks - 1);
+	Loadout.Gun.Maker = FMath::Min<uint8>(Loadout.Gun.Maker, Xenia::NumMakers - 1);
+	Loadout.Gun.Type = FMath::Min<uint8>(Loadout.Gun.Type, Xenia::NumWeapons - 1);
+	Loadout.Gun.Rarity = FMath::Min<uint8>(Loadout.Gun.Rarity, Xenia::NumRarities - 1);
+	Loadout.Gun.Perk = FMath::Min<uint8>(Loadout.Gun.Perk, Xenia::NumGunPerks - 1);
 	// a joined client may only use loot guns its sealed profile vouched for or the host issued this session
 	if (!bItems && Loadout.bLootGun && !bIsBot && IsPlayerControlled() && !IsLocallyControlled() && !KnownGuns.Contains(Loadout.Gun))
 	{
@@ -275,6 +278,7 @@ void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 	ApplyStats();
 	ApplyLook();
 	if (!bItems) ReseatMag();
+	else if (HasAuthority()) SyncPouch();   // the reserve follows the gun actually in your hands
 }
 
 void AXeniaCharacter::ServerSetLoadout_Implementation(const FXeniaLoadout& L) { if (RpcGate(TEXT("ServerSetLoadout"))) SetLoadoutServer(L); }
@@ -1261,14 +1265,15 @@ void AXeniaCharacter::ClientDeathSummary_Implementation(const FString& Lost, con
 
 // v0.12: a gun in your hotbar always comes with something to shoot. Tops each hotbar gun's ammo up to a starter floor
 // (half the new-player kit) on join and on respawn; above the floor nothing changes, so it can't be farmed.
-void AXeniaCharacter::EnsureStarterAmmo(bool bTell)
+void AXeniaCharacter::EnsureStarterAmmo(bool bTell, const TCHAR* Why)
 {
 	if (!HasAuthority() || !bItems || bIsBot) return;
 	SyncPouch();
-	FString Got;
+	FString Got; int32 Guns = 0;
 	for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i)
 	{
 		if (Inv[i].Kind != Xenia::IT_Gun) continue;
+		++Guns;
 		const int32 A = Xenia::Weapon(Inv[i].Gun.Type).Ammo;
 		if (A < 0 || A >= Xenia::NumAmmo || !Pouch.IsValidIndex(A)) continue;
 		const int32 Floor = FMath::Max(1, Xenia::StarterAmmo(A) / 2);
@@ -1276,9 +1281,37 @@ void AXeniaCharacter::EnsureStarterAmmo(bool bTell)
 		const int32 Add = Floor - Pouch[A];
 		AddPouch(A, Add);
 		Got += FString::Printf(TEXT("%s+%d %s"), Got.IsEmpty() ? TEXT("") : TEXT(", "), Add, Xenia::AmmoName(A));
-		UE_LOG(LogTemp, Log, TEXT("XeniaStarterAmmo %s ammo=%d add=%d now=%d"), *DisplayName(), A, Add, Pouch[A]);
+		UE_LOG(LogTemp, Log, TEXT("XeniaStarterAmmo %s why=%s ammo=%d add=%d now=%d"), *DisplayName(), Why, A, Add, Pouch[A]);
 	}
-	if (bTell && !Got.IsEmpty()) ClientBaseMsg(TEXT("Starter ammo: ") + Got, true);
+	// v0.13: one line every time, so a live session shows why nothing was added
+	UE_LOG(LogTemp, Log, TEXT("XeniaStarterAmmo check %s why=%s guns=%d held=%d added=\"%s\" pouch=%s"), *DisplayName(), Why, Guns, (int32)HotSel, *Got,
+		*FString::JoinBy(Pouch, TEXT(","), [](int32 V) { return FString::FromInt(V); }));
+	if (bTell && !Got.IsEmpty()) ClientBaseMsg(FString::Printf(TEXT("%s ammo: %s"), FCString::Strcmp(Why, TEXT("raid")) == 0 ? TEXT("Raid supply") : TEXT("Starter"), *Got), true);
+}
+
+bool AXeniaCharacter::EmergencyAmmo()
+{
+	// v0.13 (Brock's raid screenshot: 0 / 0 LIGHT AMMO): a gun picked up or pulled from the crate after joining had
+	// no ammo of its type, and the starter top-up only ran on join and respawn. Now an empty held gun gets a small
+	// supply when you try to reload, at most once every 2 minutes, so it can't be farmed.
+	if (!HasAuthority() || !bItems || bIsBot || bDead || InfiniteRounds()) return false;
+	const FXeniaItem* H = Held();
+	if (!H || H->Kind != Xenia::IT_Gun) return false;
+	SyncPouch();
+	const int32 A = AmmoType();
+	if (A < 0 || A >= Xenia::NumAmmo || !Pouch.IsValidIndex(A) || Pouch[A] > 0) return false;
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastEmergencyAmmo < EmergencyAmmoCooldown)
+	{
+		ClientBaseMsg(FString::Printf(TEXT("Out of %s: emergency ammo again in %d s, or craft some at the Workbench"), Xenia::AmmoName(A), FMath::CeilToInt(EmergencyAmmoCooldown - (Now - LastEmergencyAmmo))), false);
+		return false;
+	}
+	LastEmergencyAmmo = Now;
+	const int32 Add = FMath::Max(1, Xenia::StarterAmmo(A) / 2);
+	AddPouch(A, Add);
+	ClientBaseMsg(FString::Printf(TEXT("Emergency ammo: +%d %s (again in 2 min; craft more at a Workbench)"), Add, Xenia::AmmoName(A)), true);
+	UE_LOG(LogTemp, Log, TEXT("XeniaStarterAmmo %s why=emergency ammo=%d add=%d now=%d"), *DisplayName(), A, Add, Pouch[A]);
+	return true;
 }
 
 void AXeniaCharacter::Landed(const FHitResult& Hit)
@@ -1828,7 +1861,7 @@ bool AXeniaCharacter::StartReloadServer()
 	if (Mag < 0) ReseatMag();
 	if (Mag >= MagSize()) return false;
 	SyncPouch();
-	if (Weapon().ReloadStyle != Xenia::RS_Heat && Rounds <= 0 && !InfiniteRounds()) { ClientBaseMsg(FString::Printf(TEXT("Out of %s: loot Rattlers or craft some at the Workbench"), Xenia::AmmoName(AmmoType())), false); return false; }
+	if (Weapon().ReloadStyle != Xenia::RS_Heat && Rounds <= 0 && !InfiniteRounds() && !EmergencyAmmo()) return false;
 	bReloading = true;
 	ReloadDur = ReloadLeft = ReloadTimeFor(Mag);
 	ClientReloadCue((uint8)(Weapon().ReloadStyle == Xenia::RS_Heat ? 3 : (Weapon().ReloadStyle == Xenia::RS_Single ? 4 : 0)));
@@ -1840,7 +1873,12 @@ void AXeniaCharacter::ServerReload_Implementation() { if (RpcGate(TEXT("ServerRe
 void AXeniaCharacter::StartReload()
 {
 	if (bDead || bReloading || LocalReloadT > 0.f || ShownMag() >= MagSize()) return;
-	if (Weapon().ReloadStyle != Xenia::RS_Heat && Rounds <= 0 && !InfiniteRounds()) { BaseMsg = FString::Printf(TEXT("Out of %s: loot Rattlers or craft some at the Workbench"), Xenia::AmmoName(AmmoType())); bBaseMsgOk = false; BaseMsgT = 2.5f; return; }
+	if (Weapon().ReloadStyle != Xenia::RS_Heat && Rounds <= 0 && !InfiniteRounds())
+	{
+		// v0.13: ask the server anyway; it hands out emergency ammo (or says when it can)
+		if (HasAuthority()) StartReloadServer(); else ServerReload();
+		return;
+	}
 	// the bar starts at once; the server runs the real clock. Shell-by-shell shows the time for the whole tube.
 	LocalReloadDur = LocalReloadT = Weapon().ReloadStyle == Xenia::RS_Shell ? ReloadTimeFor(ShownMag()) + Weapon().Reload * FMath::Max(0, FMath::Min(MagSize() - ShownMag(), Rounds) - 1) : ReloadTimeFor(ShownMag());
 	if (HasAuthority()) StartReloadServer(); else ServerReload();
