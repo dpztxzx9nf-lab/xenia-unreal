@@ -19,6 +19,8 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Why) override;
 	virtual void Tick(float Dt) override;
+	void TickWater(float Dt);
+	bool bWading = false, bSwimming = false;
 	virtual void SetupPlayerInputComponent(UInputComponent* IC) override;
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
@@ -69,7 +71,17 @@ public:
 
 	// --- ammo and tools (v0.6). The server owns every number here; the owner's PC only predicts the magazine.
 	UPROPERTY(Replicated) int32 Mag = -1;           // rounds in the magazine (owner only; -1 until the first gun is seated)
-	UPROPERTY(Replicated) int32 Rounds = Xenia::StartRounds;   // reserve rounds (owner only)
+	UPROPERTY(Replicated) int32 Rounds = Xenia::StartRounds;   // reserve rounds for the held gun's ammo type (owner only; mirrors Pouch)
+	UPROPERTY(Replicated) TArray<int32> Pouch;      // v0.10 ammo pouch, one count per Xenia::EAmmo (owner only)
+	int32 AmmoType() const { return Weapon().Ammo; }
+	void SyncPouch();                              // server: folds Rounds changes into the pouch and points Rounds at the held gun's type
+	void AddPouch(int32 A, int32 N);               // server
+	void SeedPouch(const TArray<int32>& From, int32 LegacyRounds);   // server: from the ledger / save (empty: starter ammo)
+	int32 PouchType = -1, PouchSeen = 0;
+	float HeatAcc = 0.f; int32 HeatShots = 0; float BoltT = 0.f;
+	float ReloadTimeFor(int32 MagNow) const;
+	void PlayReloadCue(int32 Kind);                // local sound: 0 mag, 1 shell, 2 bolt, 3 vent, 4 rocket
+	UFUNCTION(Client, Unreliable) void ClientReloadCue(uint8 Kind);
 	UPROPERTY(Replicated) float BeamWear = 100.f;   // mining beam condition 0..100 (owner only)
 	UPROPERTY(Replicated) int32 ShotsTaken = 0;     // fire requests the server has processed (owner only; lines up the prediction)
 	UPROPERTY(Replicated) bool bReloading = false;  // everyone (the reload pose)
@@ -96,7 +108,7 @@ public:
 	UFUNCTION(Client, Unreliable) void ClientRounds(int32 N, const FString& Why);
 	void StartReload();                            // any machine: asks the server (and predicts the bar)
 	bool StartReloadServer();
-	bool CanShootNow() const { return bIsBot || (HoldingGun() && !bReloading && LocalReloadT <= 0.f && ShownMag() > 0); }
+	bool CanShootNow() const { return bIsBot || (HoldingGun() && ShownMag() > 0 && ((!bReloading && LocalReloadT <= 0.f) || Weapon().ReloadStyle == Xenia::RS_Shell)); }
 	void TestRawFire();                            // automated test only: send a fire request whatever the local magazine says
 	void SaveAmmoLocal();                          // host / solo: keep rounds and beam condition in the profile
 
@@ -159,6 +171,22 @@ public:
 	void DoStore(int32 Slot) { ServerStoreItem((uint8)Slot); }
 	void DoTake(int32 Index) { ServerTakeStash((uint8)Index); }
 	void DoBench(uint8 Op, uint8 A, uint8 B) { ServerBench(Op, A, B); }
+	// v0.10 Fortnite-easy inventory: 0 split slot A in half, 1 quick-move slot A (hotbar <-> backpack), 2 auto-sort the backpack,
+	// 3 auto-sort the crate, 4 take everything from the crate (server checks you're at the crate)
+	UFUNCTION(Server, Reliable) void ServerInvOp(uint8 Op, uint8 A);
+	void DoInvOp(uint8 Op, int32 A = 0) { ServerInvOp(Op, (uint8)FMath::Clamp(A, 0, 255)); }
+	FString InvOp(uint8 Op, uint8 A, bool& bOk);
+	// v0.10 containers: loot capsules open with E. 0 take item Index, 1 take everything
+	UFUNCTION(Server, Reliable) void ServerBagOp(class AXeniaBag* Bag, uint8 Op, uint8 Index);
+	int32 AmmoLeftover = 0;                        // server: what the last ammo AddItem couldn't fit in the pouch
+	float MedCd = 0.f;                             // server: Med station heal cooldown
+	// v0.10 E-to-use: the station or container you're looking at (local)
+	TWeakObjectPtr<AActor> FocusUse;
+	int32 FocusType = -1;                          // XeniaBase piece type, or 100 = loot capsule
+	float FocusScanT = 0.f, LastHurtT = -100.f;
+	void TickFocus(float Dt);
+	bool TryUse();                                 // E pressed: open what you're looking at (false = nothing there)
+	FString UsePrompt() const;
 	UPROPERTY(ReplicatedUsing = OnRep_Attach) uint8 CurAttach = 0;   // attachment on the gun in hand
 	UFUNCTION() void OnRep_Attach() { RefreshWeapon(); }
 	float ItemCd = 0.f, ItemLocalNext = 0.f; int32 EquippedUid = 0; bool bProtectWarned = false;
@@ -293,7 +321,7 @@ private:
 	void ReloadDown() { if (!bBuild) StartReload(); }
 	void PadMoveX(float V) { PadMove.X = V; } void PadMoveY(float V) { PadMove.Y = V; }
 	void PadLookX(float V) { PadLook.X = V; } void PadLookY(float V) { PadLook.Y = V; }
-	void PadInteract() { if (bBuild) RemoveDown(); else InteractDown(); }
+	void PadInteract() { if (bBuild) RemoveDown(); else if (!TryUse()) InteractDown(); }
 	void BuildNext() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + 1) % N; } else NextSlot(1); }
 	void BuildPrev() { if (bBuild) { int32 N; Palette(N); BuildSel = (BuildSel + N - 1) % N; } else NextSlot(-1); }
 	void BuildRotate() { if (bBuild) BuildRot = (BuildRot + 1) & 3; }
@@ -303,9 +331,16 @@ private:
 	UPROPERTY() TObjectPtr<class AXeniaGhost> Ghost;
 	float PlaceCd = 0.f;
 	void FireUp() { bFiring = false; }
-	void BeamDown() { bBeam = true; }
+	void BeamDown() { if (TryUse()) return; bBeam = true; }
 	void BeamUp() { bBeam = false; }
-	void SprintDown() { bSprint = true; } void SprintUp() { bSprint = false; }
+	void SprintDown() { if (XeniaSettings::SprintToggle()) bSprint = !bSprint; else bSprint = true; }
+	void SprintUp() { if (!XeniaSettings::SprintToggle()) bSprint = false; }
+	void CrouchDown() { if (XeniaSettings::CrouchToggle()) { if (bIsCrouched) UnCrouch(); else Crouch(); } else Crouch(); }
+	void CrouchUp() { if (!XeniaSettings::CrouchToggle()) UnCrouch(); }
+	void MeleeDown();
+	void DoMelee();
+	UFUNCTION(Server, Reliable) void ServerMelee();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastMelee(bool bHit, FVector_NetQuantize At);
 	void JumpDown() { Jump(); }
 	void JumpUp() { StopJumping(); }
 
@@ -337,12 +372,14 @@ private:
 	UFUNCTION() void OnRep_Loadout() { ApplyLook(); RefreshWeapon(); }
 
 	bool bFiring = false, bBeam = false, bSprint = false, bSentBeam = false;
+	float MeleeCd = 0.f;
 	float FireCooldown = 0.f, MuzzleTimer = 0.f, AimHold = 0.f, DeadTimer = 0.f, Regen = 0.f, BeamSendT = 0.f, BeamAccum = 0.f, SparkT = 0.f;
 	float StepDist = 0.f, HurtSndT = 0.f;
 	int32 ShotIndex = 0; float SinceShot = 10.f, KickPitch = 0.f, KickYaw = 0.f, Spread = 0.f, CamPunch = 0.f, HurtShake = 0.f;
 	int32 AppliedBody = -1;
 	float CaveScanT = 0.f, CaveTarget = 0.f;
 	void TickCave(float Dt, bool bLocal);
+	float PadUsedT = 0.f;
 	bool bRemoteSprint = false, bRemoteAim = false, bSentSprint = false, bSentAim = false, bRemoteAds = false, bSentAds = false;
 	float LastServerShot = -10.f;
 	FXeniaWeapon CurWeapon = Xenia::Weapon(0);

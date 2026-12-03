@@ -38,6 +38,7 @@ public:
 	UPROPERTY() int32 AmmoPacks = 0;       // crafted Ember Rounds packs
 	UPROPERTY() int32 Rounds = -1;         // reserve rounds (-1: a profile from before v0.6 gets the starting kit)
 	UPROPERTY() int32 MagRounds = -1;
+	UPROPERTY() TArray<int32> Pouch;       // v0.10 ammo pouch per Xenia::EAmmo
 	UPROPERTY() float BeamWear = -1.f;     // mining beam condition 0..100
 	// carried (not yet banked at your base): what drops in your bag when you go down
 	UPROPERTY() TArray<int32> Carried;

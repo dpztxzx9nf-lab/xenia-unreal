@@ -103,7 +103,7 @@ void ApplyCameraPost(UCameraComponent* Cam)
 	P.bOverride_ColorGainHighlights = true; P.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f); // warm highlights
 	P.bOverride_WhiteTemp = true; P.WhiteTemp = 6200.f;
 	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.2f;
-	P.bOverride_MotionBlurAmount = true; P.MotionBlurAmount = 0.f;   // crisp while turning
+	P.bOverride_MotionBlurAmount = true; P.MotionBlurAmount = XeniaSettings::MotionAndShake() ? 0.4f : 0.f;
 	P.bOverride_FilmGrainIntensity = true; P.FilmGrainIntensity = 0.035f;
 	P.bOverride_AmbientOcclusionIntensity = true; P.AmbientOcclusionIntensity = 0.65f;
 	Cam->PostProcessBlendWeight = 1.f;

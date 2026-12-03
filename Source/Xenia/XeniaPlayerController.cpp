@@ -4,6 +4,8 @@
 #include "XeniaV07Test.h"
 #include "XeniaV08Test.h"
 #include "XeniaV09Test.h"
+#include "XeniaV10Test.h"
+#include "XeniaPlanet.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
@@ -32,6 +34,8 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/CommandLine.h"
 #include "XeniaCave.h"
+#include "XeniaBag.h"
+#include "Framework/Application/SlateApplication.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaPC, Log, All);
 
@@ -140,6 +144,7 @@ void AXeniaPlayerController::BeginPlay()
 	}
 	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
 	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
+	AXeniaV10Test::MaybeStart(this);   // -XeniaV10Test: planet, ocean, first-hour places
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)
@@ -230,6 +235,7 @@ void AXeniaPlayerController::TogglePause()
 
 void AXeniaPlayerController::ClosePause()
 {
+	StationType = -1; StationActor = nullptr;
 	CloseMenu();
 	if (IsPaused()) SetPause(false);
 	SetInputMode(FInputModeGameOnly());
@@ -314,45 +320,63 @@ void AXeniaPlayerController::TickShowcase(float Dt)
 UTexture2D* AXeniaPlayerController::GetMapTexture()
 {
 	if (MapTex) return MapTex;
-	const int32 N = 192;
+	if (MapBuildRow < 0)
+	{
+		MapHgt.SetNumZeroed(MapRes * MapRes);
+		MapBuildRow = 0;
+	}
+	return nullptr;   // still building; TickMapBuild finishes it
+}
+
+void AXeniaPlayerController::TickMapBuild()
+{
+	if (MapTex || MapBuildRow < 0 || !GetWorld()) return;
+	const int32 N = MapRes;
 	const float Half = Xenia::MapHalf, Step = 2.f * Half / (N - 1);
-	TArray<float> Hgt; Hgt.SetNumZeroed(N * N);
 	FCollisionObjectQueryParams OQ(ECC_WorldStatic);
-	float Lo = 1e9f, Hi = -1e9f;
-	for (int32 r = 0; r < N; ++r)
-		for (int32 c = 0; c < N; ++c)
+	const int32 Rows = 8;   // 96 * 8 traces a frame, ~12 frames to finish
+	const int32 R1 = FMath::Min(N, MapBuildRow + Rows);
+	for (int32 r = MapBuildRow; r < R1; ++r)
+		for (int32 col = 0; col < N; ++col)
 		{
-			const float X = Half - r * Step, Y = -Half + c * Step;
+			const float X = Half - r * Step, Y = -Half + col * Step;
 			FHitResult H;
 			float Z = 0.f;
 			if (GetWorld()->LineTraceSingleByObjectType(H, FVector(X, Y, 30000), FVector(X, Y, -30000), OQ)) Z = H.ImpactPoint.Z;
-			Hgt[r * N + c] = Z; Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z);
+			MapHgt[r * N + col] = Z;
 		}
+	MapBuildRow = R1;
+	if (MapBuildRow < N) return;
+
 	TArray<FColor> Px; Px.SetNumUninitialized(N * N);
+	float Lo = 1e9f, Hi = -1e9f;
+	for (float Z : MapHgt) { Lo = FMath::Min(Lo, Z); Hi = FMath::Max(Hi, Z); }
 	const FVector L = FVector(0.55f, -0.45f, 0.7f).GetSafeNormal();
-	auto At = [&](int32 r, int32 c) { return Hgt[FMath::Clamp(r, 0, N - 1) * N + FMath::Clamp(c, 0, N - 1)]; };
+	auto At = [&](int32 r, int32 col) { return MapHgt[FMath::Clamp(r, 0, N - 1) * N + FMath::Clamp(col, 0, N - 1)]; };
+	AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld());
 	for (int32 r = 0; r < N; ++r)
-		for (int32 c = 0; c < N; ++c)
+		for (int32 col = 0; col < N; ++col)
 		{
-			const float h = At(r, c);
-			const float gx = (At(r - 1, c) - At(r + 1, c)) / (2 * Step);   // +X is up the image
-			const float gy = (At(r, c + 1) - At(r, c - 1)) / (2 * Step);
+			const float h = At(r, col);
+			const float X = Half - r * Step, Y = -Half + col * Step;
+			const float gx = (At(r - 1, col) - At(r + 1, col)) / (2 * Step);
+			const float gy = (At(r, col + 1) - At(r, col - 1)) / (2 * Step);
 			const FVector Nrm = FVector(-gx, -gy, 1.f).GetSafeNormal();
 			const float Shade = FMath::Clamp(FVector::DotProduct(Nrm, L), 0.f, 1.f);
 			const float T = FMath::Clamp((h - Lo) / FMath::Max(Hi - Lo, 1.f), 0.f, 1.f);
 			FLinearColor Col = FLinearColor::LerpUsingHSV(FLinearColor(0.22f, 0.09f, 0.07f), FLinearColor(0.9f, 0.62f, 0.34f), FMath::Pow(T, 0.8f));
 			const float Steep = FMath::SmoothStep(0.25f, 0.6f, (float)(1.0 - Nrm.Z));
 			Col = FMath::Lerp(Col, FLinearColor(0.32f, 0.12f, 0.12f), Steep);
+			if (Planet && Planet->SeaZ(X, Y) - h > 20.f && Y < AXeniaPlanet::CoastY + AXeniaPlanet::BeachWidth)
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(0.05f, 0.18f, 0.28f), FLinearColor(0.12f, 0.4f, 0.52f), FMath::Clamp((Planet->SeaZ(X, Y) - h) / 600.f, 0.f, 1.f));
 			Col *= 0.3f + 0.95f * Shade;
-			Col = FLinearColor(Col.R * Col.R, Col.G * Col.G, Col.B * Col.B) * 1.25f;   // more contrast once sRGB-encoded
-			// contour lines every 250 units
+			Col = FLinearColor(Col.R * Col.R, Col.G * Col.G, Col.B * Col.B) * 1.25f;
 			const int32 Band = FMath::FloorToInt(h / 250.f);
-			if (Band != FMath::FloorToInt(At(r, c + 1) / 250.f) || Band != FMath::FloorToInt(At(r + 1, c) / 250.f)) Col *= 0.72f;
-			// soft vignette toward the map edge
-			const float E = FVector2D((c - N * 0.5f) / (N * 0.5f), (r - N * 0.5f) / (N * 0.5f)).Size();
+			if (Band != FMath::FloorToInt(At(r, col + 1) / 250.f) || Band != FMath::FloorToInt(At(r + 1, col) / 250.f)) Col *= 0.72f;
+			const float E = FVector2D((col - N * 0.5f) / (N * 0.5f), (r - N * 0.5f) / (N * 0.5f)).Size();
 			Col *= FMath::Lerp(1.f, 0.55f, FMath::SmoothStep(0.8f, 1.35f, E));
 			Col.A = 1.f;
-			Px[r * N + c] = Col.ToFColor(true);
+			Px[r * N + col] = Col.ToFColor(true);
 		}
 	MapTex = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8);
 	MapTex->SRGB = true;
@@ -362,7 +386,8 @@ UTexture2D* AXeniaPlayerController::GetMapTexture()
 	FMemory::Memcpy(Data, Px.GetData(), N * N * sizeof(FColor));
 	Mip.BulkData.Unlock();
 	MapTex->UpdateResource();
-	return MapTex;
+	MapHgt.Empty();
+	UE_LOG(LogTemp, Log, TEXT("XeniaMap built %dx%d"), N, N);
 }
 
 // ---------------------------------------------------------------- tick, autopilot and menu tour (automated verification)
@@ -371,6 +396,8 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
 	if (!IsLocalController() || Xenia::IsServerProcess()) return;
+	TickMapBuild();
+	if (MapBuildRow < 0 && GetWorld() && GetWorld()->GetTimeSeconds() > 1.5f) { MapHgt.SetNumZeroed(MapRes * MapRes); MapBuildRow = 0; }
 	UXeniaSave::FlushIfDirty(Dt);
 	if (GetNetMode() == NM_Client)
 	{
@@ -395,6 +422,26 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 			uint32 H = HashCombine(GetTypeHash(C->HotSel), GetTypeHash(C->PackSlots));
 			for (const FXeniaItem& It : C->Inv) H = HashCombine(H, HashCombine(GetTypeHash(It.Kind), HashCombine(GetTypeHash(It.Count), HashCombine(GetTypeHash(It.Uid), GetTypeHash(It.Attach + It.Gun.Rarity * 8)))));
 			for (const FXeniaItem& It : C->Stash) H = HashCombine(H, HashCombine(GetTypeHash(It.Uid), GetTypeHash(It.Count)));
+			for (int32 a : C->Pouch) H = HashCombine(H, GetTypeHash(a));
+			if (const AXeniaBag* Bg = Cast<AXeniaBag>(StationActor.Get())) for (const FXeniaItem& It : Bg->Items) H = HashCombine(H, HashCombine(GetTypeHash(It.Uid), GetTypeHash(It.Count)));
+			H = HashCombine(H, GetTypeHash(StationType));
+			// v0.10 stations close when you walk away, get hurt, or the capsule is gone
+			if (StationType >= 0)
+			{
+				AActor* SA = StationActor.Get();
+				const bool bGone = !SA || SA->IsPendingKillPending();
+				const bool bFar = SA && FVector::Dist(SA->GetActorLocation(), C->GetActorLocation()) > 480.f;
+				const bool bHurt = C->LastHurtT > StationOpenedT;
+				if (bGone || bFar || bHurt || C->bDead)
+				{
+					UE_LOG(LogTemp, Log, TEXT("XeniaStation close gone=%d far=%d hurt=%d"), bGone, bFar, bHurt);
+					StationType = -1; StationActor = nullptr;
+					ClosePause();
+					if (bHurt) { C->BaseMsg = TEXT("Took damage: station closed"); C->bBaseMsgOk = false; C->BaseMsgT = 2.5f; }
+					return;
+				}
+			}
+			if (FSlateApplication::IsInitialized() && FSlateApplication::Get().IsDragDropping()) return;   // never re-lay out under a drag
 			for (int32 t = 0; t < 4; ++t) H = HashCombine(H, GetTypeHash(C->Bank[t] + C->Carry[t]));
 			H = HashCombine(H, GetTypeHash(C->Blueprint.Num()));
 			InvMenuT -= Dt;
@@ -415,8 +462,18 @@ void AXeniaPlayerController::OpenInventory()
 	if (Menu.IsValid()) return;
 	if (AXeniaCharacter* C = Cast<AXeniaCharacter>(GetPawn())) { C->SetFiring(false); C->SetBeam(false); C->bBuild = false; }
 	OpenMenu(true);
+	StationType = -1; StationActor = nullptr;
 	if (Menu.IsValid()) Menu->Show(SXeniaMenu::EScreen::Inventory);
 	InvSeen = 0; InvMenuT = 0.f;
+}
+
+void AXeniaPlayerController::OpenStation(int32 Type, AActor* What)
+{
+	if (Menu.IsValid() || !What) return;
+	OpenInventory();
+	StationType = Type; StationActor = What; StationOpenedT = GetWorld()->GetTimeSeconds();
+	if (Menu.IsValid()) Menu->Refresh();
+	UE_LOG(LogTemp, Log, TEXT("XeniaStation open type=%d actor=%s"), Type, *What->GetName());
 }
 
 void AXeniaPlayerController::OpenBaseMenu()

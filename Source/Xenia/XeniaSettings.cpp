@@ -14,12 +14,13 @@ namespace
 	struct FSettingsState
 	{
 		bool bLoaded = false;
-		float Vol = 1.f;
+		float Vol = 1.f, VolMusic = 1.f, VolSfx = 1.f, VolVoice = 1.f;
 		float Sens[XeniaSettings::NumSens] = { 1.f, 1.f, 1.f, 1.f, 1.f, 1.f };
 		int32 Curve = XeniaSettings::Exponential;
 		float Inner[2] = { 0.12f, 0.10f }, Outer[2] = { 0.95f, 0.95f };
-		bool bAccel = true, bInvert = false, bRaw = false, bAdsToggle = false;
-		float Accel = 0.5f;
+		bool bAccel = true, bInvert = false, bInvertPad = false, bRaw = true, bAdsToggle = false;
+		bool bSprintToggle = false, bCrouchToggle = false, bMotionShake = false, bSubtitles = true;
+		float Accel = 0.5f, PadLook = 1.f, Fov = 90.f;
 		FKey Keys[XeniaSettings::NumActions];
 		uint32 Ver = 1;
 	};
@@ -55,8 +56,19 @@ namespace
 				if (GConfig->GetBool(Sec, TEXT("LookAccel"), B, GGameUserSettingsIni)) S.bAccel = B;
 				if (GConfig->GetFloat(Sec, TEXT("AccelStrength"), F, GGameUserSettingsIni)) S.Accel = FMath::Clamp(F, 0.f, 1.f);
 				if (GConfig->GetBool(Sec, TEXT("InvertY"), B, GGameUserSettingsIni)) S.bInvert = B;
+				// Pad invert is a new key. Do not copy the old InvertY flag: that default made stick look feel upside-down.
+				if (GConfig->GetBool(Sec, TEXT("InvertPadY"), B, GGameUserSettingsIni)) S.bInvertPad = B; else S.bInvertPad = false;
 				if (GConfig->GetBool(Sec, TEXT("RawMouse"), B, GGameUserSettingsIni)) S.bRaw = B;
 				if (GConfig->GetBool(Sec, TEXT("AdsToggle"), B, GGameUserSettingsIni)) S.bAdsToggle = B;
+				if (GConfig->GetBool(Sec, TEXT("SprintToggle"), B, GGameUserSettingsIni)) S.bSprintToggle = B;
+				if (GConfig->GetBool(Sec, TEXT("CrouchToggle"), B, GGameUserSettingsIni)) S.bCrouchToggle = B;
+				if (GConfig->GetBool(Sec, TEXT("MotionAndShake"), B, GGameUserSettingsIni)) S.bMotionShake = B;
+				if (GConfig->GetBool(Sec, TEXT("Subtitles"), B, GGameUserSettingsIni)) S.bSubtitles = B;
+				if (GConfig->GetFloat(Sec, TEXT("VolMusic"), F, GGameUserSettingsIni)) S.VolMusic = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(Sec, TEXT("VolSfx"), F, GGameUserSettingsIni)) S.VolSfx = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(Sec, TEXT("VolVoice"), F, GGameUserSettingsIni)) S.VolVoice = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(Sec, TEXT("PadSens"), F, GGameUserSettingsIni)) S.PadLook = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax);
+				if (GConfig->GetFloat(Sec, TEXT("FOV"), F, GGameUserSettingsIni)) S.Fov = FMath::Clamp(F, 70.f, 110.f);
 				for (int32 i = 0; i < XeniaSettings::NumActions; ++i)
 				{
 					FString V;
@@ -88,7 +100,7 @@ namespace XeniaSettings
 {
 const TCHAR* ActionName(int32 A)
 {
-	static const TCHAR* N[NumActions] = { TEXT("Jump"), TEXT("Sprint"), TEXT("Mining beam"), TEXT("Build mode"), TEXT("Base menu / interact"), TEXT("Rotate piece"), TEXT("Remove piece"), TEXT("Controls card"), TEXT("Reload") };
+	static const TCHAR* N[NumActions] = { TEXT("Jump"), TEXT("Sprint"), TEXT("Mining beam"), TEXT("Build mode"), TEXT("Base menu / interact"), TEXT("Rotate piece"), TEXT("Remove piece"), TEXT("Controls card"), TEXT("Reload"), TEXT("Melee"), TEXT("Crouch") };
 	return N[FMath::Clamp(A, 0, (int32)NumActions - 1)];
 }
 
@@ -104,6 +116,8 @@ FKey DefaultKey(int32 A)
 	case Rotate: return EKeys::R;
 	case Remove: return EKeys::X;
 	case Reload: return EKeys::R;
+	case Melee: return EKeys::V;
+	case Crouch: return EKeys::LeftControl;
 	default: return EKeys::H;
 	}
 }
@@ -114,7 +128,7 @@ uint32 KeysVersion() { return St().Ver; }
 
 bool CanBind(const FKey& K, FString& Why)
 {
-	if (!K.IsValid() || K.IsGamepadKey() || K.IsMouseButton() || K.IsAxis1D() || K.IsAxis2D()) { Why = TEXT("Pick a keyboard key."); return false; }
+	if (!K.IsValid() || K.IsGamepadKey() || K.IsAxis1D() || K.IsAxis2D() || K.IsAnalog()) { Why = TEXT("Pick a keyboard key or a mouse button."); return false; }
 	if (K == EKeys::Escape || K == EKeys::Tab || K == EKeys::M || K == EKeys::W || K == EKeys::A || K == EKeys::S || K == EKeys::D || K == EKeys::Q
 		|| K == EKeys::One || K == EKeys::Two || K == EKeys::Three || K == EKeys::Four || K == EKeys::Five || K == EKeys::Six)
 	{ Why = FString::Printf(TEXT("%s is used by the game (menu, inventory, map, movement, piece picker, hotbar)."), *K.GetDisplayName().ToString()); return false; }
@@ -168,11 +182,44 @@ void SetLookAccel(bool b) { St().bAccel = b; PutB(TEXT("LookAccel"), b); }
 float AccelStrength() { return St().Accel; }
 void SetAccelStrength(float V) { St().Accel = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("AccelStrength"), St().Accel); }
 bool InvertY() { return St().bInvert; }
-void SetInvertY(bool b) { St().bInvert = b; PutB(TEXT("InvertY"), b); }
+void SetInvertY(bool b) { SetInvertMouseY(b); }
+bool InvertMouseY() { return St().bInvert; }
+void SetInvertMouseY(bool b) { St().bInvert = b; PutB(TEXT("InvertY"), b); }
+bool InvertPadY() { return St().bInvertPad; }
+void SetInvertPadY(bool b) { St().bInvertPad = b; PutB(TEXT("InvertPadY"), b); }
+float MousePitchInput(float MouseY) { return InvertMouseY() ? MouseY : -MouseY; }
+float PadPitchInput(float StickY) { return InvertPadY() ? -StickY : StickY; }   // Gamepad_RightY up is negative
+float MouseSens() { return Sens(LookH); }
+void SetMouseSens(float V)
+{
+	V = FMath::Clamp(V, SensMin, SensMax);
+	SetSens(LookH, V); SetSens(LookV, V);
+}
+float PadSens() { return St().PadLook; }
+void SetPadSens(float V) { St().PadLook = FMath::Clamp(V, SensMin, SensMax); PutF(TEXT("PadSens"), St().PadLook); }
+bool SprintToggle() { return St().bSprintToggle; }
+void SetSprintToggle(bool b) { St().bSprintToggle = b; PutB(TEXT("SprintToggle"), b); }
+bool CrouchToggle() { return St().bCrouchToggle; }
+void SetCrouchToggle(bool b) { St().bCrouchToggle = b; PutB(TEXT("CrouchToggle"), b); }
 bool RawMouse() { return St().bRaw; }
 void SetRawMouse(bool b) { St().bRaw = b; PutB(TEXT("RawMouse"), b); ApplyRaw(); }
 bool AdsToggle() { return St().bAdsToggle; }
 void SetAdsToggle(bool b) { St().bAdsToggle = b; ++St().Ver; PutB(TEXT("AdsToggle"), b); }
+
+float FOV() { return St().Fov; }
+void SetFOV(float V) { St().Fov = FMath::Clamp(V, 70.f, 110.f); PutF(TEXT("FOV"), St().Fov); }
+bool MotionAndShake() { return St().bMotionShake; }
+void SetMotionAndShake(bool b) { St().bMotionShake = b; PutB(TEXT("MotionAndShake"), b); }
+float VolMaster() { return Volume(); }
+float VolMusic() { return St().VolMusic; }
+float VolSfx() { return St().VolSfx; }
+float VolVoice() { return St().VolVoice; }
+void SetVolMaster(float V) { SetVolume(V); }
+void SetVolMusic(float V) { St().VolMusic = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("VolMusic"), St().VolMusic); }
+void SetVolSfx(float V) { St().VolSfx = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("VolSfx"), St().VolSfx); }
+void SetVolVoice(float V) { St().VolVoice = FMath::Clamp(V, 0.f, 1.f); PutF(TEXT("VolVoice"), St().VolVoice); }
+bool Subtitles() { return St().bSubtitles; }
+void SetSubtitles(bool b) { St().bSubtitles = b; PutB(TEXT("Subtitles"), b); }
 
 void ResetControls()
 {
@@ -180,7 +227,11 @@ void ResetControls()
 	for (int32 i = 0; i < NumSens; ++i) SetSens(i, D.Sens[i]);
 	SetStickCurve(D.Curve);
 	for (int32 k = 0; k < 2; ++k) { SetDeadInner(k, D.Inner[k]); SetDeadOuter(k, D.Outer[k]); }
-	SetLookAccel(D.bAccel); SetAccelStrength(D.Accel); SetInvertY(D.bInvert); SetRawMouse(D.bRaw); SetAdsToggle(D.bAdsToggle);
+	SetLookAccel(D.bAccel); SetAccelStrength(D.Accel);
+	SetInvertMouseY(D.bInvert); SetInvertPadY(D.bInvertPad);
+	SetRawMouse(D.bRaw); SetAdsToggle(D.bAdsToggle);
+	SetMouseSens(1.f); SetPadSens(D.PadLook);
+	SetSprintToggle(D.bSprintToggle); SetCrouchToggle(D.bCrouchToggle);
 }
 
 float CurveValue(float X, int32 C)

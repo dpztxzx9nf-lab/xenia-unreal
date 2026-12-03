@@ -24,7 +24,7 @@ public:
 	UPROPERTY(Replicated) FString OwnerName;
 	UPROPERTY(Replicated) float ExpireAt = 0.f;   // server world time
 	TArray<FXeniaGun> Guns;                        // server
-	TArray<FXeniaItem> Items;                      // server: real items (v0.8)
+	UPROPERTY(Replicated) TArray<FXeniaItem> Items;   // real items (v0.8; replicated in v0.10 so the open-capsule screen can list them)
 	UPROPERTY(Replicated) int32 NumItems = 0;
 	FString OwnerAccount;                          // server: where it goes home to when it seals
 	TWeakObjectPtr<class AXeniaCharacter> Owner;   // server
@@ -34,6 +34,12 @@ public:
 	void SealAndReturn();   // nobody opened it in time: back to the owner's Storage Crate (online or not)
 	void GiveItems(class AXeniaCharacter* To);
 	FString Contents() const;
+	// v0.10: capsules open with E (no more walk-over pickup). Ownership: your own capsule, or one from a player killed
+	// by another player (PvP), can be opened by anyone allowed; a friend can TAKE ALL on yours to carry it back to you.
+	bool CanTakeOne(const class AXeniaCharacter* P, FString& Why) const;
+	void TakeAll(class AXeniaCharacter* P);
+	void TakeOne(class AXeniaCharacter* P, int32 Index);
+	bool IsEmptyNow() const;
 private:
 	UPROPERTY() TObjectPtr<USceneComponent> Pivot;
 	UPROPERTY() TObjectPtr<class UStaticMeshComponent> Sack;

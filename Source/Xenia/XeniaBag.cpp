@@ -38,6 +38,7 @@ void AXeniaBag::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetim
 	DOREPLIFETIME(AXeniaBag, OwnerName);
 	DOREPLIFETIME(AXeniaBag, ExpireAt);
 	DOREPLIFETIME(AXeniaBag, NumItems);
+	DOREPLIFETIME(AXeniaBag, Items);
 }
 
 int32 AXeniaBag::Value() const { int32 V = 0; for (int32 t = 0; t < 4; ++t) V += Ore[t] * Xenia::OreValue(t); return V; }
@@ -95,46 +96,78 @@ void AXeniaBag::Tick(float Dt)
 		Destroy();
 		return;
 	}
-	if (PickT > 0.f) return;
-	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+}
+
+void AXeniaBag::TakeAll(AXeniaCharacter* P)
+{
+	if (!HasAuthority() || !P || P->bDead || IsPendingKillPending()) return;
+	const bool bOwnerHere = Owner.IsValid() && !Owner->IsPendingKillPending();
+	if (bPvPDrop && P != Owner.Get())
 	{
-		AXeniaCharacter* P = *It;
-		if (P->bDead || P->bIsBot || !P->IsPlayerControlled()) continue;
-		if (FVector::DistSquared2D(P->GetActorLocation(), GetActorLocation()) > 190.f * 190.f || FMath::Abs(P->GetActorLocation().Z - GetActorLocation().Z) > 260.f) continue;
-		const bool bOwnerHere = Owner.IsValid() && !Owner->IsPendingKillPending();
-		if (bPvPDrop && P != Owner.Get())
+		// open PvP: whoever walks over the bag of a player who was killed by another player takes the ore.
+		// Guns are tied to their owner's armory, so they still go back to the owner (or to the taker if the owner left).
+		const int32 None[4] = { 0, 0, 0, 0 };
+		GiveItems(P);   // v0.8: real items belong to whoever opens a PvP capsule
+		P->RecoverBag(Ore, bOwnerHere ? TArray<FXeniaGun>() : Guns);
+		for (const FXeniaGun& G : Guns) if (!bOwnerHere) P->NoteKnownGun(G);
+		P->ClientBaseMsg(FString::Printf(TEXT("You looted %s's bag: %s"), *OwnerName, *Contents()), true);
+		if (bOwnerHere)
 		{
-			// open PvP: whoever walks over the bag of a player who was killed by another player takes the ore.
-			// Guns are tied to their owner's armory, so they still go back to the owner (or to the taker if the owner left).
-			const int32 None[4] = { 0, 0, 0, 0 };
-			GiveItems(P);   // v0.8: real items belong to whoever opens a PvP capsule
-			P->RecoverBag(Ore, bOwnerHere ? TArray<FXeniaGun>() : Guns);
-			for (const FXeniaGun& G : Guns) if (!bOwnerHere) P->NoteKnownGun(G);
-			P->ClientBaseMsg(FString::Printf(TEXT("You looted %s's bag: %s"), *OwnerName, *Contents()), true);
-			if (bOwnerHere)
-			{
-				Owner->RecoverBag(None, Guns);
-				Owner->ClearBagMarker(this);
-				Owner->ClientBaseMsg(FString::Printf(TEXT("%s looted your bag%s"), *P->DisplayName(), Guns.Num() ? TEXT(" (your guns came back to you)") : TEXT("")), false);
-			}
-			if (AXeniaGameState* G = GetWorld()->GetGameState<AXeniaGameState>()) G->AddFeed(FString::Printf(TEXT("%s looted %s's bag"), *P->DisplayName(), *OwnerName));
-			UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag looted owner=%s by=%s contents=%s pvp=1"), *OwnerName, *P->DisplayName(), *Contents());
-			AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 60), FLinearColor(1.f, 0.6f, 0.2f), 60.f, 0.3f, 10);
-			Destroy();
-			return;
+			Owner->RecoverBag(None, Guns);
+			Owner->ClearBagMarker(this);
+			Owner->ClientBaseMsg(FString::Printf(TEXT("%s looted your bag%s"), *P->DisplayName(), Guns.Num() ? TEXT(" (your guns came back to you)") : TEXT("")), false);
 		}
-		// your friend can carry your bag back for you: it always goes to its owner if they're still here
-		AXeniaCharacter* To = bOwnerHere ? Owner.Get() : P;
-		GiveItems(To);
-		To->RecoverBag(Ore, Guns);
-		To->ClearBagMarker(this);
-		const FString Who = P == To ? FString(TEXT("")) : FString::Printf(TEXT(" (carried back by %s)"), *P->DisplayName());
-		To->ClientBaseMsg(FString::Printf(TEXT("Bag recovered: %s%s"), *Contents(), *Who), true);
-		if (P != To) P->ClientBaseMsg(FString::Printf(TEXT("You recovered %s's bag"), *OwnerName), true);
-		UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag recovered owner=%s by=%s contents=%s"), *OwnerName, *P->DisplayName(), *Contents());
+		if (AXeniaGameState* G = GetWorld()->GetGameState<AXeniaGameState>()) G->AddFeed(FString::Printf(TEXT("%s looted %s's bag"), *P->DisplayName(), *OwnerName));
+		UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag looted owner=%s by=%s contents=%s pvp=1"), *OwnerName, *P->DisplayName(), *Contents());
 		AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 60), FLinearColor(1.f, 0.6f, 0.2f), 60.f, 0.3f, 10);
 		Destroy();
 		return;
+	}
+	// your friend can carry your bag back for you: it always goes to its owner if they're still here
+	AXeniaCharacter* To = bOwnerHere ? Owner.Get() : P;
+	GiveItems(To);
+	To->RecoverBag(Ore, Guns);
+	To->ClearBagMarker(this);
+	const FString Who = P == To ? FString(TEXT("")) : FString::Printf(TEXT(" (carried back by %s)"), *P->DisplayName());
+	To->ClientBaseMsg(FString::Printf(TEXT("Bag recovered: %s%s"), *Contents(), *Who), true);
+	if (P != To) P->ClientBaseMsg(FString::Printf(TEXT("You recovered %s's bag"), *OwnerName), true);
+	UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag recovered owner=%s by=%s contents=%s"), *OwnerName, *P->DisplayName(), *Contents());
+	AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 60), FLinearColor(1.f, 0.6f, 0.2f), 60.f, 0.3f, 10);
+	Destroy();
+	return;
+}
+
+bool AXeniaBag::IsEmptyNow() const
+{
+	if (Items.Num() || Guns.Num()) return false;
+	for (int32 t = 0; t < 4; ++t) if (Ore[t] > 0) return false;
+	return true;
+}
+
+bool AXeniaBag::CanTakeOne(const AXeniaCharacter* P, FString& Why) const
+{
+	const bool bOwnerHere = Owner.IsValid() && !Owner->IsPendingKillPending();
+	if (bPvPDrop || !bOwnerHere || P == Owner.Get()) return true;
+	Why = FString::Printf(TEXT("This is %s's capsule: TAKE ALL carries it back to them"), *OwnerName);
+	return false;
+}
+
+void AXeniaBag::TakeOne(AXeniaCharacter* P, int32 Index)
+{
+	if (!HasAuthority() || !P || P->bDead || !Items.IsValidIndex(Index)) return;
+	FString Why;
+	if (!CanTakeOne(P, Why)) { P->ClientBaseMsg(Why, false); return; }
+	FXeniaItem It = Items[Index];
+	if (!P->CanAdd(It)) { P->ClientBaseMsg(TEXT("No room: free a hotbar or backpack slot"), false); return; }
+	P->AddItem(It, TEXT("capsule_take"));
+	if (Xenia::IsAmmoItem(It.Kind) && P->AmmoLeftover > 0) Items[Index].Count = P->AmmoLeftover;
+	else Items.RemoveAt(Index);
+	NumItems = Items.Num();
+	UE_LOG(LogXeniaBag, Log, TEXT("XeniaBag take_one owner=%s by=%s item=%s"), *OwnerName, *P->DisplayName(), *Xenia::ItemLog(It));
+	if (IsEmptyNow())
+	{
+		if (AXeniaCharacter* O = Owner.Get()) O->ClearBagMarker(this);
+		Destroy();
 	}
 }
 
@@ -144,7 +177,11 @@ void AXeniaBag::GiveItems(AXeniaCharacter* To)
 	int32 Overflow = 0;
 	for (const FXeniaItem& It : Items)
 	{
-		if (To->bItems && To->AddItem(It, TEXT("capsule"))) continue;
+		if (To->bItems && To->AddItem(It, TEXT("capsule")))
+		{
+			if (Xenia::IsAmmoItem(It.Kind) && To->AmmoLeftover > 0) { FXeniaItem Rest = It; Rest.Count = To->AmmoLeftover; if (To->StashAdd(Rest)) ++Overflow; }
+			continue;
+		}
 		// no room on them: it goes home to their crate instead of vanishing
 		if (To->StashAdd(It)) { ++Overflow; XeniaItems::Log(To, TEXT("capsule_to_crate"), It); }
 		else XeniaItems::Log(To, TEXT("capsule_lost_full"), It);

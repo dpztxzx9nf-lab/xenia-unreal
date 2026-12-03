@@ -6,13 +6,13 @@
 // apply to test profiles too). Graphics quality, window mode and vsync go through UGameUserSettings.
 namespace XeniaSettings
 {
-	enum EAction : uint8 { Jump, Sprint, Beam, Build, Interact, Rotate, Remove, Help, Reload, NumActions };
+	enum EAction : uint8 { Jump, Sprint, Beam, Build, Interact, Rotate, Remove, Help, Reload, Melee, Crouch, NumActions };
 
 	XENIA_API const TCHAR* ActionName(int32 A);          // "Jump", "Sprint", ...
 	XENIA_API FKey DefaultKey(int32 A);
 	XENIA_API FKey GetKey(int32 A);
 	XENIA_API FString KeyLabel(int32 A);                 // what to print on screen ("Space", "Left Shift", ...)
-	XENIA_API bool CanBind(const FKey& K, FString& Why); // rejects Esc, WASD, M, Tab, Q, mouse and gamepad keys
+	XENIA_API bool CanBind(const FKey& K, FString& Why); // keyboard or mouse button; rejects Esc, WASD, M, Tab, Q, numbers, gamepad
 	XENIA_API void SetKey(int32 A, const FKey& K);       // a key already used by another action swaps over to this one's old key
 	XENIA_API void ResetKeys();
 	XENIA_API uint32 KeysVersion();                      // bumps whenever a binding (or the ADS mode) changes (the character re-binds)
@@ -36,13 +36,44 @@ namespace XeniaSettings
 	XENIA_API void SetLookAccel(bool b);
 	XENIA_API float AccelStrength();                      // 0 .. 1 how hard and fast it ramps up
 	XENIA_API void SetAccelStrength(float V);
-	XENIA_API bool InvertY();
+	XENIA_API bool InvertY();                             // mouse invert (legacy name)
 	XENIA_API void SetInvertY(bool b);
-	XENIA_API bool RawMouse();                            // no mouse smoothing
+	XENIA_API bool InvertMouseY();
+	XENIA_API void SetInvertMouseY(bool b);
+	XENIA_API bool InvertPadY();
+	XENIA_API void SetInvertPadY(bool b);
+	// pitch input for AddControllerPitchInput: positive looks down. Non-inverted: mouse up and stick up both look up.
+	// Unreal Gamepad_RightY is negative when the stick is pushed up.
+	XENIA_API float MousePitchInput(float MouseY);
+	XENIA_API float PadPitchInput(float StickY);
+	XENIA_API float MouseSens();                          // one look-sensitivity slider for the mouse (default 1)
+	XENIA_API void SetMouseSens(float V);
+	XENIA_API float PadSens();                            // one look-sensitivity slider for the controller (default 1)
+	XENIA_API void SetPadSens(float V);
+	XENIA_API bool SprintToggle();                        // false = hold (default), true = tap to toggle
+	XENIA_API void SetSprintToggle(bool b);
+	XENIA_API bool CrouchToggle();
+	XENIA_API void SetCrouchToggle(bool b);
+	XENIA_API bool RawMouse();                            // no mouse smoothing (kept as a good default, not in the simple UI)
 	XENIA_API void SetRawMouse(bool b);
 	XENIA_API bool AdsToggle();                           // false: hold to aim (default), true: click to toggle
 	XENIA_API void SetAdsToggle(bool b);
 	XENIA_API void ResetControls();
+	// camera, audio, subtitles (simple Settings page)
+	XENIA_API float FOV();                                // 70..110, default 90
+	XENIA_API void SetFOV(float V);
+	XENIA_API bool MotionAndShake();                      // motion blur + camera shake, default off
+	XENIA_API void SetMotionAndShake(bool b);
+	XENIA_API float VolMaster();
+	XENIA_API float VolMusic();
+	XENIA_API float VolSfx();
+	XENIA_API float VolVoice();
+	XENIA_API void SetVolMaster(float V);
+	XENIA_API void SetVolMusic(float V);
+	XENIA_API void SetVolSfx(float V);
+	XENIA_API void SetVolVoice(float V);
+	XENIA_API bool Subtitles();
+	XENIA_API void SetSubtitles(bool b);
 	// deadzone + (look stick) response curve: raw -1..1 stick in, shaped -1..1 out, radial so diagonals stay true
 	XENIA_API FVector2D ShapeStick(const FVector2D& Raw, int32 Stick);
 	XENIA_API float CurveValue(float X, int32 Curve);     // 0..1 -> 0..1

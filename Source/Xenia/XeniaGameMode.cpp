@@ -16,6 +16,7 @@
 #include "XeniaAccount.h"
 #include "XeniaItems.h"
 #include "XeniaVoxels.h"
+#include "XeniaPlanet.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Engine/OverlapResult.h"
@@ -61,9 +62,9 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
 	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test"))) && !Xenia::IsServerProcess();
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
@@ -371,6 +372,7 @@ void AXeniaGameMode::StartPlay()
 		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
 		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")));
 	}
+	SpawnPlanet();
 	// ore nodes in a loose ring around the landing site, plus a few farther out
 	const FVector2D OreSpots[] = {
 		{1400, 500}, {1800, -900}, {600, -1600}, {-900, 1500}, {-1700, -600},
@@ -394,10 +396,9 @@ void AXeniaGameMode::StartPlay()
 	if (bCampTest || bCaveTest) bDemo = true;
 	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop) && !bRange && !bQuietTest)
 	{
-		SpawnCamps();
-		// the claim / base (loads the host's saved plot and what it made while everyone was away)
-		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		GetWorld()->SpawnActor<AXeniaBase>(AXeniaBase::StaticClass(), FTransform::Identity, SP);
+		// v0.10: spread camps, the base and rattlers across the first second so the first tick is not a 50 ms spike
+		CampSpawnI = 0;
+		bDeferBase = true;
 	}
 	bBaseTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest"));
 	bRaidTest = bBaseTest && FParse::Param(FCommandLine::Get(), TEXT("XeniaRaidTest"));
@@ -409,23 +410,67 @@ void AXeniaGameMode::StartPlay()
 	}
 	else if (!bLag && !bDemo && !bRange && !bQuietTest)
 	{
-		for (int32 r = 0; r < TargetRattlers - 2; ++r) SpawnRattler(false);
-		// a pair up ahead so the first fight comes quickly
-		for (int32 r = 0; r < 2; ++r)
-		{
-			FVector G; GroundAt(FVector2D(4200.f, -600.f + r * 1200.f), G);
-			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-			GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, 180, 0), SP);
-		}
+		RattlerLeft = FMath::Max(0, TargetRattlers - 2);
+		RattlerPair = 2;
 	}
 	Phase = bLag ? EPhase::Warmup : EPhase::Off;
 	UE_LOG(LogXenia, Log, TEXT("XeniaSliceReady lagtest=%d"), bLag ? 1 : 0);
 	if (bServerWorld) UE_LOG(LogXenia, Log, TEXT("XeniaServerReady version=%s port=%d netmode=%d saved=%s"), Xenia::Version, GetWorld()->URL.Port, (int32)GetNetMode(), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
 }
 
+void AXeniaGameMode::SpawnPlanet()
+{
+	if (AXeniaPlanet::Get(GetWorld())) return;
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	GetWorld()->SpawnActor<AXeniaPlanet>(AXeniaPlanet::StaticClass(), FTransform::Identity, SP);
+}
+
+void AXeniaGameMode::TickDeferredSpawn()
+{
+	if (CampSpawnI >= 0 && CampSpawnI < Xenia::NumCamps)
+	{
+		const int32 i = CampSpawnI++;
+		FVector G;
+		if (Xenia::CampInCave(i)) XeniaCaves::CaveFloor(GetWorld(), Xenia::CaveNestSpot(i), G);
+		else if (!GroundAt(Xenia::CampSpot(i), G)) G = FVector(Xenia::CampSpot(i), 0.f);
+		const FTransform T(FRotator(0, i * 70.f, 0), G);
+		if (AXeniaCamp* C = GetWorld()->SpawnActorDeferred<AXeniaCamp>(AXeniaCamp::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+		{
+			C->CampIndex = i;
+			C->FinishSpawning(T);
+			UE_LOG(LogXenia, Log, TEXT("XeniaCamps camp=%s at=%s"), Xenia::CampName(i), *G.ToCompactString());
+		}
+		if (CampSpawnI >= Xenia::NumCamps) UE_LOG(LogXenia, Log, TEXT("XeniaCamps spawned=%d"), Xenia::NumCamps);
+		return; // one camp per tick
+	}
+	if (bDeferBase)
+	{
+		bDeferBase = false;
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		GetWorld()->SpawnActor<AXeniaBase>(AXeniaBase::StaticClass(), FTransform::Identity, SP);
+		return;
+	}
+	if (RattlerLeft > 0)
+	{
+		SpawnRattler(false);
+		--RattlerLeft;
+		return;
+	}
+	if (RattlerPair > 0)
+	{
+		const int32 r = 2 - RattlerPair;
+		--RattlerPair;
+		FVector G; GroundAt(FVector2D(4200.f, -600.f + r * 1200.f), G);
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		GetWorld()->SpawnActor<AXeniaRattler>(G + FVector(0, 0, 80), FRotator(0, 180, 0), SP);
+	}
+}
+
 void AXeniaGameMode::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	TickDeferredSpawn();
 	if (bServerWorld)
 	{
 		// the always-on world saves itself: player ledgers every 30 s, and the world file whenever something changed

@@ -161,6 +161,7 @@ void AXeniaV08Test::Tick(float Dt)
 		// a second gun with an empty magazine: switching is never a free reload, and the first gun keeps its rounds
 		P->Inv[5] = Xenia::MakeStockGun(2); P->Inv[5].Uid = XeniaItems::NewUid(); P->Inv[5].Mag = 0;
 		P->SetAmmoState(50, -1, 100.f);
+		P->Pouch[Xenia::AM_Heavy] = 20;   // v0.10: the second gun (Longshot) takes heavy rounds from the pouch
 		P->EquippedUid = 0; P->EquipSlot(0);
 		P->Mag = 5;
 		P->SelectSlot(5);
@@ -187,6 +188,7 @@ void AXeniaV08Test::Tick(float Dt)
 		// make room on the taker
 		for (int32 i = 3; i < P->Inv.Num(); ++i) if (i != 5) P->Inv[i] = FXeniaItem();
 		HpBefore = (float)CountKind(P, Xenia::IT_Shield);
+		B->TakeAll(P);   // v0.10: capsules open with E (TAKE ALL), no walk-over pickup
 		Bag = B; Wait = 2.f; Step = 6; return;
 	}
 	case 6:
@@ -210,7 +212,7 @@ void AXeniaV08Test::Tick(float Dt)
 		P->DoStore(1);
 		bool bOk = true;
 		const FString Far = P->BenchOp(0, Xenia::IT_MedKit, 0, bOk);
-		Check(TEXT("stations_need_standing_there"), CountKind(P, Xenia::IT_Shield) == Before && !bOk && Far.Contains(TEXT("Gear Bench")), Far);
+		Check(TEXT("stations_need_standing_there"), CountKind(P, Xenia::IT_Shield) == Before && !bOk && (Far.Contains(TEXT("Gear Bench")) || Far.Contains(TEXT("right station"))), Far);
 		// build a crate and a bench next to the player
 		for (uint8 Ty : { (uint8)XeniaBase::P_Crate, (uint8)XeniaBase::P_Workbench })
 		{

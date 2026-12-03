@@ -9,7 +9,7 @@ class AXeniaCharacter; class UStaticMeshComponent; class UPointLightComponent; c
 // Claims, base building, production and crafting rules. Pure data + helpers (shared by server, HUD and menu).
 namespace XeniaBase
 {
-	enum EPiece : uint8 { P_Core, P_Floor, P_Wall, P_Door, P_Turret, P_Workbench, P_Drill, P_Refinery, P_Tandem, P_Crate, NumPieces };
+	enum EPiece : uint8 { P_Core, P_Floor, P_Wall, P_Door, P_Turret, P_Workbench, P_Drill, P_Refinery, P_Tandem, P_Crate, P_WeaponBench, P_MedStation, NumPieces };
 	enum ELayer : uint8 { L_Object, L_Floor, L_Edge };
 	constexpr float Cell = 400.f;
 	constexpr int32 MaxTier = 5;
@@ -32,6 +32,12 @@ namespace XeniaBase
 	XENIA_API ELayer Layer(int32 T);
 	XENIA_API int32 PlotHalf(int32 CoreTier);           // cells from the core to the plot edge
 	XENIA_API bool IsProducer(int32 T);
+	inline bool IsStation(int32 T)
+	{
+		return T == P_Workbench || T == P_WeaponBench || T == P_Refinery || T == P_Crate || T == P_MedStation;
+	}
+	inline const TCHAR* StationVerb(int32 T) { return (T == P_Crate) ? TEXT("open") : TEXT("use"); }
+
 	XENIA_API int32 MaxLevel(int32 T);
 	XENIA_API void Rate(int32 T, int32 Level, float Out[4]);   // units per minute, per ore tier
 	XENIA_API float RateValue(int32 T, int32 Level);           // stockpile value per minute

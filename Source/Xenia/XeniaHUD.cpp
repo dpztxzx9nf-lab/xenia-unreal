@@ -1,4 +1,6 @@
 #include "XeniaHUD.h"
+#include "XeniaIcons.h"
+#include "Engine/Texture2D.h"
 #include "XeniaTelemetry.h"
 #include "XeniaSettings.h"
 #include "XeniaBag.h"
@@ -7,6 +9,7 @@
 #include "XeniaPlayerController.h"
 #include "XeniaOreNode.h"
 #include "XeniaVoxels.h"
+#include "XeniaPlanet.h"
 #include "XeniaRattler.h"
 #include "XeniaCamp.h"
 #include "XeniaCave.h"
@@ -121,16 +124,31 @@ void AXeniaHUD::DrawHUD()
 			DrawRect(Edge, X, HY + SH - (bSel ? 3 : 1.5f) * S, SW, bSel ? 3 * S : 1.5f * S);
 			if (!It.IsEmpty())
 			{
-				const FLinearColor C = Xenia::ItemColor(It);
-				DrawRect(FLinearColor(C.R, C.G, C.B, 0.85f), X, HY + SH - 7 * S, SW, 4 * S);
-				FString N = It.Kind == Xenia::IT_Gun ? (Xenia::IsStockGun(It.Gun) ? FString(Xenia::Weapon(It.Gun.Type).Name) : Xenia::GunName(It.Gun)) : FString(Xenia::ItemName(It.Kind));
-				if (N.Len() > 11) N = N.Left(10) + TEXT(".");
-				DrawText(N, FLinearColor::White, X + 6 * S, HY + 20 * S, Med, S * 0.8f);
+				// v0.10: a real icon in a rarity frame (falls back to the name if the icon file is missing)
+				const FLinearColor C = XeniaIcons::FrameColor(It);
+				DrawRect(FLinearColor(C.R, C.G, C.B, 0.16f), X, HY, SW, SH);
+				DrawRect(FLinearColor(C.R, C.G, C.B, 0.95f), X, HY + SH - 5 * S, SW, 5 * S);
+				DrawRect(FLinearColor(C.R, C.G, C.B, 0.7f), X, HY, 2 * S, SH);
+				DrawRect(FLinearColor(C.R, C.G, C.B, 0.7f), X + SW - 2 * S, HY, 2 * S, SH);
+				if (UTexture2D* Ic = XeniaIcons::For(It))
+				{
+					const float IS = SH - 12 * S;
+					DrawTexture(Ic, X + (SW - IS) * 0.5f, HY + 4 * S, IS, IS, 0, 0, 1, 1, FLinearColor::White, BLEND_Translucent);
+				}
+				else
+				{
+					FString N = It.Kind == Xenia::IT_Gun ? (Xenia::IsStockGun(It.Gun) ? FString(Xenia::Weapon(It.Gun.Type).Name) : Xenia::GunName(It.Gun)) : FString(Xenia::ItemName(It.Kind));
+					if (N.Len() > 11) N = N.Left(10) + TEXT(".");
+					DrawText(N, FLinearColor::White, X + 6 * S, HY + 20 * S, Med, S * 0.8f);
+				}
 				if (It.Count > 1) DrawText(FString::Printf(TEXT("x%d"), It.Count), FLinearColor(1.f, 0.85f, 0.35f), X + SW - 30 * S, HY + 40 * S, Med, S * 0.85f);
 			}
 			DrawText(FString::Printf(TEXT("%d"), i + 1), i == Xenia::InsuredSlot ? FLinearColor(0.3f, 0.95f, 1.f) : FLinearColor(1, 1, 1, 0.6f), X + 5 * S, HY + 2 * S, Med, S * 0.75f);
 		}
 		DrawCentered(TEXT("Tab  INVENTORY"), HY - 22 * S, Med, S * 0.75f, FLinearColor(1, 1, 1, 0.45f));
+		// v0.10 E-to-use: what you're looking at
+		const FString Use = P->UsePrompt();
+		if (!Use.IsEmpty()) DrawCentered(Use, CY + 64 * S, Med, S * 1.05f, FLinearColor(1.f, 0.85f, 0.35f, 0.98f));
 		if (P->ItemUseT > 0.f && P->ItemUseDur > 0.f)
 		{
 			const float F2 = 1.f - P->ItemUseT / P->ItemUseDur;
@@ -156,7 +174,10 @@ void AXeniaHUD::DrawHUD()
 		const FString MagS = FString::Printf(TEXT("%d"), MagNow);
 		float MW, MH; GetTextSize(MagS, MW, MH, Big, S * 1.7f);
 		DrawText(MagS, MC, AX, AY - 6 * S, Big, S * 1.7f);
-		DrawText(bInf ? FString(TEXT("/  INF")) : FString::Printf(TEXT("/  %d"), P->Rounds), P->Rounds > 0 || bInf ? FLinearColor(0.8f, 0.85f, 0.9f) : FLinearColor(1.f, 0.3f, 0.25f), AX + MW + 10 * S, AY + 14 * S, Med, S * 1.15f);
+		const bool bHeat = P->Weapon().ReloadStyle == Xenia::RS_Heat;
+		const FString Res = bInf ? FString(TEXT("/  INF")) : FString::Printf(TEXT("/  %d %s"), P->Rounds, *FString(Xenia::AmmoName(P->Weapon().Ammo)).ToUpper());
+		DrawText(bHeat ? FString::Printf(TEXT("HEAT %d%%   %s"), FMath::RoundToInt(100.f * (1.f - (float)MagNow / FMath::Max(1, MagMax))), bInf ? TEXT("CELLS INF") : *FString::Printf(TEXT("CELLS %d"), P->Rounds)) : Res,
+			P->Rounds > 0 || bInf ? FLinearColor(0.8f, 0.85f, 0.9f) : FLinearColor(1.f, 0.3f, 0.25f), AX + MW + 10 * S, AY + 14 * S, Med, S * 1.15f);
 		// one pip per round (or a bar for big magazines)
 		const float PipY = AY + MH + 2 * S, PipW = 190 * S;
 		if (MagMax <= 12) for (int32 i = 0; i < MagMax; ++i) DrawRect(i < MagNow ? MC : FLinearColor(1, 1, 1, 0.15f), AX + i * (PipW / MagMax), PipY, PipW / MagMax - 3 * S, 6 * S);
@@ -169,10 +190,11 @@ void AXeniaHUD::DrawHUD()
 			const float F2 = P->LocalReloadDur > 0.f ? 1.f - P->LocalReloadT / P->LocalReloadDur : 0.5f;
 			DrawRect(FLinearColor(0, 0, 0, 0.55f), CX - 70 * S, CY + 46 * S, 140 * S, 8 * S);
 			DrawRect(FLinearColor(1.f, 0.85f, 0.35f, 0.95f), CX - 70 * S, CY + 46 * S, 140 * S * FMath::Clamp(F2, 0.f, 1.f), 8 * S);
-			DrawCentered(TEXT("RELOADING"), CY + 58 * S, Med, S * 0.9f, FLinearColor(1.f, 0.85f, 0.35f, 0.95f));
+			const int32 RS = P->Weapon().ReloadStyle;
+			DrawCentered(RS == Xenia::RS_Heat ? TEXT("VENTING") : (RS == Xenia::RS_Shell ? TEXT("LOADING SHELLS  -  fire to stop") : (RS == Xenia::RS_Single ? TEXT("LOADING ROCKET") : TEXT("RELOADING"))), CY + 58 * S, Med, S * 0.9f, FLinearColor(1.f, 0.85f, 0.35f, 0.95f));
 		}
 		else if (MagNow == 0 && !P->bBuild)
-			DrawCentered(P->Rounds > 0 || bInf ? FString::Printf(TEXT("%s  RELOAD"), *XeniaSettings::KeyLabel(XeniaSettings::Reload).ToUpper()) : FString(TEXT("NO ROUNDS  -  loot Rattlers or craft an ammo box")), CY + 46 * S, Med, S * 1.0f, FLinearColor(1.f, 0.35f, 0.25f, 0.95f));
+			DrawCentered(P->Rounds > 0 || bInf ? FString::Printf(TEXT("%s  RELOAD"), *XeniaSettings::KeyLabel(XeniaSettings::Reload).ToUpper()) : FString::Printf(TEXT("NO %s  -  loot Rattlers or craft some at the Workbench"), *FString(Xenia::AmmoName(P->Weapon().Ammo)).ToUpper()), CY + 46 * S, Med, S * 1.0f, FLinearColor(1.f, 0.35f, 0.25f, 0.95f));
 		else if (bLow && !P->bBuild) DrawCentered(TEXT("LOW"), CY + 46 * S, Med, S * 0.85f, FLinearColor(1.f, 0.7f, 0.25f, 0.8f));
 	}
 
@@ -239,6 +261,23 @@ void AXeniaHUD::DrawHUD()
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 		if (Vox->IsNear(P->GetActorLocation(), 1600.f))
 			DrawCentered(FString::Printf(TEXT("DIG SITE  -  hold the mining beam (%s) to dig the ground. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f));
+	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
+	{
+		if (Planet->IsInShaft(P->GetActorLocation()))
+			DrawCentered(TEXT("MESA SHAFT  -  this cave runs under the mesa and joins Glimmer Hollow"), H * 0.16f, Med, S * 1.05f, FLinearColor(0.7f, 0.85f, 1.f));
+		if (P->bSwimming)
+			DrawCentered(TEXT("SWIMMING  -  hold Space to rise, walk up the beach to get out. You stay upright."), H * 0.72f, Med, S * 1.1f, FLinearColor(0.45f, 0.85f, 1.f));
+		else if (P->bWading)
+			DrawCentered(TEXT("WADING  -  keep walking out and you'll be swimming"), H * 0.72f, Med, S * 1.05f, FLinearColor(0.55f, 0.9f, 1.f));
+		if (FVector::Dist2D(P->GetActorLocation(), FVector(AXeniaPlanet::RuinXY(), 0.f)) < 1800.f && P->GetActorLocation().Y < AXeniaPlanet::CoastY + 600.f)
+			DrawCentered(TEXT("SUNKEN RUIN  -  loot rests on the plinth offshore"), H * 0.18f, Med, S * 1.05f, FLinearColor(0.85f, 0.75f, 0.35f));
+		else if (FVector::Dist2D(P->GetActorLocation(), FVector(AXeniaPlanet::PassXY(), 0.f)) < 2000.f)
+			DrawCentered(TEXT("MOUNTAIN PASS  -  the path runs between the two ridges"), H * 0.18f, Med, S * 1.05f, FLinearColor(0.9f, 0.7f, 0.45f));
+		else if (FVector::Dist2D(P->GetActorLocation(), AXeniaPlanet::MesaMouth()) < 1600.f)
+			DrawCentered(TEXT("MESA SHAFT  -  a cave under the dig site, linked to Glimmer Hollow"), H * 0.20f, Med, S * 1.05f, FLinearColor(0.7f, 0.85f, 1.f));
+		else if (FVector::Dist2D(P->GetActorLocation(), FVector::ZeroVector) < 1800.f && P->GetActorLocation().Y < 0.f)
+			DrawCentered(TEXT("THE COAST  -  look south. A sunken ruin sits just offshore."), H * 0.18f, Med, S * 1.0f, FLinearColor(0.5f, 0.85f, 1.f));
+	}
 
 	// mode / score (top-center)
 	if (GS)
@@ -435,6 +474,18 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		}
 		DrawLine(M.X - 11 * S, M.Y + 4 * S, M.X - 11 * S, M.Y + 9 * S, CC, 3 * S); DrawLine(M.X + 11 * S, M.Y + 4 * S, M.X + 11 * S, M.Y + 9 * S, CC, 3 * S);
 		DrawText(FString::Printf(TEXT("%s (cave)"), Cv.Name), CC, M.X + 15 * S, M.Y - 2 * S, Med, S * 0.9f);
+	}
+	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
+	{
+		auto Mark = [&](const FVector& Wp, const FLinearColor& C, const TCHAR* Lab)
+		{
+			const FVector2D M = ToScreen(Wp);
+			DrawRect(C, M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
+			DrawText(Lab, C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.9f);
+		};
+		Mark(Planet->RuinLootAt(), FLinearColor(0.95f, 0.8f, 0.3f), TEXT("sunken ruin"));
+		Mark(Planet->PassCenter(), FLinearColor(0.85f, 0.55f, 0.3f), TEXT("mountain pass"));
+		Mark(Planet->ShaftMouth(), FLinearColor(0.55f, 0.8f, 1.f), TEXT("mesa shaft"));
 	}
 	if (const AXeniaBase* Bs = AXeniaBase::Get(GetWorld()))
 	{

@@ -11,6 +11,7 @@
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaCave.h"
+#include "XeniaPlanet.h"
 #include "XeniaCaveData.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -35,11 +36,13 @@ namespace XeniaBase
 		{ TEXT("Wall"), TEXT("Keeps Rattlers out."), {6, 0, 0, 0}, 1, false, {0, 60, 90, 130, 160, 200} },
 		{ TEXT("Door"), TEXT("Opens for players."), {12, 0, 0, 0}, 1, false, {0, 4, 6, 8, 10, 12} },
 		{ TEXT("Turret"), TEXT("Shoots Rattlers near the base."), {30, 6, 0, 0}, 1, false, {0, 2, 4, 6, 8, 10} },
-		{ TEXT("Gear Bench"), TEXT("Craft guns, heals and gadgets; fit attachments, upgrade rarity, save loadout blueprints."), {25, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 2} },
+		{ TEXT("Workbench"), TEXT("Craft heals, gadgets and supplies from recipes. Stand close and press E to use."), {25, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 2} },
 		{ TEXT("Drill"), TEXT("Pulls Ferrite (later Cobaltine) out of the ground, even while you're away."), {30, 0, 0, 0}, 1, false, {0, 1, 2, 3, 3, 4} },
-		{ TEXT("Refinery"), TEXT("Makes Cobaltine (later Emberite)."), {60, 20, 0, 0}, 2, false, {0, 0, 1, 1, 2, 2} },
+		{ TEXT("Refinery"), TEXT("Turn ore into higher-tier materials, or let it run on its own."), {60, 20, 0, 0}, 2, false, {0, 0, 1, 1, 2, 2} },
 		{ TEXT("Tandem Rig"), TEXT("Pair build: a twin drill that reaches Emberite and Voidstone."), {0, 80, 30, 0}, 3, true, {0, 0, 0, 1, 1, 2} },
-		{ TEXT("Storage Crate"), TEXT("Your base stockpile of items: store and take guns, heals and gadgets here."), {20, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 3} },
+		{ TEXT("Storage Crate"), TEXT("Your vault. Press E to open it. Only you can use it unless the base is being raided."), {20, 0, 0, 0}, 1, false, {0, 1, 1, 2, 2, 3} },
+		{ TEXT("Weapon Bench"), TEXT("Gunsmithing: attachments, rarity upgrades and loadout blueprints. Press E to use."), {30, 8, 0, 0}, 1, false, {0, 1, 1, 1, 2, 2} },
+		{ TEXT("Med Station"), TEXT("Patch up at your base. Press E to use."), {18, 4, 0, 0}, 1, false, {0, 1, 1, 2, 2, 2} },
 	};
 	const FDef& Def(int32 T) { return Defs[FMath::Clamp(T, 0, NumPieces - 1)]; }
 	ELayer Layer(int32 T) { return T == P_Floor ? L_Floor : ((T == P_Wall || T == P_Door) ? L_Edge : L_Object); }
@@ -81,7 +84,7 @@ namespace XeniaBase
 	}
 	float MaxHP(int32 T, int32 CoreTier)
 	{
-		static const float Base[NumPieces] = { 2000.f, 250.f, 600.f, 450.f, 450.f, 400.f, 500.f, 600.f, 700.f, 500.f };
+		static const float Base[NumPieces] = { 2000.f, 250.f, 600.f, 450.f, 450.f, 400.f, 500.f, 600.f, 700.f, 500.f, 400.f, 350.f };
 		return Base[FMath::Clamp(T, 0, NumPieces - 1)] * (1.f + 0.2f * FMath::Max(CoreTier - 1, 0));
 	}
 	float Cap(int32 T, int32 L, int32 Tier)
@@ -215,6 +218,8 @@ void AXeniaPiece::BuildVisual()
 	if (Type == XeniaBase::P_Refinery) Acc = Xenia::OreColor(Level >= 3 ? 2 : 1);
 	if (Type == XeniaBase::P_Tandem) Acc = Xenia::OreColor(3);
 	if (Type == XeniaBase::P_Workbench) Acc = FLinearColor(1.f, 0.55f, 0.15f);
+	if (Type == XeniaBase::P_WeaponBench) Acc = FLinearColor(0.35f, 0.7f, 1.f);
+	if (Type == XeniaBase::P_MedStation) Acc = FLinearColor(0.4f, 1.f, 0.55f);
 	if (Type == XeniaBase::P_Turret) Acc = FLinearColor(1.f, 0.3f, 0.2f);
 	if (Type == XeniaBase::P_Crate) Acc = FLinearColor(0.3f, 0.95f, 1.f);
 	GlowMID = AXeniaFX::Glow(this, Acc, 4.f);
@@ -270,6 +275,19 @@ void AXeniaPiece::BuildVisual()
 		Add(Cube, FVector(0, 0, 112), FVector(2.26f, 1.36f, 0.06f), FRotator::ZeroRotator, MGlow, false);
 		Add(Cube, FVector(0, 0, 122), FVector(2.24f, 1.34f, 0.14f), FRotator::ZeroRotator, MSteel);
 		Light->SetRelativeLocation(FVector(0, 0, 180)); Light->SetIntensity(1800.f); Light->SetAttenuationRadius(500.f);
+		break;
+	case XeniaBase::P_WeaponBench:
+		Add(Cube, FVector(0, 0, 90), FVector(2.8f, 1.2f, 0.16f), FRotator::ZeroRotator, MSteel);
+		for (int32 k = 0; k < 4; ++k) Add(Cube, FVector((k & 1) ? 120 : -120, (k & 2) ? 48 : -48, 42), FVector(0.14f, 0.14f, 0.85f), FRotator::ZeroRotator, MDark);
+		Add(Cube, FVector(0, 0, 130), FVector(1.6f, 0.5f, 0.2f), FRotator::ZeroRotator, MGlow, false);
+		Spin = Add(Cube, FVector(80, 0, 160), FVector(0.5f, 0.08f, 0.08f), FRotator::ZeroRotator, MGlow, false);
+		Light->SetRelativeLocation(FVector(0, 0, 220)); Light->SetIntensity(2800.f); Light->SetAttenuationRadius(700.f);
+		break;
+	case XeniaBase::P_MedStation:
+		Add(Cube, FVector(0, 0, 40), FVector(2.4f, 1.2f, 0.7f), FRotator::ZeroRotator, MHull);
+		Add(Cube, FVector(0, 0, 80), FVector(2.2f, 1.0f, 0.12f), FRotator::ZeroRotator, ColorMID(this, FLinearColor(0.85f, 0.95f, 0.9f)));
+		Add(Cyl, FVector(-80, 0, 130), FVector(0.25f, 0.25f, 0.8f), FRotator::ZeroRotator, MGlow, false);
+		Light->SetRelativeLocation(FVector(0, 0, 180)); Light->SetIntensity(2200.f); Light->SetAttenuationRadius(600.f);
 		break;
 	case XeniaBase::P_Drill:
 	case XeniaBase::P_Tandem:
@@ -572,6 +590,8 @@ FVector AXeniaBase::GhostHalf(uint8 Type)
 	case XeniaBase::P_Turret: return FVector(90, 90, 110);
 	case XeniaBase::P_Workbench: return FVector(140, 75, 90);
 	case XeniaBase::P_Crate: return FVector(115, 70, 65);
+	case XeniaBase::P_WeaponBench: return FVector(145, 75, 90);
+	case XeniaBase::P_MedStation: return FVector(125, 70, 80);
 	case XeniaBase::P_Refinery: return FVector(165, 165, 260);
 	case XeniaBase::P_Tandem: return FVector(190, 170, 270);
 	default: return FVector(170, 170, 250);
@@ -617,6 +637,7 @@ bool AXeniaBase::CanClaimAt(const FVector& At, FString& Why, FVector* OutCenter,
 	const float Half = (XeniaBase::PlotHalf(1) + 0.5f) * XeniaBase::Cell;
 	if (FMath::Abs(C.X) > Xenia::MapHalf - Half - 1500.f || FMath::Abs(C.Y) > Xenia::MapHalf - Half - 1500.f) { Why = TEXT("Too close to the edge of the map"); return false; }
 	if (XeniaCaves::Underground(W, C + FVector(0, 0, 50))) { Why = TEXT("Claims go on the surface"); return false; }
+	if (const AXeniaPlanet* Planet = AXeniaPlanet::Get(W); Planet && Planet->WaterDepthAt(C) > 20.f) { Why = TEXT("Claims stay on dry land"); return false; }
 	for (int32 i = 0; i < Xenia::NumSurfaceCamps; ++i)
 		if (FVector2D::Distance(FVector2D(C), Xenia::CampSpot(i)) < (Relax ? 3600.f : 4500.f)) { Why = FString::Printf(TEXT("Too close to %s"), Xenia::CampName(i)); return false; }
 	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)

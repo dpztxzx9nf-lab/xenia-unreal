@@ -30,10 +30,13 @@ public:
 	void ClosePause();
 	void OpenBaseMenu();
 	void OpenInventory();
+	void OpenStation(int32 Type, AActor* What);   // v0.10: E on a station or capsule opens the inventory beside it
+	int32 StationType = -1; TWeakObjectPtr<AActor> StationActor; float StationOpenedT = 0.f;
 	void RefreshPreview();
 	void SetPreviewFocus(bool bClose) { bPreviewClose = bClose; }
 
 	UTexture2D* GetMapTexture();
+	void TickMapBuild();
 	EXeniaMode CurrentMode() const;
 
 	bool bMapOpen = false;
@@ -56,6 +59,9 @@ private:
 	TSharedPtr<SXeniaMenu> Menu;
 	TSharedPtr<class SWidget> MenuHost;
 	UPROPERTY() TObjectPtr<UTexture2D> MapTex;
+	TArray<float> MapHgt;
+	int32 MapBuildRow = -1;   // -1 idle, 0..N building, N done and waiting to upload
+	static constexpr int32 MapRes = 96;   // v0.10: 96^2 traces, built a few rows per tick (was a 192^2 hitch)
 	UPROPERTY() TObjectPtr<class ACameraActor> ShowCam;
 	UPROPERTY() TObjectPtr<class AXeniaCharacter> Preview;
 	FVector ShowFocus = FVector::ZeroVector;

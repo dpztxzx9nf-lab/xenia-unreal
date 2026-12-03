@@ -14,6 +14,13 @@ class XENIA_API UXeniaBlastDamage : public UDamageType
 	GENERATED_BODY()
 };
 
+// Gun-butt melee: keeps its own (low) damage against players instead of the stock gun's.
+UCLASS()
+class XENIA_API UXeniaMeleeDamage : public UDamageType
+{
+	GENERATED_BODY()
+};
+
 // A thrown grenade: simple ballistic flight with a bounce, explodes 2 s after the throw. Server-driven, replicated.
 UCLASS()
 class XENIA_API AXeniaGrenade : public AActor
