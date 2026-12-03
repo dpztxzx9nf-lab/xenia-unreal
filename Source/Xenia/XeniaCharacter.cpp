@@ -6,6 +6,7 @@
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaOreNode.h"
+#include "XeniaVoxels.h"
 #include "XeniaGameMode.h"
 #include "EngineUtils.h"
 #include "XeniaGameState.h"
@@ -700,6 +701,24 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 {
 	FHitResult Hit; FVector End; bool bHit;
 	FireTrace(Start, Dir, 2200.f, Hit, End, bHit);
+	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
+	{
+		int32 VI; FVector VHit, VN; float VDist = 0.f;
+		if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist) && (!bHit || VDist <= Hit.Distance + 2.f))
+		{
+			const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
+			if (!bIsBot && !InfiniteRounds())
+			{
+				const float Was = BeamWear;
+				BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
+				if (Was > 0.f && BeamWear <= 0.f) ClientBaseMsg(TEXT("Mining beam worn out: it mines slowly until you repair it at a Gear Bench"), false);
+				else if (Was > 20.f && BeamWear <= 20.f) ClientBaseMsg(TEXT("Mining beam at 20%: repair it at a Gear Bench"), false);
+			}
+			Vox->ServerBeam(this, Start, Dir, Dt);
+			BeamEnd = VHit; bBeamOn = true;
+			return;
+		}
+	}
 	BeamEnd = End; bBeamOn = true;
 	if (bHit && Hit.GetActor())
 	{
@@ -736,6 +755,25 @@ void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 	LastOreGain = N; LastOreTier = Tier; OrePop = 1.2f;
 	if (bIsBot || !IsPlayerControlled()) return;
 	TutMined += N;
+	if (bItems)
+	{
+		int32 Left = N;
+		const int32 Kind = Xenia::ItemOfOreTier(Tier);
+		const int32 Stack = Xenia::ItemStack(Kind);
+		while (Left > 0)
+		{
+			const int32 Put = FMath::Min(Left, Stack);
+			if (!AddItem(Xenia::MakeItem(Kind, Put), TEXT("mine"))) break;
+			Left -= Put;
+		}
+		if (Left > 0)
+		{
+			if (AXeniaBase::Get(GetWorld())) { Carry[Tier] += Left; ClientCarryOre((uint8)Tier, Left); }
+			else { Bank[Tier] += Left; ClientBankOre((uint8)Tier, Left); }
+			if (FullMsgT <= 0.f) { ClientBaseMsg(TEXT("Backpack full — extra ore is in your carry pouch until you visit your plot"), false); FullMsgT = 4.f; }
+		}
+		return;
+	}
 	// in worlds with bases, ore is carried until you're back on your plot (and drops in your bag if you go down)
 	if (AXeniaBase::Get(GetWorld())) { Carry[Tier] += N; ClientCarryOre((uint8)Tier, N); }
 	else { Bank[Tier] += N; ClientBankOre((uint8)Tier, N); }
@@ -1604,6 +1642,20 @@ void AXeniaCharacter::TickDeposit(float Dt)
 	if (!B || !B->bClaimed || !B->OnPlot(GetActorLocation(), 300.f)) return;
 	int32 V = 0;
 	for (int32 t = 0; t < 4; ++t) { Bank[t] += Carry[t]; V += Carry[t] * Xenia::OreValue(t); }
+	if (bItems)
+	{
+		Inv.SetNum(InvSize());
+		for (FXeniaItem& It : Inv)
+		{
+			const int32 Tier = Xenia::OreTierOfItem(It.Kind);
+			if (Tier < 0 || It.IsEmpty()) continue;
+			Bank[Tier] += It.Count;
+			V += It.Count * Xenia::OreValue(Tier);
+			XeniaItems::Log(this, TEXT("bank"), It);
+			ClientBankOre((uint8)Tier, It.Count);
+			It = FXeniaItem();
+		}
+	}
 	UE_LOG(LogTemp, Log, TEXT("XeniaBag deposit by=%s ore=%d,%d,%d,%d guns=%d value=%d"), *DisplayName(), Carry[0], Carry[1], Carry[2], Carry[3], CarryGuns.Num(), V);
 	for (int32 t = 0; t < 4; ++t) Carry[t] = 0;
 	CarryGuns.Reset();
@@ -2052,7 +2104,9 @@ void AXeniaCharacter::UseItemServer()
 		else ClientBaseMsg(TEXT("No room for cover there"), false);
 		return;
 	}
-	default: return;
+	default:
+		if (Xenia::IsOreItem(H->Kind)) ClientBaseMsg(TEXT("Ore banks automatically when you walk onto your plot. You can also store it in a crate."), false);
+		return;
 	}
 }
 

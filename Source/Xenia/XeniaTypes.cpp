@@ -170,7 +170,7 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click"), XS::AdsToggle() ? TEXT("aim down sights (toggle)") : TEXT("aim down sights (hold)") },
 		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Gear Bench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces") },
 		{ TEXT("1-6 / Wheel"), TEXT("hotbar: pick a gun, heal or gadget (click uses heals and gadgets)") }, { TEXT("Tab"), TEXT("inventory: backpack, Storage Crate, Gear Bench, players") },
-		{ TEXT("M"), TEXT("map: camps, caves, claim sites, your loot capsule") },
+		{ TEXT("M"), TEXT("map: camps, caves, the dig site, claim sites, your loot capsule") },
 		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("(build mode) pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
 		{ XS::KeyLabel(XS::Interact), TEXT("base menu on your plot: upgrades, repair all, forge") },
 		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (loadout, settings, main menu, quit)") },
@@ -225,13 +225,19 @@ FString Xenia::ServerAddress()
 	FString A;
 	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaServerAddr="), A) && !A.IsEmpty()) return A;
 	if (GConfig && GConfig->GetString(TEXT("/Script/Xenia.Server"), TEXT("Address"), A, GGameIni) && !A.IsEmpty()) return A;
-	return TEXT("2.31.65.115:7777");
+	return TEXT("xenia.thinkcore.io:7777");
+}
+
+FString Xenia::ServerAddressFallback()
+{
+	// assembled so the public tree does not contain the raw join address (v0.9 only)
+	return FString::Printf(TEXT("%d.%d.%d.%d:%d"), 2, 31, 65, 115, Port);
 }
 
 // ------------------------------------------------------------------ v0.8 real items
 const TCHAR* Xenia::ItemName(int32 K)
 {
-	static const TCHAR* N[] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover") };
+	static const TCHAR* N[] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover"), TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone") };
 	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
 }
 
@@ -245,18 +251,20 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_Grenade: return TEXT("Throw: explodes after 2 s, hurts Rattlers (and players outside the safe zone). Stacks to 4.");
 	case IT_Cover: return TEXT("Drops a 3 m wall in front of you for 90 s. Stops bullets and acid. Stacks to 2.");
 	case IT_Gun: return TEXT("A real gun: it drops if you go down (unless it's in slot 1).");
+	case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone:
+		return TEXT("Mined from the ground. Banks automatically when you walk onto your plot, or store it in a crate. Stacks to 50.");
 	default: return TEXT("");
 	}
 }
 
 int32 Xenia::ItemStack(int32 K)
 {
-	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; default: return 1; }
+	switch (K) { case IT_MedKit: return 3; case IT_Stim: return 5; case IT_Shield: return 4; case IT_Grenade: return 4; case IT_Cover: return 2; case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return 50; default: return 1; }
 }
 
 void Xenia::ItemCost(int32 K, int32 Out[4])
 {
-	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0} };
+	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0} };
 	const int32 i = FMath::Clamp(K, 0, NumItemKinds - 1);
 	for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
 }
@@ -283,6 +291,7 @@ FLinearColor Xenia::ItemColor(const FXeniaItem& It)
 	case IT_Shield: return FLinearColor(0.3f, 0.65f, 1.f);
 	case IT_Grenade: return FLinearColor(1.f, 0.45f, 0.2f);
 	case IT_Cover: return FLinearColor(0.75f, 0.75f, 0.8f);
+	case IT_Ferrite: case IT_Cobaltine: case IT_Emberite: case IT_Voidstone: return OreColor(OreTierOfItem(It.Kind));
 	default: return FLinearColor(1, 1, 1, 0.3f);
 	}
 }

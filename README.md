@@ -42,7 +42,7 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 | Tab | Inventory: backpack, Storage Crate, Gear Bench, players |
 | R | Reload (loot rounds from Rattlers, or craft them at a Gear Bench) |
 | E | Mining beam; also repairs your base |
-| M | Map (camps, caves, claim sites, your loot capsule) |
+| M | Map (camps, caves, the dig site, claim sites, your loot capsule) |
 | B | Build mode (first click claims a plot) |
 | Mouse wheel / Q (in build mode) | Pick a build piece |
 | R (in build mode) | Rotate a piece |
@@ -54,11 +54,12 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.8.1**. Highlights:
+The current playable build is **v0.9**. Highlights:
 
-- **Fully automatic updates.** No more closing the game: updates download while you play, install when the server restarts, and Xenia rejoins by itself.
-- **Server restarts don’t kick you out.** If the server restarts, Xenia reconnects on its own.
-- Plus everything from v0.8: a six-slot hotbar, real items, the loot capsule, the Gear Bench and Storage Crate, and new-player protection.
+- **Dig the ground.** East of the landing site is a dig site. Hold the mining beam (**E**) to carve the rock. Holes stay after a restart, and everyone sees the same terrain.
+- **Ore in the ground.** Ferrite, Cobaltine, Emberite and Voidstone veins become real items in your hotbar or backpack. Walk onto your plot to bank them.
+- **Updates stay automatic.** If you’re already on v0.8.1 or later, Xenia downloads this version in the background, restarts and rejoins by itself.
+- Plus everything from v0.8 and v0.8.1: a six-slot hotbar, real items, the loot capsule, the Gear Bench, and hands-free updates.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

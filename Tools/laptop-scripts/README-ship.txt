@@ -1,4 +1,4 @@
-XENIA v0.8 - Unreal Engine 5.8 build
+XENIA v0.9 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,6 +27,15 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.9
+  DIG THE GROUND: a dig site east of the landing site. Hold the mining beam
+  (E) to carve the rock. The holes are saved on the server, so they survive
+  a restart and look the same to everyone. Ore veins (Ferrite, Cobaltine,
+  Emberite, Voidstone) become real items; they bank when you walk onto your
+  plot. Digging makes noise (later this can wake creatures).
+  JOIN XENIA uses xenia.thinkcore.io; sign-in uses xenia-api.thinkcore.io.
+  From v0.8.1 on, Xenia updates itself and rejoins.
 
 NEW IN v0.8
   REAL ITEMS: a Fortnite-style hotbar (1-6 / mouse wheel) of guns, heals (Med

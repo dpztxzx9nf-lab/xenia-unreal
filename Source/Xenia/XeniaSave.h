@@ -4,6 +4,24 @@
 #include "XeniaTypes.h"
 #include "XeniaSave.generated.h"
 
+// v0.9: one edited cell in the starter dig site (index into the voxel field, new material)
+USTRUCT()
+struct FXeniaVoxelEdit
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 I = 0;
+	UPROPERTY() uint8 M = 0;
+};
+
+USTRUCT()
+struct FXeniaVoxelSave
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 Seed = 0;
+	UPROPERTY() FVector Origin = FVector::ZeroVector;
+	UPROPERTY() TArray<FXeniaVoxelEdit> Edits;
+};
+
 UCLASS()
 class XENIA_API UXeniaSave : public USaveGame
 {
@@ -36,6 +54,7 @@ public:
 	// on the always-on server itself: every player's record, keyed by account id
 	UPROPERTY() TMap<FString, FXeniaLedger> Ledger;
 	UPROPERTY() TMap<FString, FString> Bans;   // server: banned account id -> reason (v0.8 admin "ban")
+	UPROPERTY() FXeniaVoxelSave VoxelWorld;    // v0.9 starter dig site (seed + edits); empty until first spawn
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
 	FString CurrentSeal() const;                    // sent along with the claim

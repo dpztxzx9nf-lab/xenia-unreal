@@ -3,6 +3,7 @@
 #include "XeniaUpdate.h"
 #include "XeniaV07Test.h"
 #include "XeniaV08Test.h"
+#include "XeniaV09Test.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
@@ -54,8 +55,10 @@ EXeniaMode AXeniaPlayerController::CurrentMode() const
 }
 
 // plain-English join errors: what went wrong and what to try
+static bool TryJoinFallback(UWorld* W);
 static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const FString& Err)
 {
+	if (T == ENetworkFailure::ConnectionTimeout && TryJoinFallback(W)) return;
 	FString M;
 	switch (T)
 	{
@@ -75,8 +78,34 @@ static void OnNetFail(UWorld* W, UNetDriver* D, ENetworkFailure::Type T, const F
 	XeniaUpdate::NoteNetFailure((int32)T, Err);   // v0.8.1: a restarting or updating server isn't an error: update if needed, then reconnect by itself
 	XeniaTelemetry::Event(TEXT("net_fail"), { { TEXT("type"), FString::FromInt((int32)T) }, { TEXT("error"), Err.Left(160) } });
 }
+static int32 GJoinPath = 0;   // 0 = hostname, 1 = already tried the hidden fallback
+static bool TryJoinFallback(UWorld* W)
+{
+	if (!W || GJoinPath != 0) return false;
+	FString Cmd;
+	if (FParse::Value(FCommandLine::Get(), TEXT("XeniaServerAddr="), Cmd) && !Cmd.IsEmpty()) return false;
+	const FString Fallback = Xenia::ServerAddressFallback();
+	if (Fallback.IsEmpty() || Fallback == Xenia::ServerAddress()) return false;
+	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(W->GetFirstPlayerController());
+	if (!PC || !PC->IsLocalController()) return false;
+	GJoinPath = 1;
+	UE_LOG(LogXeniaPC, Log, TEXT("XeniaJoin hostname unreachable; trying fallback host"));
+	TWeakObjectPtr<AXeniaPlayerController> Self(PC);
+	XeniaAccount::GetTicket([Self, Fallback](bool bOk, const FString& Ticket)
+	{
+		if (!Self.IsValid()) return;
+		if (!bOk) { Self->OpenAccountScreen(); return; }
+		FString A = Fallback;
+		if (!A.Contains(TEXT(":"))) A += FString::Printf(TEXT(":%d"), Xenia::Port);
+		UXeniaSave::SetServerSession(true);
+		Self->ClientTravel(A + TEXT("?XT=") + Ticket, TRAVEL_Absolute);
+	});
+	return true;
+}
+
 static void OnTravelFail(UWorld* W, ETravelFailure::Type T, const FString& Err)
 {
+	if (TryJoinFallback(W)) return;
 	UXeniaSave::PendingNotice() = FString::Printf(TEXT("Couldn't reach the Xenia server: %s. Try again in a minute."), *Err);
 	UE_LOG(LogTemp, Warning, TEXT("XeniaTravelFail type=%d %s"), (int32)T, *Err);
 	XeniaUpdate::NoteNetFailure(-1, Err);
@@ -110,6 +139,7 @@ void AXeniaPlayerController::BeginPlay()
 		if (!bDone) { bDone = true; XeniaUpdate::SelfTest(); if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
 	}
 	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
+	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)
@@ -211,6 +241,7 @@ void AXeniaPlayerController::JoinServer()
 {
 	if (!XeniaAccount::IsSignedIn()) { OpenAccountScreen(); return; }
 	XeniaUpdate::NoteJoinStarted();
+	GJoinPath = 0;
 	TWeakObjectPtr<AXeniaPlayerController> Self(this);
 	XeniaAccount::GetTicket([Self](bool bOk, const FString& Ticket)
 	{

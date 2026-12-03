@@ -16,6 +16,7 @@
 		{ "Name": "SequencerScripting", "Enabled": true },
 		{ "Name": "OnlineSubsystem", "Enabled": true },
 		{ "Name": "OnlineSubsystemUtils", "Enabled": true },
-		{ "Name": "OnlineSubsystemNull", "Enabled": true }
+		{ "Name": "OnlineSubsystemNull", "Enabled": true },
+		{ "Name": "ProceduralMeshComponent", "Enabled": true }
 	]
 }
