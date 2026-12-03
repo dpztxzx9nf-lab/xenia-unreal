@@ -83,6 +83,8 @@ void AXeniaV19Test::Tick(float Dt)
 		for (TActorIterator<AXeniaRattler> It(W); It; ++It)
 			if (It->IsPosted()) { ++Posted; if (Xenia::InSafeZone(It->GetActorLocation())) ++InSafe; }
 		Check(TEXT("no_guard_in_safe_zone"), InSafe == 0 && Posted >= 8, FString::Printf(TEXT("in_safe=%d posted=%d"), InSafe, Posted));
+		// shots first, while the guards are still standing
+		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaShots"))) { Step = 40; Wait = 0.4f; return; }
 		SiteI = 0; Phase = 0; PhaseT = 0.f; Step = 10; Wait = 0.3f; return;
 	}
 
@@ -93,7 +95,7 @@ void AXeniaV19Test::Tick(float Dt)
 		const FVector C = S->GetActorLocation();
 		const float Rad = S->Radius();
 		PhaseT += Dt;
-		auto Fail = [&](const TCHAR* Why) { Check(*FString::Printf(TEXT("site%d_%s"), SiteI, Why), false, FString::Printf(TEXT("t=%.1f at=%s"), PhaseT, *P->GetActorLocation().ToCompactString())); Phase = 9; };
+		auto FailSite = [&](const TCHAR* Why) { Check(*FString::Printf(TEXT("site%d_%s"), SiteI, Why), false, FString::Printf(TEXT("t=%.1f at=%s"), PhaseT, *P->GetActorLocation().ToCompactString())); Phase = 9; };
 		if (Phase == 0)
 		{
 			// stand well outside the place: the posted pack should not be chasing yet
@@ -140,7 +142,7 @@ void AXeniaV19Test::Tick(float Dt)
 			if (SiteI >= 3) { Step = 20; }
 			return;
 		}
-		if (PhaseT > 12.f) Fail(TEXT("timeout"));
+		if (PhaseT > 12.f) FailSite(TEXT("timeout"));
 		if (Phase == 9) { ++SiteI; Phase = 0; PhaseT = 0.f; if (SiteI >= 3) Step = 20; Wait = 0.2f; }
 		return;
 	}
@@ -157,7 +159,6 @@ void AXeniaV19Test::Tick(float Dt)
 		for (TActorIterator<AXeniaRattler> It(W); It; ++It)
 			if (It->IsPosted() && It->Health > 0.f && It->bChasing && Xenia::InSafeZone(P->GetActorLocation())) ++Hunt;
 		Check(TEXT("guards_ignore_safe_zone"), Hunt == 0, FString::Printf(TEXT("hunting=%d"), Hunt));
-		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaShots"))) { Step = 40; Wait = 0.5f; return; }
 		Step = 1000; return;
 	}
 
@@ -166,7 +167,12 @@ void AXeniaV19Test::Tick(float Dt)
 		static const int32 ShotKind[3] = { 0, 1, 2 };
 		static const TCHAR* ShotName[3] = { TEXT("v19_marigold_guards"), TEXT("v19_town_guards"), TEXT("v19_spire_guards") };
 		const int32 i = Step - 40;
-		if (i >= 3) { Step = 1000; return; }
+		if (i >= 3)
+		{
+			if (PC) { PC->SetViewTarget(P); if (PC->GetHUD()) PC->GetHUD()->bShowHUD = true; }
+			if (P) P->SetActorHiddenInGame(false);
+			SiteI = 0; Phase = 0; PhaseT = 0.f; Step = 10; Wait = 0.4f; return;
+		}
 		AXeniaSite* S = AXeniaSite::Find(W, ShotKind[i]);
 		if (!S) { ++Step; return; }
 		if (!Cam)

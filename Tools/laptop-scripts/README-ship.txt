@@ -1,4 +1,4 @@
-XENIA v0.18 - Unreal Engine 5.8 build
+XENIA v0.19 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -28,6 +28,14 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.19: TENSION AT THE PLACES
+  The Marigold, Gilder's Rest and the Echo Spire are guarded. Posted Rattlers
+  with a banner on their back hold the approaches and the loot rooms. They
+  come for you when you walk in or shoot. Fight them, then take the loot.
+  The map and the discover message say a place is guarded. They never wander
+  into the spawn safe zone. Guards return when the loot restocks (about nine
+  minutes after it was all taken).
 
 NEW IN v0.18: HAND-DESIGNED PLACES
   THE MARIGOLD: a wrecked ship on the southern sea with a lantern on its mast,
