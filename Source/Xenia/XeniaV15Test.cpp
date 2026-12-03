@@ -263,7 +263,7 @@ void AXeniaV15Test::Tick(float Dt)
 		if (!Pr) { Step = 1000; return; }
 		if (P->Health < HpBefore || PollT > 10.f)
 		{
-			Check(TEXT("predator_attacks_player"), P->Health < HpBefore, FString::Printf(TEXT("t=%.1f hp=%.0f state=%d"), PollT, P->Health, Pr->State));
+			Check(TEXT("predator_attacks_player"), P->Health < HpBefore, FString::Printf(TEXT("t=%.1f hp=%.0f state=%d dist=%.0f dz=%.0f"), PollT, P->Health, Pr->State, FVector::Dist2D(P->GetActorLocation(), Pr->GetActorLocation()), P->GetActorLocation().Z - Pr->GetActorLocation().Z));
 			P->Health = P->MaxHealth;
 			Put(P, Pr->GetActorLocation() + FVector(-2500, 0, 140));
 			FHitResult H; H.ImpactPoint = Pr->GetActorLocation() + FVector(0, 0, 100.f); H.Location = H.ImpactPoint;
@@ -283,7 +283,7 @@ void AXeniaV15Test::Tick(float Dt)
 	{
 		AXeniaCreature* Pr = Pred.Get();
 		if (!Pr) { Step = 1000; return; }
-		Check(TEXT("harvest_prompt"), P->UsePrompt().Contains(TEXT("HARVEST THE STALKHORN")), P->UsePrompt());
+		Check(TEXT("harvest_prompt"), P->UsePrompt().Contains(TEXT("HARVEST THE STALKHORN")), FString::Printf(TEXT("'%s' dist=%.0f dz=%.0f"), *P->UsePrompt(), FVector::Dist2D(P->GetActorLocation(), Pr->GetActorLocation()), P->GetActorLocation().Z - Pr->GetActorLocation().Z));
 		P->ServerHarvest(Pr);   // as if E was pressed
 		const int32 Meat = CountKind(P, Xenia::IT_Meat), Hide = CountKind(P, Xenia::IT_Hide), Horn = CountKind(P, Xenia::IT_Horn);
 		Check(TEXT("harvest_gives_loot"), Pr->bHarvested && Meat == 2 && Hide == 3 && Horn == 1, FString::Printf(TEXT("meat=%d hide=%d horn=%d"), Meat, Hide, Horn));
@@ -330,7 +330,7 @@ void AXeniaV15Test::Tick(float Dt)
 			FVector C = FVector::ZeroVector; for (AXeniaCreature* A : M) C += A->GetActorLocation(); C /= M.Num();
 			Put(P, Ground(FVector2D(C.X + 9000.f, C.Y)) + FVector(0, 0, 150));
 			const FVector From2 = C + FVector(-Vw.Back * 0.7f, -Vw.Back * 0.7f, 0.f);
-			const FVector From(From2.X, From2.Y, FMath::Max3(Pl->FloorZ(From2.X, From2.Y), Pl->SeaZ(From2.X, From2.Y), C.Z) + Vw.Up);
+			const FVector From(From2.X, From2.Y, FMath::Max3<double>(Pl->FloorZ(From2.X, From2.Y), Pl->SeaZ(From2.X, From2.Y), C.Z) + Vw.Up);
 			Cam->SetActorLocationAndRotation(From, (C + FVector(0, 0, 90) - From).Rotation());
 			Cam->GetCameraComponent()->SetFieldOfView(70.f);
 			Cam->GetCameraComponent()->PostProcessSettings = P->Cam->PostProcessSettings;

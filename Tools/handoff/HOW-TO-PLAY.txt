@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.14)
+HOW TO PLAY XENIA  (version 0.15)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -95,6 +95,12 @@ There is nothing to host and nothing to set up.
      at every region's ruin. Walk up and press E to get in. WASD drives,
      Space is the handbrake, E gets you out. They float (slowly) on the sea
      and knock down Rattlers you ram. The whole-world map shows where they are.
+   - ANIMALS (v0.15): herds of Dunehorns, Glassbacks and Fen Striders graze
+     all over the world (two herds near the landing). Get close, drive at
+     them or shoot and the whole herd bolts. The STALKHORN (dark red, big
+     horn) hunts them, and you too outside the safe zone. Shoot or ram an
+     animal, walk up and press E to HARVEST: Raw Meat heals 20 when you use
+     it; Hide, Glass Shards and Stalkhorn Horns bank at your plot as ore.
    - WORLD MAP (v0.14): M shows the area around you; press M again for the
      whole world with every region, ruin, rich ore field, buggy and your base.
    - OUT OF AMMO (v0.13): press reload with an empty gun for a small

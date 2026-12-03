@@ -426,7 +426,7 @@ void AXeniaCreature::MoveServer(float Dt)
 		const float Rise = Pl->FloorZ(Next.X, Next.Y) + GroundFix - Me.Z;
 		if (WetAt(Next) || Rise > 45.f + 1.2f * FVector::Dist2D(Next, Me) || (IsPredator() && Xenia::InSafeZone(Next) && State != S_Hunt))
 		{
-			Next = Me; Speed *= 0.3f;
+			Next = Me; Speed = FMath::Max(0.f, Speed - Sp.Run * 4.f * Dt);   // frame-rate independent
 			Goal = State == S_Flee ? Me + (Home - Me).GetSafeNormal2D() * 2000.f : PickWander();
 		}
 		const float Lim = XeniaWorld::WorldHalf - 2500.f;
@@ -437,9 +437,10 @@ void AXeniaCreature::MoveServer(float Dt)
 	{
 		GroundT = 0.35f;
 		const float FZ = Pl->FloorZ(Next.X, Next.Y);
+		// only the ground and rocks (an object query: player capsules and buggies block the WorldStatic *channel*)
 		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaWildGround"), false, this);
-		if (GetWorld()->LineTraceSingleByChannel(H, FVector(Next.X, Next.Y, FZ + 400.f), FVector(Next.X, Next.Y, FZ - 800.f), ECC_WorldStatic, Q))
-			GroundFix = FMath::Lerp(GroundFix, H.ImpactPoint.Z - FZ, 0.75f);
+		if (GetWorld()->LineTraceSingleByObjectType(H, FVector(Next.X, Next.Y, FZ + 400.f), FVector(Next.X, Next.Y, FZ - 800.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q))
+			GroundFix = FMath::Clamp(FMath::Lerp(GroundFix, H.ImpactPoint.Z - FZ, 0.75f), -300.f, 300.f);
 	}
 	Next.Z = Pl->FloorZ(Next.X, Next.Y) + GroundFix;
 	SetActorLocationAndRotation(Next, FRotator(0, Yaw, 0));
