@@ -103,6 +103,13 @@ public:
 	void ForceRegrowAll();   // test: as if every regrow timer ran out
 	void SaveNow();
 	UInstancedStaticMeshComponent* FindSet(uint8 Kind, int32 MinInstances) const;   // test helper
+	void CheckSupportAround(const FVector& At, float Radius);
+	int32 IgniteAt(const FVector& At, float Radius);
+	int32 DouseAt(const FVector& At, float Radius);
+	int32 NumBurning() const;
+	void BurningPoints(TArray<FVector>& Out) const;
+	void TickFire(float Dt);
+	static void GiveMatter(class AXeniaCharacter* Who, uint8 Kind, int32 N);
 
 private:
 	struct FSet { TWeakObjectPtr<UInstancedStaticMeshComponent> C; uint8 Kind = 0; TMap<int32, FTransform> Orig; FString Name; };
@@ -127,5 +134,6 @@ private:
 	float JoinT = 0.f;
 	bool bForceRegrow = false;
 	float RegrowT = 0.f, SaveT = 0.f;
+	TMap<uint64, float> BurningObj;
 	bool bSaveDirty = false, bLoaded = false;
 };

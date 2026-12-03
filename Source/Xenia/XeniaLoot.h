@@ -28,9 +28,13 @@ public:
 	static int32 LiveCount(UWorld* W);
 	// v0.8: heals and gadgets drop too (only for players on real items). Chance per player.
 	static void DropItemFor(UWorld* W, const FVector& Loc, float Chance, const TCHAR* Why);
+	bool IsTickAsleep() const { return !IsActorTickEnabled(); }
+	void ScanOverlaps();   // pickup from current overlaps (also used after a teleport in tests)
 private:
 	UFUNCTION() void OnRep_Gun();
 	void Build();
+	void TryPickup(class AXeniaCharacter* P);
+	UFUNCTION() void OnBodyOverlap(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp, int32 BodyIndex, bool bFromSweep, const FHitResult& Sweep);
 	UPROPERTY() TObjectPtr<class UBoxComponent> Body;
 	UPROPERTY() TObjectPtr<USceneComponent> Pivot;
 	UPROPERTY() TObjectPtr<class UStaticMeshComponent> GunMesh;

@@ -315,42 +315,11 @@ TSharedRef<SWidget> SXeniaMenu::BuildLoadout()
 			]
 		];
 	}
-	// Armory: guns found on Xenia, best first. Clicking one carries it instead of the stock weapon.
-	TArray<FXeniaGun> Guns = S->Armory;
-	Guns.Sort([](const FXeniaGun& A, const FXeniaGun& B) { return Xenia::GunScore(A) > Xenia::GunScore(B); });
-	TSharedRef<SScrollBox> Armory = SNew(SScrollBox).Orientation(Orient_Horizontal);
-	for (const FXeniaGun& G : Guns)
-	{
-		const FLinearColor RC = Xenia::RarityColor(G.Rarity);
-		const FXeniaWeapon St = Xenia::GunStats(G);
-		const bool bOn = S->Loadout.bLootGun && S->Loadout.Gun == G;
-		Armory->AddSlot().Padding(0, 0, 10, 0)
-		[
-			SNew(SBox).WidthOverride(236).HeightOverride(150)
-			[
-				SNew(SButton).ButtonStyle(&Style(bOn ? 2 : 0)).ContentPadding(FMargin(14, 10))
-				.OnClicked_Lambda([this, G, O]() { UXeniaSave::Get()->Loadout.bLootGun = true; UXeniaSave::Get()->Loadout.Gun = G; UXeniaSave::Store(); if (O.IsValid()) O->RefreshPreview(); Show(EScreen::Loadout); return FReply::Handled(); })
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()[ SNew(SBox).HeightOverride(4)[ SNew(SImage).Image(White()).ColorAndOpacity(RC) ] ]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[ Label(Xenia::GunName(G), 16, RC) ]
-					+ SVerticalBox::Slot().AutoHeight()[ Label(FString::Printf(TEXT("%s  -  %s"), Xenia::RarityName(G.Rarity), Xenia::MakerName(G.Maker)), 12, Dim, false) ]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 0)[ Label(Xenia::GunPerkName(G.Perk), 13, Orange) ]
-					+ SVerticalBox::Slot().AutoHeight()[ SNew(SBox).HeightOverride(34)[ Label(Xenia::GunPerkBlurb(G), 11, Dim, false, true) ] ]
-					+ SVerticalBox::Slot().AutoHeight()[ Label(FString::Printf(TEXT("DMG %.0f%s   RATE %.1f/s"), St.Damage, St.Pellets > 1 ? *FString::Printf(TEXT("x%d"), St.Pellets) : TEXT(""), St.Rate), 12, Txt, false) ]
-				]
-			]
-		];
-	}
-	TSharedRef<SWidget> ArmoryBody = Guns.Num() > 0
-		? StaticCastSharedRef<SWidget>(SNew(SBox).WidthOverride(940).HeightOverride(150)[ Armory ])
-		: StaticCastSharedRef<SWidget>(Label(TEXT("Empty. Rattler camps drop guns: three makers, five rarities, one perk each. Kill an Alpha for a Rare or better."), 13, Dim, false, true));
+	// v0.22: the Armory list is gone. Found guns are real items in your inventory and crates.
 	return Panel(TEXT("LOADOUT"),
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[ Label(TEXT("STOCK WEAPON"), 14, Orange) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Weapons ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 10)[ Label(FString::Printf(TEXT("ARMORY  -  %d FOUND"), Guns.Num()), 14, Orange) ]
-		+ SVerticalBox::Slot().AutoHeight()[ ArmoryBody ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 18, 0, 10)[ Label(TEXT("PERK"), 14, Orange) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Perks ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 16, 0, 0)[ Label(TEXT("Saved automatically. Used the next time you join Xenia."), 13, Dim, false) ],
@@ -699,7 +668,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildPause()
 		[
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("RESUME"), [O]() { if (O.IsValid()) O->ClosePause(); }, 420, 60, 1, 20) ]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("LOADOUT & ARMORY"), [this]() { Show(EScreen::Loadout); }, 420, 56) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("LOADOUT"), [this]() { Show(EScreen::Loadout); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10, 0, 0)[ Button(TEXT("SETTINGS"), [this]() { Show(EScreen::Settings); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 10)[ Button(TEXT("MAIN MENU"), [O]() { if (O.IsValid()) O->ToMainMenu(); }, 420, 56) ]
 		+ SVerticalBox::Slot().AutoHeight()[ Button(TEXT("QUIT XENIA"), [O]() { if (O.IsValid()) O->QuitXenia(); }, 420, 56, 3) ]
@@ -1112,7 +1081,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 		const bool bHot = i < Xenia::HotSlots;
 		TSharedPtr<SItemSlot> W;
 		SAssignNew(W, SItemSlot).Src(SrcInv).Index(i).Item(It).Size(Size).bSelected(InvPick == i).bHeld(bHot && i == P->HotSel)
-			.Corner(bHot ? FString::Printf(TEXT("%d%s"), i + 1, i == Xenia::InsuredSlot ? TEXT(" INS") : TEXT("")) : FString());
+			.Corner(bHot ? FString::Printf(TEXT("%d"), i + 1) : FString());
 		W->OnDropped = [this, WP, i](uint8 Src, int32 From)
 		{
 			if (!WP.IsValid()) return;
@@ -1375,7 +1344,7 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 			];
 			FString Ore;
 			for (int32 t = 0; t < 4; ++t) if (Bag->Ore[t] > 0) Ore += FString::Printf(TEXT("%s%d %s"), Ore.IsEmpty() ? TEXT("") : TEXT(", "), Bag->Ore[t], Xenia::OreName(t));
-			if (Bag->NumGuns > 0) Ore += FString::Printf(TEXT("%s%d armory gun%s"), Ore.IsEmpty() ? TEXT("") : TEXT(", "), Bag->NumGuns, Bag->NumGuns > 1 ? TEXT("s") : TEXT(""));
+			if (Bag->NumGuns > 0) Ore += FString::Printf(TEXT("%s%d gun%s"), Ore.IsEmpty() ? TEXT("") : TEXT(", "), Bag->NumGuns, Bag->NumGuns > 1 ? TEXT("s") : TEXT(""));
 			if (!Ore.IsEmpty()) Side->AddSlot().AutoHeight().Padding(0, 4)[ Label(TEXT("Also inside (TAKE ALL): ") + Ore, 12, Cyan, false, true) ];
 			if (!bMine) Side->AddSlot().AutoHeight().Padding(0, 4)[ Label(Why, 12, Dim, false, true) ];
 			Side->AddSlot().AutoHeight()[ StashGrid(Bag->Items, SrcBag) ];

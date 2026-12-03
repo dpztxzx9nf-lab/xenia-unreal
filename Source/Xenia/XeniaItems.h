@@ -33,6 +33,9 @@ public:
 	FVector Vel = FVector::ZeroVector;
 	TWeakObjectPtr<class AXeniaCharacter> Thrower;
 	bool bSmoke = false;   // v0.11 smoke grenade: pops a smoke cloud instead of a blast
+	bool bWater = false;   // v0.22 water flask: splashes and puts fires out
+	static int32 Splash(UWorld* W, const FVector& At);   // douse fire around At (server); returns how many fires went out
+	static constexpr float SplashRadius = 420.f;
 	static constexpr float Fuse = 2.f;
 	static constexpr float Radius = 520.f;
 	static constexpr float Damage = 110.f;

@@ -1,4 +1,5 @@
 #include "XeniaCave.h"
+#include "XeniaVoxels.h"
 #include "GameFramework/GameStateBase.h"
 #include "XeniaPlanet.h"
 #include "XeniaCaveData.h"
@@ -34,6 +35,8 @@ float XeniaCaves::CaveFactor(const UWorld* W, const FVector& P)
 	if (W->LineTraceSingleByObjectType(H, P, P + FVector(0, 0, 3000), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && H.GetActor())
 	{
 		if (H.GetActor()->ActorHasTag(TEXT("XeniaCave"))) return 1.f;
+		// v0.22: the caves (and any tunnel you dig) are real air in the matter field: rock overhead means underground
+		if (H.GetActor()->IsA<AXeniaVoxelField>() && DepthBelowSurface(W, P) > 250.f) return 1.f;
 		if (H.GetComponent() && H.GetComponent()->ComponentHasTag(TEXT("XeniaCave"))) return 1.f;
 	}
 	return 0.f;

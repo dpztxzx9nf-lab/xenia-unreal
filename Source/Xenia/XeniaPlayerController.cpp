@@ -1,24 +1,25 @@
 #include "XeniaPlayerController.h"
 #include "XeniaTelemetry.h"
 #include "XeniaUpdate.h"
-#include "XeniaV07Test.h"
-#include "XeniaV08Test.h"
-#include "XeniaV09Test.h"
-#include "XeniaV10Test.h"
-#include "XeniaV11Test.h"
-#include "XeniaV12Test.h"
-#include "XeniaV13Test.h"
-#include "XeniaV14Test.h"
-#include "XeniaV15Test.h"
-#include "XeniaV16Test.h"
-#include "XeniaV17Test.h"
-#include "XeniaV18Test.h"
-#include "XeniaV19Test.h"
-#include "XeniaV20Test.h"
-#include "XeniaV21Test.h"
+#include "XeniaPvPTest.h"
+#include "XeniaItemsTest.h"
+#include "XeniaDigTest.h"
+#include "XeniaPlanetTest.h"
+#include "XeniaRaidTest.h"
+#include "XeniaRespawnTest.h"
+#include "XeniaArtTest.h"
+#include "XeniaVehicleTest.h"
+#include "XeniaWildlifeTest.h"
+#include "XeniaSkiffTest.h"
+#include "XeniaSeaLifeTest.h"
+#include "XeniaPlacesTest.h"
+#include "XeniaGuardsTest.h"
+#include "XeniaWorkshopTest.h"
+#include "XeniaWorldTest.h"
+#include "XeniaMatterTest.h"
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
-#include "XeniaV06Test.h"
+#include "XeniaGunTest.h"
 #include "XeniaPerfTour.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
@@ -149,27 +150,29 @@ void AXeniaPlayerController::BeginPlay()
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
 	else XeniaUpdate::NoteJoined();   // inside the server world
 	AXeniaPerfTour::MaybeStart(this);   // -XeniaPerfTour: the per-release performance tour (packaged)
-	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
-	AXeniaV07Test::MaybeStart(this);
-	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV081Test")))   // -XeniaV081Test: the hands-free updater's pure logic (no network, nothing installed)
+	AXeniaGunTest::MaybeStart(this);   // -XeniaGunTest: automated ADS / ammo / settings checks
+	AXeniaPvPTest::MaybeStart(this);
+	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaUpdaterTest")))   // -XeniaUpdaterTest: the hands-free updater's pure logic (no network, nothing installed)
 	{
 		static bool bDone = false;
-		if (!bDone) { bDone = true; XeniaUpdate::SelfTest(); if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Quit"))) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
+		if (!bDone) { bDone = true; XeniaUpdate::SelfTest(); if (FParse::Param(FCommandLine::Get(), TEXT("XeniaTestQuit"))) UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false); }
 	}
-	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
-	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
-	AXeniaV10Test::MaybeStart(this);
-	AXeniaV14Test::MaybeStart(this);   // -XeniaV14Test: world map, white salt, Dune Buggies
-	AXeniaV15Test::MaybeStart(this);   // -XeniaV15Test: trap owners, wildlife
-	AXeniaV16Test::MaybeStart(this);
-	AXeniaV17Test::MaybeStart(this);   // -XeniaV16Test: Rattlers vs the safe zone, the Sea Skiff
-	AXeniaV18Test::MaybeStart(this);   // -XeniaV18Test: the hand-designed places
-	AXeniaV19Test::MaybeStart(this);   // -XeniaV19Test: posted guards at the three places
-	AXeniaV20Test::MaybeStart(this);   // -XeniaV20Test: public workshops and storage
-	AXeniaV21Test::MaybeStart(this);   // -XeniaV21Test: swimming and exiting water
-	AXeniaV13Test::MaybeStart(this);   // -XeniaV13Test: the art pass (materials, grade, base parts; -XeniaShots for screenshots)
-	AXeniaV12Test::MaybeStart(this);   // -XeniaV12Test: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
-	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places
+	AXeniaItemsTest::MaybeStart(this);   // -XeniaItemsTest: real items, protection, capsule, crate + bench, admin
+	AXeniaDigTest::MaybeStart(this);   // -XeniaDigTest: digging, ore items, hostnames
+	AXeniaPlanetTest::MaybeStart(this);
+	AXeniaVehicleTest::MaybeStart(this);   // -XeniaVehicleTest: world map, white salt, Dune Buggies
+	AXeniaWildlifeTest::MaybeStart(this);   // -XeniaWildlifeTest: trap owners, wildlife
+	AXeniaSkiffTest::MaybeStart(this);
+	AXeniaSeaLifeTest::MaybeStart(this);   // -XeniaSkiffTest: Rattlers vs the safe zone, the Sea Skiff
+	AXeniaPlacesTest::MaybeStart(this);   // -XeniaPlacesTest: the hand-designed places
+	AXeniaGuardsTest::MaybeStart(this);   // -XeniaGuardsTest: posted guards at the three places
+	AXeniaWorkshopTest::MaybeStart(this);   // -XeniaWorkshopTest: public workshops and storage
+	AXeniaWorldTest::MaybeStart(this);   // -XeniaWorldTest: swimming and exiting water
+	AXeniaMatterTest::MaybeStart(this);   // -XeniaMatterTest: dig, support, fire, persist
+	AXeniaMatterShots::MaybeStart(this);  // -XeniaMatterShots: the v0.22 visual check
+	AXeniaArtTest::MaybeStart(this);   // -XeniaArtTest: the art pass (materials, grade, base parts; -XeniaShots for screenshots)
+	AXeniaRespawnTest::MaybeStart(this);   // -XeniaRespawnTest: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
+	AXeniaRaidTest::MaybeStart(this);   // -XeniaRaidTest: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaPlanetTest: planet, ocean, first-hour places
 	XeniaTelemetry::SessionStart();
 	XeniaTelemetry::MapReady(GetNetMode() == NM_Client ? FString(TEXT("server")) : (GM ? Xenia::ModeName(GM->Mode) : FString(TEXT("?"))));
 	if (GM && GM->Mode == EXeniaMode::Menu)

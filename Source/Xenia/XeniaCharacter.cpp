@@ -158,6 +158,8 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaCharacter, bDead);
 	DOREPLIFETIME(AXeniaCharacter, Ore);
 	DOREPLIFETIME(AXeniaCharacter, OreCount);
+	DOREPLIFETIME(AXeniaCharacter, WoodCount);
+	DOREPLIFETIME(AXeniaCharacter, StoneCount);
 	DOREPLIFETIME(AXeniaCharacter, Kills);
 	DOREPLIFETIME(AXeniaCharacter, Deaths);
 	DOREPLIFETIME(AXeniaCharacter, Loadout);
@@ -318,22 +320,13 @@ FString AXeniaCharacter::WeaponLabel() const
 void AXeniaCharacter::ClientGetLoot_Implementation(FXeniaGun G, bool bCarry)
 {
 	UXeniaSave* S = UXeniaSave::Get();
-	S->Armory.Add(G);
-	if (bCarry) S->CarriedGuns.Add(G);   // safe once you're back on your plot
-	while (S->Armory.Num() > 24)
-	{
-		// drop the weakest (but never the equipped one)
-		int32 Worst = -1;
-		for (int32 i = 0; i < S->Armory.Num(); ++i)
-			if (!(S->Loadout.bLootGun && S->Armory[i] == S->Loadout.Gun) && (Worst < 0 || Xenia::GunScore(S->Armory[i]) < Xenia::GunScore(S->Armory[Worst]))) Worst = i;
-		if (Worst < 0) break;
-		S->Armory.RemoveAt(Worst);
-	}
+	// v0.22: no Armory list; a found gun is carried (safe once you're back on your plot)
+	if (bCarry) S->CarriedGuns.Add(G);
 	// auto-equip anything rarer than what we carry, so loot matters right away
 	const bool bEquip = !S->Loadout.bLootGun ? G.Rarity >= 1 : G.Rarity > S->Loadout.Gun.Rarity;
 	if (bEquip) { S->Loadout.bLootGun = true; S->Loadout.Gun = G; }
 	UXeniaSave::Store();
-	LootToast = FString::Printf(TEXT("%s  %s  -  %s%s"), Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), bEquip ? TEXT("   (equipped)") : TEXT("   (in Armory)"));
+	LootToast = FString::Printf(TEXT("%s  %s  -  %s%s"), Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), bEquip ? TEXT("   (equipped)") : TEXT(""));
 	LootColor = Xenia::RarityColor(G.Rarity);
 	LootToastT = 5.f;
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->KillConfirm, GetActorLocation(), 0.7f, 0.f);
@@ -623,7 +616,7 @@ void AXeniaCharacter::ClientHitConfirmed_Implementation(bool bCrit, bool bKill, 
 	if (Flags & 2) { ShieldBreakT = 0.45f; XeniaSynth::Play2D(this, XeniaSynth::ESfx::ShieldCrack, 0.6f); }
 	if (bCrit) { HeadT = 0.3f; XeniaSynth::Play2D(this, XeniaSynth::ESfx::Ding, 0.55f); }
 	if (bKill) XeniaSynth::Play2D(this, XeniaSynth::ESfx::KillThump, 0.8f);
-	static const bool bHitLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test"));
+	static const bool bHitLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaRaidTest"));
 	if (bHitLog) UE_LOG(LogTemp, Log, TEXT("XeniaHitInfo dmg=%.0f crit=%d kill=%d shield=%d broke=%d"), Dmg, bCrit ? 1 : 0, bKill ? 1 : 0, (Flags & 1) ? 1 : 0, (Flags & 2) ? 1 : 0);
 	HitMarker = 0.15f;
 	if (bCrit) CritMarker = 0.2f;
@@ -984,6 +977,24 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
 void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim, bool bInAds) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; bRemoteAds = bInAds; }
 
+void AXeniaCharacter::AddGathered(int32 Kind, int32 N, const TCHAR* Why)
+{
+	if (N <= 0) return;
+	if (Xenia::IsOreItem(Kind)) { AddOre(N, Xenia::OreTierOfItem(Kind)); return; }
+	if (Kind == Xenia::IT_Wood) WoodCount += N;
+	else if (Kind == Xenia::IT_Stone) StoneCount += N;
+	if (bIsBot || !IsPlayerControlled() || !bItems) return;
+	int32 Left = N;
+	const int32 Stack = Xenia::ItemStack(Kind);
+	while (Left > 0)
+	{
+		const int32 Put = FMath::Min(Left, Stack);
+		FXeniaItem It = Xenia::MakeItem(Kind, Put);
+		It.Uid = XeniaItems::NewUid();
+		if (!AddItem(It, Why)) break;
+		Left -= Put;
+	}
+}
 void AXeniaCharacter::AddOre(int32 N, int32 Tier)
 {
 	Tier = FMath::Clamp(Tier, 0, Xenia::NumOreTiers - 1);
@@ -1149,7 +1160,7 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	MulticastHurt();
 	if (Shooter && Shooter->IsPlayerControlled()) Shooter->ClientHitConfirmed(bCrit, Health <= 0.f, GetActorLocation() + FVector(0, 0, bCrit ? 70.f : 20.f), this, Amount + Soaked, HitFlags);
 	if (Health <= 0.f) LastHitWasHead = bCrit;
-	static const bool bPvPLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPLog"));
+	static const bool bPvPLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPLog"));
 	if (Shooter && (bPvPLog || Health <= 0.f)) UE_LOG(LogTemp, Log, TEXT("XeniaPvP %s %s -> %s amount=%.0f crit=%d hp=%.0f"), Health <= 0.f ? TEXT("kill") : TEXT("hit"), *Shooter->DisplayName(), *DisplayName(), Amount, bCrit ? 1 : 0, Health);
 	if (Health <= 0.f) Die(Inst, Causer);
 	return Amount;
@@ -1204,7 +1215,7 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 		// v0.12 death rules, spelled out: what went into your loot capsule, what you keep
 		FString Lost = bProt ? TEXT("nothing (new-player protection)") : (Dropped.IsEmpty() ? TEXT("nothing - you weren't carrying anything") : Dropped + TEXT(" - in your loot capsule where you fell (5:00)"));
 		FString Kept = TEXT("your base, banked ore and Storage Crate");
-		if (bItems && Inv.IsValidIndex(0) && !Inv[0].IsEmpty()) Kept = Xenia::ItemLabel(Inv[0]) + TEXT(" (slot 1 is insured), ") + Kept;
+		// v0.22: nothing carried is kept on death; only the base stash is safe.
 		ClientDeathSummary(Lost, Kept);
 	}
 	bFiring = bBeam = false; bBeamOn = false;
@@ -1258,9 +1269,9 @@ void AXeniaCharacter::Respawn()
 	TeleportForRespawn(Loc, Yaw);
 	if (bItems)
 	{
-		// back with whatever you kept: slot 1 (insured) first, else the first gun you still have
+		// back with the first gun still in the hotbar, if any (death dropped the rest)
 		int32 Pick = 0;
-		if (!(Inv.IsValidIndex(0) && Inv[0].Kind == Xenia::IT_Gun)) for (int32 i = 1; i < Xenia::HotSlots; ++i) if (Inv.IsValidIndex(i) && Inv[i].Kind == Xenia::IT_Gun) { Pick = i; break; }
+		for (int32 i = 0; i < Xenia::HotSlots; ++i) if (Inv.IsValidIndex(i) && Inv[i].Kind == Xenia::IT_Gun) { Pick = i; break; }
 		EquipSlot(Pick);
 		EnsureStarterAmmo(true);
 	}
@@ -1719,23 +1730,19 @@ void AXeniaCharacter::TickBuild(float Dt)
 	}
 	int32 N; const uint8* Pal = Palette(N);
 	BuildType = Pal[FMath::Clamp(BuildSel, 0, N - 1)];
+	// v0.22 free-form: wherever you aim, at your own angle (R turns it 15 degrees). Hold Sprint to line it up with
+	// the nearest piece (soft snap is only a helper).
 	const FIntPoint Cl = B->CellOf(H.ImpactPoint);
-	int32 X = Cl.X, Y = Cl.Y; uint8 R = BuildRot;
-	if (XeniaBase::Layer(BuildType) == XeniaBase::L_Edge)
-	{
-		const FVector L = H.ImpactPoint - B->CellWorld(X, Y);
-		R = FMath::Abs(L.X) > FMath::Abs(L.Y) ? (L.X > 0 ? 0 : 2) : (L.Y > 0 ? 1 : 3);
-	}
-	AXeniaBase::Canon(BuildType, X, Y, R);
-	BuildX = X; BuildY = Y; BuildR = R;
-	bBuildOk = B->CheckBuild(this, BuildType, X, Y, R, BuildWhy);
+	BuildX = Cl.X; BuildY = Cl.Y; BuildR = 0;
+	bBuildSnap = bSprint;
+	const float FaceYaw = FMath::GridSnap(GetControlRotation().Yaw, 15.f) + BuildYawOff;
+	B->FreeTransform(BuildType, H.ImpactPoint, FaceYaw, bBuildSnap, BuildLoc, BuildYaw);
+	bBuildOk = B->CheckBuildFree(this, BuildType, BuildLoc, BuildYaw, BuildWhy);
 	const XeniaBase::FDef& D = XeniaBase::Def(BuildType);
 	if (bBuildOk && !CanAfford(D.Cost)) { bBuildOk = false; BuildWhy = FString::Printf(TEXT("Needs %s"), *XeniaBase::CostText(D.Cost)); }
 	if (bBuildOk) BuildWhy = FString::Printf(TEXT("Click to build  (%s)"), *XeniaBase::CostText(D.Cost));
-	FVector Loc; float Yaw;
-	B->PieceTransform(BuildType, X, Y, R, Loc, Yaw);
 	const FVector Hf = AXeniaBase::GhostHalf(BuildType);
-	if (Ghost) Ghost->Show(Loc + FVector(0, 0, BuildType == XeniaBase::P_Floor ? -Hf.Z : Hf.Z), Hf, Yaw, bBuildOk);
+	if (Ghost) Ghost->Show(BuildLoc + FVector(0, 0, BuildType == XeniaBase::P_Floor ? -Hf.Z : Hf.Z), Hf, BuildYaw, bBuildOk);
 }
 
 void AXeniaCharacter::PlaceNow()
@@ -1743,7 +1750,8 @@ void AXeniaCharacter::PlaceNow()
 	if (PlaceCd > 0.f) return;
 	PlaceCd = 0.2f;
 	if (!bBuildOk) { BaseMsg = BuildWhy; bBaseMsgOk = false; BaseMsgT = 2.f; return; }
-	ServerBuild(BuildType, BuildX, BuildY, BuildR, BuildAt);
+	if (BuildType == XeniaBase::P_Core) ServerBuild(BuildType, BuildX, BuildY, BuildR, BuildAt);
+	else ServerBuildFree(BuildType, BuildLoc, BuildYaw);
 }
 
 void AXeniaCharacter::RemoveDown()
@@ -2012,6 +2020,16 @@ void AXeniaCharacter::ServerBuild_Implementation(uint8 Type, int32 X, int32 Y, u
 	ClientBaseMsg(Msg, bOk);
 }
 
+void AXeniaCharacter::ServerBuildFree_Implementation(uint8 Type, FVector_NetQuantize Loc, float Yaw)
+{
+	if (!RpcGate(TEXT("ServerBuildFree"))) return;
+	AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	if (!B || bDead || FVector::Dist(Loc, GetActorLocation()) > 3500.f || !FMath::IsFinite(Yaw)) return;
+	FString Msg;
+	const bool bOk = B->TryBuildFree(this, Type, Loc, Yaw, Msg) != nullptr;
+	ClientBaseMsg(Msg, bOk);
+}
+
 void AXeniaCharacter::ServerRemovePiece_Implementation(AXeniaPiece* P)
 {
 	if (!RpcGate(TEXT("ServerRemovePiece"))) return;
@@ -2257,7 +2275,7 @@ void AXeniaCharacter::ClientRecoverBag_Implementation(int32 A, int32 B, int32 C,
 	S->Carried.SetNumZeroed(Xenia::NumOreTiers);
 	const int32 V[4] = { A, B, C, D };
 	for (int32 t = 0; t < 4; ++t) S->Carried[t] += V[t];
-	for (const FXeniaGun& G : Guns) { S->Armory.Add(G); S->CarriedGuns.Add(G); }
+	for (const FXeniaGun& G : Guns) S->CarriedGuns.Add(G);
 	S->BagOre.Reset(); S->BagGuns.Reset(); S->BagLeft = 0.f;
 	if (!HasAuthority()) for (int32 t = 0; t < 4; ++t) Carry[t] = S->Carried[t];
 	UXeniaSave::Store();
@@ -2632,6 +2650,7 @@ void AXeniaCharacter::UseItemServer()
 		return;
 	case Xenia::IT_Grenade:
 	case Xenia::IT_Smoke:
+	case Xenia::IT_Water:
 	{
 		const FRotator Aim = GetBaseAimRotation();
 		const FVector From = Muzzle() + Aim.Vector() * 40.f;
@@ -2641,7 +2660,8 @@ void AXeniaCharacter::UseItemServer()
 			G->Vel = Aim.Vector() * 1500.f + FVector(0, 0, 350.f) + GetVelocity() * 0.5f;
 			G->Thrower = this;
 			G->bSmoke = H->Kind == Xenia::IT_Smoke;
-			UE_LOG(LogTemp, Log, TEXT("XeniaItems %s threw a %s"), *DisplayName(), G->bSmoke ? TEXT("smoke grenade") : TEXT("grenade"));
+			G->bWater = H->Kind == Xenia::IT_Water;
+			UE_LOG(LogTemp, Log, TEXT("XeniaItems %s threw a %s"), *DisplayName(), G->bWater ? TEXT("water flask") : (G->bSmoke ? TEXT("smoke grenade") : TEXT("grenade")));
 			ConsumeOne(this, HotSel, TEXT("use"));
 		}
 		return;
@@ -3024,12 +3044,12 @@ int32 AXeniaCharacter::RestoreInv(bool bDeath)
 
 void AXeniaCharacter::MoveItemsToCapsule(AXeniaBag* Bag)
 {
-	// v0.8: everything you carry goes in the loot capsule, except the insured slot 1
+	// v0.22: everything you carry goes in the loot capsule. Nothing is insured.
 	if (!Bag) return;
 	SyncHeldMag();
 	for (int32 i = 0; i < Inv.Num(); ++i)
 	{
-		if (i == Xenia::InsuredSlot || Inv[i].IsEmpty()) continue;
+		if (Inv[i].IsEmpty()) continue;
 		Bag->Items.Add(Inv[i]);
 		XeniaItems::Log(this, TEXT("death_drop"), Inv[i], FString::Printf(TEXT("pvp=%d"), bPvPDeath ? 1 : 0));
 		Inv[i] = FXeniaItem();

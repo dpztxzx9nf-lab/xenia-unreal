@@ -59,6 +59,10 @@ namespace XeniaBase
 	XENIA_API const TCHAR* GearBlurb(int32 Kind);
 	// health: raids damage pieces; the mining beam (or REPAIR ALL) fixes them for Ferrite
 	XENIA_API float MaxHP(int32 T, int32 CoreTier);
+	// v0.22: every piece is made of a material from the one matter table (wood burns, metal does not)
+	XENIA_API uint8 PieceMat(int32 T);
+	constexpr float PieceBurnScale = 5.f;     // a piece burns this many times longer than one cell of its material
+	constexpr float SnapRange = 320.f;       // soft snap looks this far for a piece to line up with
 	constexpr float RepairPerFe = 20.f;    // HP per Ferrite
 	constexpr float RepairRate = 90.f;     // HP per second under the beam
 	constexpr float EmberRoundsSeconds = 240.f;
@@ -85,6 +89,10 @@ public:
 	UPROPERTY(Replicated) TArray<float> Stored;   // waiting to be collected (producers)
 	UPROPERTY(Replicated) float AimYaw = 0.f;     // turret head
 	UPROPERTY(Replicated) float HP = -1.f;        // -1 until set (full)
+	UPROPERTY(Replicated) bool bFree = false;     // v0.22: placed free-form
+	float BurnT = -1.f;                           // server: seconds alight (-1 = not burning)
+	bool IsBurning() const { return BurnT >= 0.f; }
+	uint8 Mat() const { return XeniaBase::PieceMat(Type); }
 	float MaxHP() const;
 	float HPFrac() const { const float M = MaxHP(); return HP < 0.f ? 1.f : FMath::Clamp(HP / FMath::Max(M, 1.f), 0.f, 1.f); }
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
@@ -170,6 +178,20 @@ public:
 	void PieceTransform(uint8 Type, int32 X, int32 Y, uint8 Rot, FVector& Loc, float& Yaw) const;
 	static FVector GhostHalf(uint8 Type);
 	AXeniaPiece* FindAt(uint8 Type, int32 X, int32 Y, uint8 Rot) const;
+	// v0.22 free-form building: any spot on the plot, any angle, as long as it rests on something solid
+	static FBox PieceBox(uint8 Type, const FVector& Loc, float Yaw, float Grow = 0.f);
+	static FBox PieceBoxOf(const AXeniaPiece* P, float Grow = 0.f);
+	void FreeTransform(uint8 Type, const FVector& Hit, float Yaw, bool bSnap, FVector& OutLoc, float& OutYaw) const;
+	bool CheckBuildFree(const AXeniaCharacter* By, uint8 Type, const FVector& Loc, float Yaw, FString& Why) const;   // no cost check
+	bool RestsOnGround(uint8 Type, const FVector& Loc, float Yaw) const;
+	// fire and support (server)
+	int32 IgniteAt(const FVector& At, float Radius);
+	int32 DouseAt(const FVector& At, float Radius);
+	int32 NumBurning() const;
+	void BurningPoints(TArray<FVector>& Out) const;
+	void AdvanceFire(float Sec);
+	int32 CheckPieceSupport();
+	void BreakPiece(AXeniaPiece* P, const TCHAR* Why);
 	int32 Count(uint8 Type) const;
 	bool CanClaim(const FVector& At, FString& Why, FVector* OutCenter = nullptr) const;
 	bool CanClaimAt(const FVector& At, FString& Why, FVector* OutCenter, int32 Relax) const;
@@ -182,6 +204,7 @@ public:
 	// server
 	bool TryClaim(AXeniaCharacter* By, const FVector& At, FString& Msg);
 	bool TryBuild(AXeniaCharacter* By, uint8 Type, int32 X, int32 Y, uint8 Rot, FString& Msg);
+	AXeniaPiece* TryBuildFree(AXeniaCharacter* By, uint8 Type, const FVector& Loc, float Yaw, FString& Msg);
 	bool TryRemove(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg);
 	bool TryUpgrade(AXeniaCharacter* By, AXeniaPiece* P, FString& Msg);
 	bool TryCoreUp(AXeniaCharacter* By, FString& Msg);
@@ -199,6 +222,9 @@ public:
 	UPROPERTY() TArray<TObjectPtr<AXeniaPiece>> Pieces;   // server list (clients iterate actors)
 private:
 	AXeniaPiece* SpawnPiece(const FXeniaBasePiece& D);
+	void TickPieceFire(float Dt);
+	float PieceFireT = 0.f;
+	bool bSupportDirty = false;
 	void Load();
 	void FindSites();
 	float SaveT = 10.f;

@@ -94,7 +94,7 @@ struct FXeniaLedger
 	UPROPERTY() int64 LastSeenUnix = 0;
 	// v0.8 real items
 	UPROPERTY() bool bItemsInit = false;           // got the one-time starter kit
-	UPROPERTY() TArray<FXeniaItem> Inv;            // [0..5] hotbar (slot 1 is insured), then the backpack
+	UPROPERTY() TArray<FXeniaItem> Inv;            // [0..5] hotbar, then the backpack. Nothing is insured; death drops everything carried.
 	UPROPERTY() TArray<FXeniaItem> Stash;          // the Storage Crate at base
 	UPROPERTY() TArray<FXeniaItem> Blueprint;      // saved loadout (hotbar template) the Gear Bench restocks
 	UPROPERTY() int32 PackSlots = 4;
@@ -116,6 +116,10 @@ struct FXeniaBasePiece
 	UPROPERTY() uint8 Level = 1;
 	UPROPERTY() TArray<float> Stored;   // production waiting to be collected, per ore tier
 	UPROPERTY() float HP = -1.f;        // -1 = full (raids damage pieces; repairs persist)
+	// v0.22 free-form building: placed anywhere on the plot at any angle (X/Y keep the nearest cell for old code)
+	UPROPERTY() bool bFree = false;
+	UPROPERTY() FVector Loc = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
 };
 
 USTRUCT()
@@ -168,7 +172,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.21");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.22");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 6;
 	// v0.10 ammo: physical item types carried in the ammo pouch (drops on death, lootable, craftable)
 	enum EAmmo : uint8 { AM_Light, AM_Heavy, AM_Shells, AM_Cells, AM_Rockets, NumAmmo };
@@ -214,12 +218,12 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, NumItemKinds };   // v0.15: wildlife harvest at the end (saves keep their numbers)
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, IT_Wood, IT_Stone, IT_Water, NumItemKinds };   // wood/stone/water appended so older saves keep their numbers
 	inline bool IsAmmoItem(int32 K) { return K >= IT_AmmoLight && K <= IT_AmmoRockets; }
 	inline int32 AmmoOfItem(int32 K) { return IsAmmoItem(K) ? K - IT_AmmoLight : -1; }
 	inline int32 ItemOfAmmo(int32 A) { return IT_AmmoLight + FMath::Clamp(A, 0, (int32)NumAmmo - 1); }
 	inline bool IsWildItem(int32 K) { return K >= IT_Meat && K <= IT_Horn; }
-	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && K != IT_Part && !(K >= IT_Ferrite && K <= IT_Voidstone) && !IsWildItem(K); }
+	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && K != IT_Part && K != IT_Wood && K != IT_Stone && !(K >= IT_Ferrite && K <= IT_Voidstone) && !IsWildItem(K); }
 	// v0.15: hides, shards and horns are trade goods: they bank at your plot (and ride a rocket) as ore
 	inline int32 WildBankTier(int32 K) { return K == IT_Hide ? 0 : (K == IT_Shard ? 1 : (K == IT_Horn ? 2 : -1)); }
 	inline int32 WildBankMult(int32 K) { return K == IT_Hide ? 3 : 2; }
@@ -237,7 +241,7 @@ namespace Xenia
 	constexpr int32 BasePack = 4;
 	constexpr int32 MaxPack = 10;
 	constexpr int32 MaxStash = 60;
-	constexpr int32 InsuredSlot = 0;          // hotbar slot 1 never drops
+	// v0.22: there is no insured slot. Death drops everything you carry; only the base stash is safe.
 	constexpr float ProtectSeconds = 3600.f;  // new players: first hour of play
 	constexpr float MaxShield = 50.f;
 	XENIA_API const TCHAR* ItemName(int32 Kind);

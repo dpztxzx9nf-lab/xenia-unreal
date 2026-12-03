@@ -5,7 +5,7 @@
 #include "XeniaExtract.h"
 #include "XeniaPOI.h"
 #include "XeniaUpdate.h"
-#include "XeniaV06Test.h"
+#include "XeniaGunTest.h"
 #include "XeniaCharacter.h"
 #include "XeniaRattler.h"
 #include "XeniaOreNode.h"
@@ -69,9 +69,10 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV21Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPerfTour"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test"))) && !Xenia::IsServerProcess();
-	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaGunTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaGunVerify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaItemsTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaDigTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPlanetTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRaidTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRespawnTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaArtTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaWorldTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaMatterTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaMatterShots")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPerfTour"));
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaGunTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaGunVerify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaItemsTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaDigTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPlanetTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRaidTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRespawnTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaArtTest"))) && !Xenia::IsServerProcess();
+	// v0.22: no solo/offline play. A local world only exists for the automated tests and dev tools (-XeniaMode=solo).
+	if (M == TEXT("solo") && bTest) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
 	bServerWorld = Xenia::IsServerProcess();
@@ -348,16 +349,17 @@ void AXeniaGameMode::SpawnVoxelField()
 	AXeniaVoxelField* V = GetWorld()->SpawnActor<AXeniaVoxelField>(AXeniaVoxelField::StaticClass(), FTransform::Identity, SP);
 	if (!V) return;
 	UXeniaSave* S = UXeniaSave::Get();
-	if (S && (S->VoxelWorld.Seed != 0 || S->VoxelWorld.Edits.Num() > 0))
+	if (S && V->CompatibleSave(S->VoxelWorld))
 	{
 		V->LoadSave(S->VoxelWorld);
 		return;
 	}
-	FVector G;
-	GroundAt(FVector2D(5200.f, 400.f), G);
-	const float Cell = (float)AXeniaVoxelField::CellCm;
-	const FVector Origin(5200.f - 0.5f * AXeniaVoxelField::SX * Cell, 400.f - 0.5f * AXeniaVoxelField::SY * Cell, G.Z);
-	V->Setup(Origin, 41771);
+	if (S && V->CompatibleSave(S->VoxelWorld))
+	{
+		V->LoadSave(S->VoxelWorld);
+		return;
+	}
+	V->SetupAroundLanding(41771);
 	if (S) { V->WriteSave(S->VoxelWorld); UXeniaSave::MarkDirty(); }
 }
 
@@ -395,23 +397,10 @@ void AXeniaGameMode::StartPlay()
 		GS->Mode = Mode;
 		GS->Humans = HumanCount();
 		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
-		GS->bPvP = (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV13Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV15Test")));
+		GS->bPvP = (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvPTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaItemsTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRaidTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRespawnTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaArtTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaWildlifeTest")));
 	}
 	SpawnPlanet();
-	// ore nodes in a loose ring around the landing site, plus a few farther out
-	const FVector2D OreSpots[] = {
-		{1400, 500}, {1800, -900}, {600, -1600}, {-900, 1500}, {-1700, -600},
-		{3800, 2600}, {-3500, 3200}, {4200, -3600}, {-4400, -3000}, {600, 5200}, {7000, 400}, {-6800, 800}
-	};
-	int32 i = 0;
-	for (const FVector2D& XY : OreSpots)
-	{
-		FVector G; GroundAt(XY, G);
-		const FTransform T(FRotator(0, i * 47.f, 0), G - FVector(0, 0, 25));
-		AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), T);
-		if (N) { N->Tier = 0; N->Tint = Xenia::OreColor(0); N->Seed = 1000 + i * 7919; UGameplayStatics::FinishSpawningActor(N, T); }
-		++i;
-	}
+	// v0.22: no separate ore nodes around the landing any more: ore is part of the ground (veins under the surface)
 	SpawnCaves();
 	if (Mode != EXeniaMode::Menu) SpawnLootRun();
 	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop || bServerWorld)) SpawnVoxelField();
@@ -797,6 +786,8 @@ void AXeniaGameMode::SpawnCaves()
 			FVector G; const bool bFloor = XeniaCaves::CaveFloor(GetWorld(), C.Ores[k], G);
 			if (k == 0) UE_LOG(LogXenia, Log, TEXT("XeniaCaves probe cave=%s floor_hit=%d at=%s depth=%.0f incave=%.0f"), C.Name, bFloor ? 1 : 0, *G.ToCompactString(), XeniaCaves::DepthBelowSurface(GetWorld(), G), XeniaCaves::CaveFactor(GetWorld(), G + FVector(0, 0, 60)));
 			const int32 Tier = Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), G));
+			// v0.22: inside the real (diggable) area the cave ore is part of the rock instead
+			if (FMath::Abs(G.X) < 15000.f && FMath::Abs(G.Y) < 15000.f) continue;
 			const FTransform T(FRotator(0, k * 61.f, 0), G - FVector(0, 0, 20));
 			if (AXeniaOreNode* N = GetWorld()->SpawnActorDeferred<AXeniaOreNode>(AXeniaOreNode::StaticClass(), T))
 			{

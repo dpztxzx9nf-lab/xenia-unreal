@@ -200,7 +200,7 @@ void AXeniaPlanet::BuildAll()
 	OpenSliceWalls();
 	BuildBasin();
 	BuildWorld();
-	if (!IsNetMode(NM_DedicatedServer)) BuildFar();
+	// v0.22: the painted horizon ring is cut. The real area is diggable matter around the landing.
 	BuildLandmarks();
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();   // perf diagnostics only
 	BuildWater();

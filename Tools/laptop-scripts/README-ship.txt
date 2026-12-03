@@ -1,4 +1,4 @@
-XENIA v0.21 - Unreal Engine 5.8 build
+XENIA v0.22 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,6 +26,24 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
+
+NEW IN v0.22: THE GROUND IS REAL
+  The ground for 150 m around the landing is real matter now: sand, dirt,
+  stone, ore veins and the caves under it. Hold E (the beam) to dig anywhere
+  there. What you dig out goes in your pack, and the hole stays, for
+  everybody, even after a server restart. Take away what holds something up
+  and it falls: mine the base of a ruin wall and the top comes down.
+  Fire is real. Brush, wood and wooden building pieces burn, and fire spreads
+  to what is next to it. A grenade starts one. Throw a Water Flask (craft it
+  at a Workbench) to put a fire out; water on the ground stops it too.
+  Build anywhere, at any angle: floors, walls and doors go down wherever they
+  fit. R turns a piece 15 degrees; hold Left Shift to snap it to the pieces
+  next to it. Every piece needs support (floors on the ground, walls on a
+  floor or the ground, upper walls on walls); remove a support and what it
+  held falls. Floors, walls and doors are wood and burn; the rest is metal.
+  Ore runs in veins in the rock (deeper is richer) instead of separate
+  crystals around the landing and in the nearby caves.
+  Gone: the Armory list (found guns are items in your inventory and crates).
 
 NEW IN v0.21: THE REAL WORLD
   Rocks, bluffs, plants, trees, glass reeds and the walls of ruins and places

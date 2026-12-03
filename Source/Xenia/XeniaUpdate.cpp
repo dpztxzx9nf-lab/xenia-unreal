@@ -76,9 +76,9 @@ namespace
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 		if (FParse::Param(Cmd, TEXT("XeniaUpdateTest"))) return false;
 #endif
-		// any automated run (-XeniaDemo, -XeniaV06Test, -XeniaServerTest=..., ...) stays on the build it was started with
+		// any automated run (-XeniaDemo, -XeniaGunTest, -XeniaServerTest=..., ...) stays on the build it was started with
 		FString C(Cmd);
-		for (const TCHAR* T : { TEXT("-XeniaDemo"), TEXT("Test"), TEXT("-XeniaAuto"), TEXT("-XeniaMenuTour"), TEXT("-XeniaV06"), TEXT("-XeniaV07"), TEXT("-XeniaProfile=") })
+		for (const TCHAR* T : { TEXT("-XeniaDemo"), TEXT("Test"), TEXT("-XeniaAuto"), TEXT("-XeniaMenuTour"), TEXT("Verify"), TEXT("-XeniaGunNet"), TEXT("Shots"), TEXT("-XeniaPerfTour"), TEXT("-XeniaProfile=") })
 			if (C.Contains(T)) return true;
 #if WITH_EDITOR || !UE_BUILD_SHIPPING
 		return true;   // only packaged Shipping builds update themselves (dev builds opt in with -XeniaUpdateTest)
@@ -675,7 +675,7 @@ void SelfTest()
 	auto Check = [&](const TCHAR* Name, bool bOk, const FString& Detail)
 	{
 		(bOk ? Pass : Fail)++;
-		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaV081Test %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
+		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdaterTest %s %s %s"), bOk ? TEXT("PASS") : TEXT("FAIL"), Name, *Detail);
 	};
 	Check(TEXT("version_compare"), CompareVersions(TEXT("0.8"), TEXT("v0.8.1")) < 0 && CompareVersions(TEXT("0.8.1"), TEXT("v0.8.1")) == 0 && CompareVersions(TEXT("0.8.2"), TEXT("0.8.10")) < 0 && CompareVersions(TEXT("0.9"), TEXT("0.8.9")) > 0, TEXT(""));
 	Check(TEXT("official_url_only"), IsOfficialUrl(TEXT("https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/download/v0.8.1/Xenia-v0.8.1.zip"))
@@ -713,6 +713,6 @@ void SelfTest()
 		true,
 #endif
 		MyVersion());
-	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaV081Test DONE pass=%d fail=%d"), Pass, Fail);
+	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdaterTest DONE pass=%d fail=%d"), Pass, Fail);
 }
 }

@@ -47,7 +47,7 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 | M | Map (rocket pads, the vault, camps, caves, your loot capsule; other players aren’t shown) |
 | B | Build mode (first click claims a plot) |
 | Mouse wheel / Q (in build mode) | Pick a build piece |
-| R (in build mode) | Rotate a piece |
+| R (in build mode) | Turn a piece 15° (hold Left Shift to snap it to the pieces next to it) |
 | X | Remove a piece you’re aiming at |
 | F | Base menu on your plot (upgrades, repair, forge) |
 | L | Lamp on / off (it helps you see in the dark, and others see you) |
@@ -57,7 +57,16 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.21: the real world**. Highlights:
+The current playable build is **v0.22: the ground is real**. Highlights:
+
+- **Dig anywhere around the landing.** The ground for 150 m around the landing is real matter: sand, dirt, stone, ore veins and the caves under it. Hold the beam (E) to dig. What you dig out goes in your pack, and the hole stays, for everybody, even after a server restart.
+- **Things fall when you take away what holds them.** Mine the base of a ruin wall and the top comes down.
+- **Fire is real.** Brush, wood and wooden building pieces burn, and fire spreads to what's next to it. A grenade starts one. Throw a **Water Flask** (craft it at a Workbench) to put it out; water on the ground stops it too.
+- **Build anywhere, at any angle.** Floors, walls and doors go down wherever they fit. **R** turns a piece 15°; hold **Left Shift** to snap it to the pieces next to it. Every piece needs support, and when you remove a support, what it held falls. Floors, walls and doors are wood and burn; the rest is metal.
+- **Ore comes from the ground.** It runs in veins in the rock (deeper is richer) instead of separate crystals around the landing and in the nearby caves.
+- Gone: the Armory list (guns you find are items in your inventory and crates).
+
+### Before that: v0.21, the real world
 
 - **The world is made of real objects.** Rocks, bluffs, plants, trees, glass reeds and the walls of ruins and places all have health and yield ore. Aim at one and the HUD names it. Hold the beam to mine it, or shoot or blast it to break it. Hard things break into chunks that tumble and settle, and you walk over a chunk to pick it up.
 - **Changes last, then the world heals.** The server keeps every broken or mined object across restarts. Things grow back after a while, but never while someone is standing next to them. See [docs/world-objects.md](docs/world-objects.md).

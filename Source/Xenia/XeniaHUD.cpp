@@ -190,7 +190,7 @@ void AXeniaHUD::DrawHUD()
 				}
 				if (It.Count > 1) DrawText(FString::Printf(TEXT("x%d"), It.Count), FLinearColor(1.f, 0.85f, 0.35f), X + SW - 30 * S, HY + 40 * S, Med, S * 0.85f);
 			}
-			DrawText(FString::Printf(TEXT("%d"), i + 1), i == Xenia::InsuredSlot ? FLinearColor(0.3f, 0.95f, 1.f) : FLinearColor(1, 1, 1, 0.6f), X + 5 * S, HY + 2 * S, Med, S * 0.75f);
+			DrawText(FString::Printf(TEXT("%d"), i + 1), FLinearColor(1, 1, 1, 0.6f), X + 5 * S, HY + 2 * S, Med, S * 0.75f);
 		}
 		DrawCentered(TEXT("Tab  INVENTORY"), HY - 22 * S, Med, S * 0.75f, FLinearColor(1, 1, 1, 0.45f));
 		// v0.10 E-to-use: what you're looking at
@@ -315,7 +315,12 @@ void AXeniaHUD::DrawHUD()
 	}
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 		if (Vox->IsNear(P->GetActorLocation(), 1600.f))
-			DrawCentered(FString::Printf(TEXT("DIG SITE  -  hold the mining beam (%s) to dig the ground. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f));
+		{
+			// v0.22: the whole landing area is diggable, so this is a short hello after you land, not a sign that never goes away
+			const float Since = P->GetGameTimeSinceCreation();
+			if (Since < 18.f)
+				DrawCentered(FString::Printf(TEXT("THE GROUND IS REAL  -  hold the mining beam (%s) to dig anywhere around the landing. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f, FMath::Clamp(18.f - Since, 0.f, 1.f)));
+		}
 	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
 	{
 		if (Planet->IsInShaft(P->GetActorLocation()))
@@ -927,7 +932,7 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 			DrawCentered(XeniaBase::Def(P->BuildType).Blurb, Y0 + 66 * S, Med, S * 0.95f, FLinearColor(0.75f, 0.8f, 0.85f));
 		}
 		DrawCentered(P->BuildWhy, Y0 + 92 * S, Med, S * 1.1f, P->bBuildOk ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f));
-		DrawCentered(TEXT("B exit build   Q / wheel  piece   R rotate   X remove (aimed)   F base menu"), Y0 + 118 * S, Med, S * 0.9f, FLinearColor(1, 1, 1, 0.7f));
+		DrawCentered((P->bBuildSnap ? TEXT("SNAP ON (lined up with the nearest piece)   B exit   Q / wheel  piece   R turn   X remove   F base menu") : TEXT("B exit build   Q / wheel  piece   R turn   hold Sprint  snap to pieces   X remove   F base menu")), Y0 + 118 * S, Med, S * 0.9f, FLinearColor(1, 1, 1, 0.7f));
 	}
 	if (P->BaseMsgT > 0.f && !P->BaseMsg.IsEmpty())
 		DrawCentered(P->BaseMsg, H * 0.58f, Big, S * 1.0f, (P->bBaseMsgOk ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f)) * FLinearColor(1, 1, 1, FMath::Clamp(P->BaseMsgT, 0.f, 1.f)));

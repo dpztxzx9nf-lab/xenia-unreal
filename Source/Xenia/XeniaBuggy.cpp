@@ -95,6 +95,7 @@ void AXeniaBuggy::BeginPlay()
 	LastServerLoc = GetActorLocation();
 	NetLoc = GetActorLocation(); NetRot = GetActorRotation(); Anchor = GetActorLocation();
 	Box->OnComponentHit.AddDynamic(this, &AXeniaBuggy::OnBoxHit);
+	Box->OnComponentWake.AddDynamic(this, &AXeniaBuggy::OnBoxWake);
 	SetupBody(ShouldSimulate());
 	UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy at=%s paint=%d craft=%d"), *GetActorLocation().ToCompactString(), Paint, Craft);
 }
@@ -253,6 +254,7 @@ void AXeniaBuggy::OnRep_ReplicatedMovement()
 void AXeniaBuggy::OnRep_Driver()
 {
 	if (!Driver) { InThrottle = InSteer = 0.f; bInBrake = false; }
+	else WakeSim();
 }
 
 bool AXeniaBuggy::Enter(AXeniaCharacter* C)
@@ -261,6 +263,7 @@ bool AXeniaBuggy::Enter(AXeniaCharacter* C)
 	if (FVector::Dist(C->GetActorLocation(), GetActorLocation()) > UseRange + 150.f) return false;
 	Driver = C;
 	SetOwner(C->GetController());
+	WakeSim();
 	if (Box && Box->IsSimulatingPhysics()) Box->WakeAllRigidBodies();
 	Box->IgnoreActorWhenMoving(C, true);
 	C->SetVehicle(this);
@@ -401,11 +404,24 @@ void AXeniaBuggy::StopDead()
 void AXeniaBuggy::TestDrive(float Throttle, float Steer, bool bBrake, float Secs)
 {
 	TestTh = Throttle; TestSt = Steer; bTestBr = bBrake; TestT = Secs;
+	WakeSim();
 	if (Box && Box->IsSimulatingPhysics()) Box->WakeAllRigidBodies();
+}
+
+void AXeniaBuggy::WakeSim()
+{
+	if (!IsActorTickEnabled()) SetActorTickEnabled(true);
+}
+
+void AXeniaBuggy::OnBoxWake(UPrimitiveComponent* WakingComp, FName Bone)
+{
+	(void)WakingComp; (void)Bone;
+	WakeSim();
 }
 
 void AXeniaBuggy::OnBoxHit(UPrimitiveComponent* Me, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit)
 {
+	WakeSim();
 	{ static int32 Dbg = 0; if ((Driver || TestT > 0.f) && Dbg++ < 12) UE_LOG(LogXeniaBuggy, Verbose, TEXT("XeniaBuggy hit actor=%s comp=%s at=%s normal=%s me=%s"), *GetNameSafe(Other), *GetNameSafe(OtherComp), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *GetActorLocation().ToCompactString()); }
 	// a live Rattler or animal hit at speed is rammed and ploughed through, not a wall
 	AActor* Rm = Cast<AXeniaRattler>(Other);
@@ -558,13 +574,22 @@ void AXeniaBuggy::Simulate(float Dt)
 	Vel = V;
 	// parked and still: let Chaos put it to sleep (a hit or a driver wakes it)
 	if (!Driver && TestT <= 0.f && V.Size() < 15.f && Av.Size() < 5.f) ParkT += Dt; else ParkT = 0.f;
-	if (ParkT > 2.f) { ParkT = 0.f; Box->PutRigidBodyToSleep(); }
+	if (ParkT > 2.f) { ParkT = 0.f; Box->PutRigidBodyToSleep(); SetActorTickEnabled(false); }
 }
 
 void AXeniaBuggy::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (Driver && (Driver->bDead || !IsValid(Driver)) && HasAuthority()) Exit(true);
+	// v0.22: a parked, sleeping body costs nothing — no SetupBody, no spring traces, no wheel updates
+	if (!Driver && TestT <= 0.f && Box && Box->IsSimulatingPhysics() && !Box->RigidBodyIsAwake())
+	{
+		Vel = FVector::ZeroVector;
+		if (Lamp) Lamp->SetIntensity(0.f);
+		if (Hum) { Hum->Stop(); Hum = nullptr; }
+		SetActorTickEnabled(false);
+		return;
+	}
 	const bool bSim = ShouldSimulate();
 	SetupBody(bSim);
 	if (!Driver) { InThrottle = InSteer = 0.f; bInBrake = true; }   // parked: the brake is on
