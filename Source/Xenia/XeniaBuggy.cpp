@@ -413,9 +413,9 @@ void AXeniaBuggy::WakeSim()
 	if (!IsActorTickEnabled()) SetActorTickEnabled(true);
 }
 
-void AXeniaBuggy::OnBoxWake(UPrimitiveComponent* Comp, FName Bone)
+void AXeniaBuggy::OnBoxWake(UPrimitiveComponent* WakingComp, FName Bone)
 {
-	(void)Comp; (void)Bone;
+	(void)WakingComp; (void)Bone;
 	WakeSim();
 }
 

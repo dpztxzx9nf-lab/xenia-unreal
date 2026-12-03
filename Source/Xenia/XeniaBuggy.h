@@ -73,7 +73,7 @@ private:
 	void SettleOnGround();
 	void SetupBody(bool bSim);
 	UFUNCTION() void OnBoxHit(UPrimitiveComponent* Me, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit);
-	UFUNCTION() void OnBoxWake(UPrimitiveComponent* Comp, FName Bone);
+	UFUNCTION() void OnBoxWake(UPrimitiveComponent* WakingComp, FName Bone);
 	FVector NetLoc = FVector::ZeroVector, NetVel = FVector::ZeroVector, PrevVel = FVector::ZeroVector;
 	FRotator NetRot = FRotator::ZeroRotator;
 	FVector Anchor = FVector::ZeroVector;
