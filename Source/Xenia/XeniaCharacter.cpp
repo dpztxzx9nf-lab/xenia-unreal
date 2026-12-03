@@ -2789,6 +2789,16 @@ void AXeniaCharacter::FinishUse()
 void AXeniaCharacter::TickItemsServer(float Dt)
 {
 	if (Inv.Num() != InvSize()) Inv.SetNum(InvSize());
+	// v0.23: walk over loot and you get it, even when the drop is asleep on a floor and no overlap event fires
+	// (Places loot sat at your feet: the drop's body blocks the capsule instead of overlapping it)
+	LootScanT -= Dt;
+	if (LootScanT <= 0.f && !bDead && !bIsBot && IsPlayerControlled())
+	{
+		LootScanT = 0.2f;
+		const FVector Me = GetActorLocation();
+		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
+			if (FVector::DistSquared2D(It->GetActorLocation(), Me) < 170.f * 170.f) { It->TryPickup(this); }
+	}
 	if (FullMsgT > 0.f) FullMsgT -= Dt;
 	if (StimT > 0.f) StimT = FMath::Max(0.f, StimT - Dt);
 	if (!bDead && IsPlayerControlled()) PlaySeconds += Dt;

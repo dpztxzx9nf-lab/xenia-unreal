@@ -105,7 +105,7 @@ void AXeniaPlanetTest::Tick(float Dt)
 		Check(TEXT("coast_south"), AXeniaPlanet::CoastY < 0.f, FString::Printf(TEXT("coast_y=%.0f"), AXeniaPlanet::CoastY));
 		int32 LootN = 0;
 		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
-			if (FVector::Dist(It->GetActorLocation(), Ruin) < 400.f) ++LootN;
+			if (FVector::Dist2D(It->GetActorLocation(), Ruin) < 600.f) ++LootN;   // v0.23: a light case floats up over the ruin; still the ruin prize
 		Check(TEXT("ruin_loot"), LootN >= 1, FString::Printf(TEXT("drops=%d"), LootN));
 		// v0.23: the box-built pass and mesa shaft are gone; the pass is real, diggable ground now
 		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());

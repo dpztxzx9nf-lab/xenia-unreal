@@ -158,6 +158,7 @@ public:
 	bool RpcGate(const TCHAR* What);
 	float RpcTokens = 20.f, RpcLastT = 0.f; int32 RpcDropped = 0;
 	float FullMsgT = 0.f;
+	float LootScanT = 0.f;   // v0.23: proximity loot pickup
 	UFUNCTION(Server, Reliable) void ServerSelectSlot(uint8 Slot);
 	UFUNCTION(Server, Reliable) void ServerUseItem();
 	UFUNCTION(Server, Reliable) void ServerMoveItem(uint8 From, uint8 To);
