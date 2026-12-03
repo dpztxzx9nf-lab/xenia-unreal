@@ -137,7 +137,7 @@ void AXeniaArtTest::Tick(float Dt)
 		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(W);
 		const float WKm = float(AXeniaVoxelField::SX) * AXeniaVoxelField::CellCm / 100000.f;
 		Check(TEXT("world_ground_10km"), VF && VF->IsReady() && WKm >= 9.9f, FString::Printf(TEXT("ready=%d size_km=%.1f"), VF && VF->IsReady() ? 1 : 0, WKm));
-		Check(TEXT("horizon_ring"), Pl->FarMesh && Pl->FarMesh->GetNumSections() > 0 && Pl->FarMesh->Bounds.GetBox().GetSize().X > 6000000.f, TEXT(""));
+		Check(TEXT("no_painted_horizon"), !Pl->FarMesh || Pl->FarMesh->GetNumSections() == 0 || !Pl->FarMesh->IsVisible(), TEXT(""));   // v0.23: the far land is the voxel world, not a painted ring
 		// you can walk out there: real collision 2 km north and 4 km east
 		int32 Hits = 0; FString HD;
 		for (const FVector2D& XY : { FVector2D(0, 200000), FVector2D(400000, 0), FVector2D(-250000, 250000), FVector2D(30000, 30000) })

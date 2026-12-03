@@ -151,7 +151,7 @@ void AXeniaVehicleTest::Tick(float Dt)
 		UMaterialInterface* Ink = XeniaFeel::LookMat(TEXT("M_XInk"));
 		bool bInkOn = false;
 		for (TActorIterator<APostProcessVolume> It(W); It; ++It) for (const FWeightedBlendable& B : It->Settings.WeightedBlendables.Array) if (B.Object == Ink && B.Weight > 0.f) bInkOn = true;
-		Check(TEXT("ink_outline_on"), Ink && bInkOn, GetNameSafe(Ink));
+		Check(TEXT("no_ink_outline"), !bInkOn, GetNameSafe(Ink));   // v0.23: the natural look has no black ink lines
 		auto SatOf = [](const FLinearColor& C) { const float Mx = FMath::Max3(C.R, C.G, C.B), Mn = FMath::Min3(C.R, C.G, C.B); return Mx > 1e-4f ? (Mx - Mn) / Mx : 0.f; };
 		FLinearColor Deep = FLinearColor::Black;
 		if (UMaterialInterface* Wm = XeniaFeel::LookMat(TEXT("M_XWater"))) Wm->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Deep")), Deep);
@@ -164,7 +164,7 @@ void AXeniaVehicleTest::Tick(float Dt)
 		Check(TEXT("camera_not_muted"), P->Cam->PostProcessSettings.ColorSaturation.X >= 1.f, FString::Printf(TEXT("sat=%.2f"), P->Cam->PostProcessSettings.ColorSaturation.X));
 		int32 Puffs = 0;
 		for (TActorIterator<AActor> It(W); It; ++It) if (It->Tags.Contains(TEXT("XeniaClouds"))) { TArray<UStaticMeshComponent*> C; It->GetComponents(C); Puffs += C.Num(); }
-		Check(TEXT("comic_clouds"), Puffs >= 150, FString::Printf(TEXT("puffs=%d"), Puffs));
+		Check(TEXT("no_puff_clouds"), Puffs == 0, FString::Printf(TEXT("puffs=%d"), Puffs));   // v0.23: the sphere-puff clouds are gone
 		if (TActorIterator<ADirectionalLight> It(W); It) if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			Check(TEXT("sun_warm"), Sun->GetLightColor().R > Sun->GetLightColor().B * 1.15f, Sun->GetLightColor().ToString());
 		PC->GetWorldMapTexture();

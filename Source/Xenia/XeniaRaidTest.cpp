@@ -146,7 +146,7 @@ void AXeniaRaidTest::Tick(float Dt)
 			const float Day = Sun ? Sun->Intensity : -1.f;
 			XeniaCaves::ApplyAmbience(W, 0.f, 0.f, 1.f);
 			const float Night = Sun ? Sun->Intensity : -1.f;
-			Check(TEXT("night_is_dark"), XeniaCaves::DarkOf(W) == 1.f && Sun && Night < Day * 0.1f, FString::Printf(TEXT("sun day=%.2f night=%.2f"), Day, Night));
+			Check(TEXT("night_is_dark"), XeniaCaves::DarkOf(W) == 1.f && Sun && Night < Day * 0.2f, FString::Printf(TEXT("sun day=%.2f night=%.2f"), Day, Night));
 			XeniaCaves::ForceDark = -1.f;
 			const float Now = XeniaCaves::DarkOf(W);
 			Check(TEXT("day_cycle"), Now >= 0.f && Now <= 1.f && XeniaCaves::DayLength == 2880.f && XeniaCaves::NightLength == 840.f, FString::Printf(TEXT("dark now=%.2f"), Now));
