@@ -607,8 +607,11 @@ AXeniaWildlife::AXeniaWildlife()
 AXeniaWildlife* AXeniaWildlife::Get(const UWorld* W)
 {
 	if (!W) return nullptr;
-	for (TActorIterator<AXeniaWildlife> It(const_cast<UWorld*>(W)); It; ++It) return *It;
-	return nullptr;
+	static TWeakObjectPtr<AXeniaWildlife> Cached;
+	if (Cached.IsValid() && Cached->GetWorld() == W) return Cached.Get();
+	TActorIterator<AXeniaWildlife> It(const_cast<UWorld*>(W));
+	Cached = It ? *It : nullptr;
+	return Cached.Get();
 }
 
 int32 AXeniaWildlife::CountAlive(const UWorld* W, int32 S)
