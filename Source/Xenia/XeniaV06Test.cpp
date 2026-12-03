@@ -175,7 +175,8 @@ void AXeniaV06Test::Tick(float Dt)
 		{
 			// a different gun (v0.7): no free refill - the new gun comes up empty and reloads on the clock from the reserve
 			FXeniaLoadout L = P->Loadout; L.Weapon = 2; P->SetLoadoutServer(L);
-			Check(TEXT("gun_change_no_free_refill"), P->MagSize() == 8 && P->Mag == 0 && P->Rounds == 10 && P->bReloading, FString::Printf(TEXT("mag=%d/%d reserve=%d reloading=%d"), P->Mag, P->MagSize(), P->Rounds, P->bReloading));
+			// (since v0.10 each gun has its own ammo type and pouch, so the new gun reloads only from its own reserve)
+			Check(TEXT("gun_change_no_free_refill"), P->MagSize() > 0 && P->Mag == 0 && P->bReloading == (P->Rounds > 0), FString::Printf(TEXT("mag=%d/%d reserve=%d reloading=%d"), P->Mag, P->MagSize(), P->Rounds, P->bReloading));
 			L.Weapon = 0; P->SetLoadoutServer(L);
 		}
 		// the mining beam's condition and its repair cost

@@ -224,7 +224,17 @@ void AXeniaV16Test::Tick(float Dt)
 		{
 			const float Yw = k * 30.f, Run = WaterRun(W, Pl, Sea, Yw, 9000.f);
 			if (Run > BestRun) { BestRun = Run; BestYaw = Yw; }
-			if (Run >= 1500.f && Run < ShoreRun) { ShoreRun = Run; ShoreYaw = Yw; }
+			// v0.21: a real beach, not a sandbar a real hull coasts over: dry land rises just past where the water ends
+			// traced, not the analytic height (that is only a broad guide near the landing basin)
+			bool bBeach = false;
+			for (float Ex : { 300.f, 600.f, 900.f, 1400.f })
+			{
+				const FVector Past = Sea + FRotator(0, Yw, 0).Vector() * (Run + Ex);
+				FHitResult Hg; FCollisionQueryParams Qg(SCENE_QUERY_STAT(XeniaV16Beach), false, B);
+				if (W->LineTraceSingleByObjectType(Hg, FVector(Past.X, Past.Y, Sea.Z + 6000.f), FVector(Past.X, Past.Y, Sea.Z - 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Qg)
+					&& Hg.ImpactPoint.Z > Pl->SeaZ(Past.X, Past.Y) + 120.f) { bBeach = true; break; }
+			}
+			if (Run >= 1500.f && Run < ShoreRun && bBeach) { ShoreRun = Run; ShoreYaw = Yw; }
 		}
 		XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaV16Test INFO mooring=%s best_yaw=%.0f run_m=%.0f shore_yaw=%.0f shore_run_m=%.0f"), *Sea.ToCompactString(), BestYaw, BestRun / 100.f, ShoreYaw, ShoreRun / 100.f);
 		// v0.21: the skiff is a Chaos body floating on its own buoyancy, so each leg runs in real time

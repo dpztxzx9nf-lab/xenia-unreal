@@ -1,5 +1,6 @@
 #include "XeniaCharacter.h"
 #include "XeniaObjects.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "XeniaWorld.h"
 #include "XeniaBuggy.h"
 #include "XeniaRattler.h"
@@ -3290,7 +3291,23 @@ FString AXeniaCharacter::UsePrompt() const
 {
 	if (Vehicle && FocusType == 104 && FocusUse.IsValid()) { const AXeniaCreature* Cv = Cast<AXeniaCreature>(FocusUse.Get()); return FString::Printf(TEXT("[%s] HARVEST THE %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), Cv ? *FString(Cv->SpeciesName()).ToUpper() : TEXT("CATCH")); }
 	if (Vehicle) return FString::Printf(TEXT("[%s] GET OUT     [%s] %s"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Jump), Vehicle->IsBoat() ? TEXT("BRAKE") : TEXT("HANDBRAKE"));
-	if (!FocusUse.IsValid() || FocusType < 0) return FString();
+	if (!FocusUse.IsValid() || FocusType < 0)
+	{
+		// v0.21: every rock, plant, tree and wall is a real object: say what it is, how whole it is, and how to work it
+		if (const AController* Cn = GetController(); Cn && IsLocallyControlled())
+		{
+			FVector Eye; FRotator Rot; Cn->GetPlayerViewPoint(Eye, Rot);
+			FHitResult H; FCollisionQueryParams Q(TEXT("XeniaObjLook"), false, this);
+			if (GetWorld()->LineTraceSingleByChannel(H, Eye, Eye + Rot.Vector() * 2600.f, ECC_Visibility, Q) && H.GetComponent() && H.GetComponent()->ComponentHasTag(TEXT("XeniaObj")))
+				if (const UXeniaObjects* O = UXeniaObjects::Get(GetWorld()))
+					if (UInstancedStaticMeshComponent* Ism = Cast<UInstancedStaticMeshComponent>(H.GetComponent()))
+					{
+						const FString D = O->Describe(Ism, H.Item);
+						if (!D.IsEmpty()) return FString::Printf(TEXT("%s     [%s] HOLD TO MINE  -  SHOOT TO BREAK"), *D.ToUpper(), *XeniaSettings::KeyLabel(XeniaSettings::Beam));
+					}
+		}
+		return FString();
+	}
 	const FString Key = XeniaSettings::KeyLabel(XeniaSettings::Beam);
 	if (FocusType == 100)
 	{

@@ -406,7 +406,7 @@ void AXeniaBuggy::TestDrive(float Throttle, float Steer, bool bBrake, float Secs
 
 void AXeniaBuggy::OnBoxHit(UPrimitiveComponent* Me, AActor* Other, UPrimitiveComponent* OtherComp, FVector Impulse, const FHitResult& Hit)
 {
-	{ static int32 Dbg = 0; if ((Driver || TestT > 0.f) && Dbg++ < 12) UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy hit actor=%s comp=%s at=%s normal=%s me=%s"), *GetNameSafe(Other), *GetNameSafe(OtherComp), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *GetActorLocation().ToCompactString()); }
+	{ static int32 Dbg = 0; if ((Driver || TestT > 0.f) && Dbg++ < 12) UE_LOG(LogXeniaBuggy, Verbose, TEXT("XeniaBuggy hit actor=%s comp=%s at=%s normal=%s me=%s"), *GetNameSafe(Other), *GetNameSafe(OtherComp), *Hit.ImpactPoint.ToCompactString(), *Hit.ImpactNormal.ToCompactString(), *GetActorLocation().ToCompactString()); }
 	// a live Rattler or animal hit at speed is rammed and ploughed through, not a wall
 	AActor* Rm = Cast<AXeniaRattler>(Other);
 	if (const AXeniaRattler* Ra = Cast<AXeniaRattler>(Other); Ra && Ra->Health <= 0.f) Rm = nullptr;
@@ -522,7 +522,7 @@ void AXeniaBuggy::Simulate(float Dt)
 	if ((Driver || TestT > 0.f) && DbgT <= 0.f)
 	{
 		DbgT = 1.f;
-		UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy phys craft=%d fv=%.0f a=%.0f wet=%.2f stern=%.2f ng=%d float=%d in=%.1f/%.1f/%d at=%s"), Craft, Fv, A, Wet, SternWet, NG, bFloating ? 1 : 0, InThrottle, InSteer, bInBrake ? 1 : 0, *L.ToCompactString());
+		UE_LOG(LogXeniaBuggy, Verbose, TEXT("XeniaBuggy phys craft=%d fv=%.0f a=%.0f wet=%.2f stern=%.2f ng=%d float=%d in=%.1f/%.1f/%d at=%s"), Craft, Fv, A, Wet, SternWet, NG, bFloating ? 1 : 0, InThrottle, InSteer, bInBrake ? 1 : 0, *L.ToCompactString());
 	}
 	const float ALat = -Rv * (1.f - FMath::Exp(-Grip * Dt)) / Dt;
 	Box->AddForce((Fwd * A + Right * ALat) * (M * Ctl));

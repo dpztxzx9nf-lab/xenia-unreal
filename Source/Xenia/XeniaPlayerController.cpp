@@ -19,6 +19,7 @@
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
 #include "XeniaV06Test.h"
+#include "XeniaPerfTour.h"
 #include "XeniaAccount.h"
 #include "XeniaSettings.h"
 #include "XeniaMenu.h"
@@ -147,6 +148,7 @@ void AXeniaPlayerController::BeginPlay()
 	const AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
 	if (GetNetMode() != NM_Client) UXeniaSave::SetServerSession(false);   // back on this PC (menu or the test range)
 	else XeniaUpdate::NoteJoined();   // inside the server world
+	AXeniaPerfTour::MaybeStart(this);   // -XeniaPerfTour: the per-release performance tour (packaged)
 	AXeniaV06Test::MaybeStart(this);   // -XeniaV06Test: automated ADS / ammo / settings checks
 	AXeniaV07Test::MaybeStart(this);
 	if (FParse::Param(FCommandLine::Get(), TEXT("XeniaV081Test")))   // -XeniaV081Test: the hands-free updater's pure logic (no network, nothing installed)
