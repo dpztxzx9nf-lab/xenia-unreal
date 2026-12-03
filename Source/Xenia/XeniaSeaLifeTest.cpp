@@ -353,7 +353,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 			P->TeleportTo(D->GetActorLocation() - D->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 			P->ServerBuggyUse_Implementation(D);
 			Check(TEXT("board_dart"), P->Vehicle == D && D->Driver == P && D->IsDart() && D->IsBoat(), FString::Printf(TEXT("vehicle=%d dart=%d"), P->Vehicle == D, D->IsDart()));
-			D->TestDrive(0.f, 0.f, true, 1.f); return 1.f;
+			D->TestDrive(0.f, 0.f, true, 3.f); return 3.f;   // v0.23: let the new ground stream in first, so both boats run on a settled world
 		});
 		Seq.Add([D, R, T3]() { R->D0 = D->GetActorLocation(); D->TestDrive(1.f, 0.f, false, T3); return T3; });
 		Seq.Add([D, S, R, Spot, By]()
