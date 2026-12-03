@@ -70,7 +70,8 @@ void AXeniaV14Test::Tick(float Dt)
 	if (Step == 100)
 	{
 		AXeniaBuggy* B = nullptr;
-		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size()) B = *It;
+		// the landing buggy on the south side (its run north-east is open ground; the north one's path is busy with Rattlers)
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->GetActorLocation().Y < 0.f && (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size())) B = *It;
 		Check(TEXT("net_buggies_replicated"), B != nullptr, TEXT(""));
 		if (!B) { Step = 1000; return; }
 		NetB = B;
@@ -187,7 +188,8 @@ void AXeniaV14Test::Tick(float Dt)
 	{
 		// the nearest buggy to the landing: get in
 		AXeniaBuggy* B = nullptr;
-		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size()) B = *It;
+		// the landing buggy on the south side (its run north-east is open ground; the north one's path is busy with Rattlers)
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->GetActorLocation().Y < 0.f && (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size())) B = *It;
 		if (!B) { Check(TEXT("buggy_found"), false, TEXT("")); Step = 1000; return; }
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 60), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);

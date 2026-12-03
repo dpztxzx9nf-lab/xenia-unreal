@@ -75,6 +75,7 @@ void AXeniaV15Test::Tick(float Dt)
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetWorld()->GetFirstPlayerController());
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
 	if (T > 240.f && Step < 1000) { Check(TEXT("timeout"), false, FString::Printf(TEXT("step=%d"), Step)); Step = 1000; }
+	if (Step == 100 && Wait > 0.f) ++Shot;   // net client: count frames while waiting
 	if (Step < 1000 && (!P || T < 5.f || Wait > 0.f)) return;
 	if (Step < 1000 && P->bDead) { Check(TEXT("player_died"), false, FString::Printf(TEXT("step=%d"), Step)); Step = 1000; }
 	if (Step == 1000)
@@ -101,10 +102,11 @@ void AXeniaV15Test::Tick(float Dt)
 		for (TActorIterator<AXeniaCreature> It(W); It; ++It) { ++N; Before.Add(It->GetActorLocation()); Built += It->GetComponents().Num() > 10; }
 		Check(TEXT("net_animals_replicated"), N >= 5, FString::Printf(TEXT("n=%d"), N));
 		Check(TEXT("net_animals_have_bodies"), N > 0 && Built == N, FString::Printf(TEXT("built=%d/%d"), Built, N));
-		Step = 100; Wait = 12.f; return;
+		Step = 100; Wait = 12.f; PollT = 0.f; Shot = 0; return;
 	}
 	if (Step == 100)
 	{
+		XENIA_TLOG(LogXeniaTest15, Log, TEXT("XeniaV15Test INFO net_client_fps=%.1f"), Shot / 12.f);
 		int32 i = 0, Moved = 0;
 		for (TActorIterator<AXeniaCreature> It(W); It; ++It, ++i) if (Before.IsValidIndex(i) && FVector::Dist2D(Before[i], It->GetActorLocation()) > 100.f) ++Moved;
 		Check(TEXT("net_animals_move"), Moved >= 1, FString::Printf(TEXT("moved=%d/%d"), Moved, i));
