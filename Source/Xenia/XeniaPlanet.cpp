@@ -6,6 +6,7 @@
 #include "XeniaFeel.h"
 #include "XeniaWorld.h"
 #include "XeniaVoxels.h"
+#include "TimerManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "XeniaObjects.h"
 #include "Misc/CommandLine.h"
@@ -778,8 +779,14 @@ void AXeniaPlanet::SpawnRuinLoot()
 	if (!GetWorld()) return;
 	// unowned drop so anyone can pick it up (DropFor only rolls when a human is already in the world)
 	FRandomStream R(91010);
-	// v0.23: sit it on the real (voxel) lagoon floor
-	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld())) if (V->IsReady()) RuinLoot.Z = V->SurfaceZ(RuinLoot.X, RuinLoot.Y) + 60.f;
+	// v0.23: sit it on the real (voxel) lagoon floor; wait until that ground exists or the drop falls through the world
+	const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());
+	if (!VF || !VF->IsReady())
+	{
+		FTimerHandle Th; GetWorldTimerManager().SetTimer(Th, this, &AXeniaPlanet::SpawnRuinLoot, 1.f, false);
+		return;
+	}
+	RuinLoot.Z = VF->SurfaceZ(RuinLoot.X, RuinLoot.Y) + 60.f;
 	const FXeniaGun G = Xenia::RollGun(R, 2, 1);
 	const FTransform T(RuinLoot);
 	if (AXeniaLootDrop* D = GetWorld()->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), T))
