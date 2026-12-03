@@ -88,6 +88,9 @@ There is nothing to host and nothing to set up.
      LOAD HAUL & LAUNCH, and hold the pad for 60-120 s until liftoff. Everyone
      can hear and see the launch. Whoever holds the pad at liftoff gets it.
      The hidden PORTAL in the Ashfall Vault core takes you home in 6 s.
+   - SLEEPING BAG (v0.12): craft it at a Workbench and put it down out in the
+     world. When you go down, press 1, 2 or 3 to come back at your base, the
+     landing site or your bag. The death screen shows what you lost and kept.
    - Smoke grenades, mines and turrets: see "docs/loot-run.md" on the Xenia GitHub page.
    - L turns your lamp on or off. Nights and caves are dark, and a lamp shows
      where you are.

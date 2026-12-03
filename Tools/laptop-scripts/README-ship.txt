@@ -1,4 +1,4 @@
-XENIA v0.11 - Unreal Engine 5.8 build
+XENIA v0.12 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,6 +27,22 @@ MAIN MENU
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.12: THE LOOT RUN, DEEPER
+  SLEEPING BAG: craft at a Workbench (30 FE, 8 CO), hold it, left click to put
+  it down (not in the landing site, not next to a rocket pad, not under
+  water). When you go down, pick where you come back: 1 your base (or the
+  landing site), 2 the landing site, 3 your Sleeping Bag. Others can break it.
+  THE DEATH SCREEN says what you LOST (in your loot capsule, 5 minutes) and
+  what you KEPT (slot 1, your base, banked ore and the Storage Crate).
+  STARTER AMMO: your guns always have some ammo when you join or come back.
+  RAID ALERTS: sign in after Rattlers hit your base and you're told when,
+  whether it held, what broke and what was stolen. During a raid the alert
+  says how far away the base is and which way.
+  GUN FEEL: impacts depend on the surface (stone, dirt, metal sparks, water),
+  a sharp crack plus a late far-off echo, a short view punch on big hits.
+  FIXES: base pieces sit on the ground or seabed (no more floating crates),
+  squat drills, quieter producer labels (only up close).
 
 NEW IN v0.11: THE LOOT RUN
   YOUR HAUL ONLY COUNTS AT HOME: ore you carry and your backpack. Get it out

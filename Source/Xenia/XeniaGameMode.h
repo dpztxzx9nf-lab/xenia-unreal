@@ -26,6 +26,7 @@ public:
 	EXeniaMode Mode = EXeniaMode::Menu;
 	void OnCharacterKilled(class AXeniaCharacter* Victim, AActor* Causer);
 	void RespawnSpot(class AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw);
+	void SendRaidNews(class AXeniaCharacter* Ch, const FString& Acct);   // v0.12 raid alerts on join
 	int32 HumanCount() const;
 	float RattlerScale() const;
 	bool GroundAt(const FVector2D& XY, FVector& Out) const;

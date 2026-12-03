@@ -52,6 +52,16 @@ Fit them at the **Weapon bench** (GUN SMITH > WEAPON PARTS). You can fit a part 
 - **SETTINGS > HIT MARKERS**: marker colour (white, yellow, cyan, magenta, green), size, and damage numbers on or off.
 - **When you go down**, the screen shows **WASTED** and the world goes grey for a moment. Then the camera swings to whoever got you, with their gun and the health and shield they had left. The slow-motion look is on your screen only; the game itself keeps running for everyone else.
 
+## v0.12: respawning, raid alerts and gun feel
+
+- **Sleeping Bag**: crafted at a Workbench (30 Ferrite, 8 Cobaltine). Hold it and left click to put it down. Not inside the landing site, not within 50 m of a rocket pad and not under water. One per player; putting down a new one moves it. It has 80 HP and anyone can destroy it outside the safe zone.
+- **Where you come back**: on the death screen press **1** (your base, or the landing site if you have none), **2** (the landing site) or **3** (your Sleeping Bag).
+- **Lost and kept**: the death screen lists what you dropped (in your loot capsule where you fell, for 5 minutes) and what you kept: the item in slot 1, your base, banked ore and your Storage Crate.
+- **Starter ammo**: when you join or respawn, each gun on your hotbar gets topped up to half a starter supply if it's lower. It never adds more than that.
+- **Raid alerts**: every Rattler raid is remembered for 24 hours. When you sign in you see the raids since your last visit (time, held or lost, pieces broken, ore stolen). During a raid the alert gives the distance and direction to your base.
+- **Gun feel**: impacts depend on the surface (stone, dirt, metal sparks, ore, water, flesh). Shots are layered: the shooter hears the action and a crack; others hear a crack up close and a late, low echo far away (sound travels at about 343 m/s). Kills and big hits punch the field of view for a moment (only if camera shake is on), and recoil settles faster.
+- **Base pieces** snap down to the real ground or the seabed, so crates and floors no longer float on the water. Drills are squat rigs, and producer labels only show within 15 m when you look at them.
+
 ## The look
 
 Clarity first. Motion blur, chromatic aberration, film grain and depth of field are off by default. The world is dark and muted; only light, loot and danger glow.

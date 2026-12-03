@@ -375,9 +375,13 @@ void AXeniaHUD::DrawHUD()
 			if (!P->KillerGun.IsEmpty() || P->KillerHP > 0.f)
 				DrawCentered(FString::Printf(TEXT("%s%sHP %d   SHIELD %d"), *P->KillerGun, P->KillerGun.IsEmpty() ? TEXT("") : TEXT("   |   "), FMath::CeilToInt(P->KillerHP), FMath::CeilToInt(P->KillerShield)), H - 128 * S, Med, S * 1.3f, FLinearColor(1, 1, 1, 0.9f * A));
 		}
+		DrawDeathRules(P, S, FMath::Clamp((T - 0.8f) / 0.4f, 0.f, 1.f));
 	}
 	else if (P->bDead)
+	{
 		DrawCentered(TEXT("DOWNED - respawning..."), CY - 120 * S, Big, S * 2.f, FLinearColor(1, 0.4f, 0.3f));
+		DrawDeathRules(P, S, 1.f);
+	}
 	// v0.11 rocket pads: a booting rocket is news to the whole planet
 	{
 		float PY = 64 * S;
@@ -616,6 +620,23 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 }
 
 // claims, building and the base economy
+// v0.12 death rules: what you lost, what you kept, and where you come back (1/2/3 while down)
+void AXeniaHUD::DrawDeathRules(AXeniaCharacter* P, float S, float A)
+{
+	if (A <= 0.f) return;
+	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
+	const float H = Canvas->ClipY;
+	float Y = H * 0.30f;
+	if (!P->DeathLost.IsEmpty()) { DrawCentered(TEXT("LOST: ") + P->DeathLost, Y, Med, S * 1.1f, FLinearColor(1.f, 0.55f, 0.4f, A)); Y += 26 * S; }
+	if (!P->DeathKept.IsEmpty()) { DrawCentered(TEXT("KEPT: ") + P->DeathKept, Y, Med, S * 1.1f, FLinearColor(0.55f, 1.f, 0.65f, A)); Y += 34 * S; }
+	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
+	const bool bBase = B && B->bClaimed;
+	FString Opts = FString::Printf(TEXT("COME BACK AT:   [1] %s%s   [2] %sLANDING SITE%s"), P->SpawnPick == 0 ? TEXT("> ") : TEXT(""), bBase ? TEXT("YOUR BASE") : TEXT("LANDING SITE"), P->SpawnPick == 1 ? TEXT("> ") : TEXT(""), TEXT(""));
+	if (P->bHasBedroll) Opts += FString::Printf(TEXT("   [3] %sSLEEPING BAG (%.0f m)"), P->SpawnPick == 2 ? TEXT("> ") : TEXT(""), FVector::Dist((FVector)P->BedrollAt, P->GetActorLocation()) / 100.f);
+	else Opts += TEXT("   (craft a Sleeping Bag at the Workbench for a third spot)");
+	DrawCentered(Opts, Y, Med, S * 1.1f, FLinearColor(1.f, 0.9f, 0.6f, A));
+}
+
 void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 {
 	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
@@ -628,10 +649,20 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 	APlayerController* PC = GetOwningPlayerController();
 	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
 	{
-		if (!XeniaBase::IsProducer(It->Type) || FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) > 3200.f) continue;
+		const float PDist = FVector::Dist(It->GetActorLocation(), P->GetActorLocation());
+		if (!XeniaBase::IsProducer(It->Type) || PDist > 3200.f) continue;
 		FVector2D Sp;
-		if (!PC || !PC->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0, 0, 560), Sp)) continue;
+		if (!PC || !PC->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0, 0, 300), Sp)) continue;
 		float R[4]; XeniaBase::Rate(It->Type, It->Level, R);
+		// v0.12 tidy: the full label only for the producer you are close to and looking at; others just say FULL when full
+		bool bAnyFull = false;
+		for (int32 t = 0; t < 4; ++t) if (R[t] > 0.f && It->Stored.IsValidIndex(t) && It->Stored[t] >= XeniaBase::Cap(It->Type, It->Level, t) - 0.5f) bAnyFull = true;
+		const bool bLooked = PDist < 1500.f && FMath::Abs(Sp.X - W * 0.5f) < W * 0.16f && FMath::Abs(Sp.Y - H * 0.5f) < H * 0.22f;
+		if (!bLooked)
+		{
+			if (bAnyFull) { float TW, TH; GetTextSize(TEXT("FULL"), TW, TH, Med, S * 0.85f); DrawText(TEXT("FULL"), FLinearColor(1.f, 0.75f, 0.2f, 0.85f), Sp.X - TW * 0.5f, Sp.Y, Med, S * 0.85f); }
+			continue;
+		}
 		FString L = FString::Printf(TEXT("%s  Lv%d"), XeniaBase::Def(It->Type).Name, It->Level);
 		FString L2; bool bFull = false;
 		for (int32 t = 0; t < 4; ++t)
@@ -643,7 +674,7 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 				L2 += FString::Printf(TEXT("%s%d/%d %s"), L2.IsEmpty() ? TEXT("") : TEXT("   "), FMath::FloorToInt(St), FMath::RoundToInt(Cp), Xenia::OreShort(t));
 			}
 		float TW, TH; GetTextSize(L, TW, TH, Med, S * 1.05f);
-		DrawText(L, FLinearColor(1, 1, 1, 0.95f), Sp.X - TW * 0.5f, Sp.Y, Med, S * 1.05f);
+		DrawText(L, FLinearColor(1, 1, 1, 0.8f), Sp.X - TW * 0.5f, Sp.Y, Med, S * 0.95f);
 		GetTextSize(L2, TW, TH, Med, S);
 		DrawText(L2, bFull ? FLinearColor(1.f, 0.75f, 0.2f) : FLinearColor(0.4f, 1.f, 0.9f), Sp.X - TW * 0.5f, Sp.Y + 22 * S, Med, S);
 		if (bFull) { GetTextSize(TEXT("FULL - walk up to collect"), TW, TH, Med, S * 0.9f); DrawText(TEXT("FULL - walk up to collect"), FLinearColor(1.f, 0.75f, 0.2f), Sp.X - TW * 0.5f, Sp.Y + 42 * S, Med, S * 0.9f); }
@@ -692,17 +723,23 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 	if (B->bClaimed)
 	{
 		const float Dist = FVector::Dist2D(P->GetActorLocation(), B->Center);
+		FString Dir;
+		if (PC && Dist > 3000.f)
+		{
+			const float Rel = FMath::FindDeltaAngleDegrees(PC->GetControlRotation().Yaw, ((FVector)B->Center - P->GetActorLocation()).Rotation().Yaw);
+			Dir = FMath::Abs(Rel) < 35.f ? TEXT("ahead") : (FMath::Abs(Rel) > 145.f ? TEXT("behind you") : (Rel > 0.f ? TEXT("to your right") : TEXT("to your left")));
+		}
 		if (B->RaidState == 1)
 		{
 			const int32 Sec = FMath::Max(0, FMath::CeilToInt(B->RaidAt - Now));
 			DrawCentered(FString::Printf(TEXT("RATTLER NIGHT   %d:%02d"), Sec / 60, Sec % 60), H * 0.13f, Big, S * 2.2f, FLinearColor(1.f, 0.3f, 0.35f));
-			DrawCentered(Dist > 3000.f ? FString::Printf(TEXT("A horde is coming for your base - get back (%.0f m)"), Dist / 100.f) : FString(TEXT("A horde is coming - walls soak them up, turrets thin them out")), H * 0.13f + 52 * S, Med, S * 1.2f, FLinearColor(1.f, 0.8f, 0.8f));
+			DrawCentered(Dist > 3000.f ? FString::Printf(TEXT("A horde is coming for your base - get back (%.0f m, %s)"), Dist / 100.f, *Dir) : FString(TEXT("A horde is coming - walls soak them up, turrets thin them out")), H * 0.13f + 52 * S, Med, S * 1.2f, FLinearColor(1.f, 0.8f, 0.8f));
 		}
 		else if (B->RaidState == 2)
 		{
 			const int32 Sec = FMath::Max(0, FMath::CeilToInt(B->RaidAt - Now));
 			DrawCentered(FString::Printf(TEXT("RAID   wave %d/%d   %d Rattlers left   %d:%02d"), B->RaidWave, B->RaidWaves, B->RaidLeft, Sec / 60, Sec % 60), H * 0.11f, Big, S * 1.5f, FLinearColor(1.f, 0.35f, 0.3f));
-			if (Dist > 3000.f) DrawCentered(FString::Printf(TEXT("Your base is under attack! (%.0f m)"), Dist / 100.f), H * 0.11f + 36 * S, Med, S * 1.15f, FLinearColor(1.f, 0.8f, 0.8f));
+			if (Dist > 3000.f) DrawCentered(FString::Printf(TEXT("RAID ALERT: your base is under attack! (%.0f m, %s)"), Dist / 100.f, *Dir), H * 0.11f + 36 * S, Med, S * 1.15f, FLinearColor(1.f, 0.8f, 0.8f));
 		}
 		else if (B->NextRaidAt > 0.f && B->NextRaidAt - Now < 120.f)
 		{
@@ -711,6 +748,14 @@ void AXeniaHUD::DrawBase(AXeniaCharacter* P, float S)
 		}
 		if (!B->RaidResult.IsEmpty() && Now < B->RaidResultUntil)
 			DrawCentered(B->RaidResult, H * 0.2f, Big, S * 1.6f, B->RaidResult.StartsWith(TEXT("RAID HELD")) ? FLinearColor(0.4f, 1.f, 0.6f) : FLinearColor(1.f, 0.4f, 0.3f));
+	}
+	if (P->RaidAlertT > 0.f && !P->RaidAlertText.IsEmpty())
+	{
+		FString L1, L2; if (!P->RaidAlertText.Split(TEXT("\n"), &L1, &L2)) L1 = P->RaidAlertText;
+		const float A = FMath::Clamp(P->RaidAlertT, 0.f, 1.f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f * A), 0, H * 0.25f - 8 * S, W, 66 * S);
+		DrawCentered(L1, H * 0.25f, Med, S * 1.3f, FLinearColor(1.f, 0.35f, 0.3f, A));
+		if (!L2.IsEmpty()) DrawCentered(L2, H * 0.25f + 30 * S, Med, S * 1.05f, FLinearColor(1.f, 0.85f, 0.8f, A));
 	}
 	if (!B->OfflineReport.IsEmpty() && Now < B->OfflineReportUntil)
 		DrawCentered(B->OfflineReport, H * 0.2f, Med, S * 1.35f, FLinearColor(0.4f, 1.f, 0.7f, FMath::Clamp(B->OfflineReportUntil - Now, 0.f, 1.f)));

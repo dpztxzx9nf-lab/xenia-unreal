@@ -184,6 +184,9 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaCharacter, CurAttach);
 	DOREPLIFETIME(AXeniaCharacter, CurParts);
 	DOREPLIFETIME(AXeniaCharacter, bLampOn);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, SpawnPick, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, bHasBedroll, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(AXeniaCharacter, BedrollAt, COND_OwnerOnly);
 }
 
 void AXeniaCharacter::BeginPlay()
@@ -420,7 +423,7 @@ void AXeniaCharacter::BindActionKeys()
 	for (int32 i = 0; i < Xenia::HotSlots; ++i)
 	{
 		FInputKeyBinding KB(FInputChord(Num[i]), IE_Pressed);
-		KB.KeyDelegate.GetDelegateForManualSet().BindLambda([this, i]() { if (!bBuild) SelectSlot(i); });
+		KB.KeyDelegate.GetDelegateForManualSet().BindLambda([this, i]() { if (bDead) { if (i < 3) ServerPickSpawn((uint8)i); return; } if (!bBuild) SelectSlot(i); });
 		IC->KeyBindings.Add(KB);
 	}
 }
@@ -613,7 +616,9 @@ void AXeniaCharacter::ClientHitConfirmed_Implementation(bool bCrit, bool bKill, 
 	if (bCrit) CritMarker = 0.2f;
 	if (bKill) KillMarker = 0.35f;
 	// game feel: a tiny freeze on the target (hit-stop), a kick of camera shake and a spray of sparks where it landed
-	HitStopT = bKill ? 0.085f : (bCrit ? 0.06f : 0.035f);
+	const bool bBig = bKill || bCrit || Dmg >= 45.f;
+	HitStopT = bKill ? 0.095f : (bBig ? 0.07f : 0.035f);
+	if (bBig) FovPunch = bKill ? 1.f : 0.6f;   // v0.12: a short camera punch on big hits (your screen only)
 	if (AActor* Prev = HitStopVictim.Get(); Prev && Prev != Victim) Prev->CustomTimeDilation = 1.f;
 	if (Victim && (!Victim->HasAuthority() || GetNetMode() == NM_Standalone)) { HitStopVictim = Victim; Victim->CustomTimeDilation = 0.05f; }   // never slow a shared server's copy
 	ShakeT = bKill ? 0.22f : 0.1f; ShakeAmp = bKill ? 3.2f : (bCrit ? 2.f : 1.1f);
@@ -640,6 +645,23 @@ void AXeniaCharacter::MulticastHurt_Implementation()
 	HurtSndT = 0.2f;
 	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this)) AXeniaAssetHub::Play(this, Hub->PlayerHurt, GetActorLocation(), 0.8f);
 }
+
+// v0.12 gun feel: what a shot hit, so the impact looks and sounds like the surface.
+// 0 miss, 1 stone (rock, ruins, the vault), 2 flesh, 3 metal (base pieces, pads, traps), 4 ore, 5 dirt and sand, 6 water
+static uint8 SurfaceKind(const UWorld* W, bool bHit, const FHitResult& H)
+{
+	if (!bHit) return 0;
+	const AActor* A = H.GetActor();
+	if (A && A->IsA<APawn>()) return 2;
+	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(W)) if (Pl->WaterDepthAt(H.ImpactPoint + FVector(0, 0, 5.f)) > 15.f) return 6;   // only real water (the inner slice sits below sea level but is dry)
+	if (!A) return 1;
+	if (A->IsA<AXeniaPiece>() || A->IsA<AXeniaRocketPad>() || A->IsA<AXeniaTurret>() || A->IsA<AXeniaMine>() || A->IsA<AXeniaCover>()) return 3;
+	if (A->IsA<AXeniaOreNode>()) return 4;
+	if (A->IsA<AXeniaPlanet>()) return 5;
+	return 1;
+}
+
+uint8 AXeniaCharacter::SurfaceOf(const UWorld* W, bool bHit, const FHitResult& H) { return SurfaceKind(W, bHit, H); }
 
 // Valorant-style pattern: first bullet is perfect, then a steady climb, then a side-to-side wander.
 static FVector2D RecoilPattern(int32 I)
@@ -693,7 +715,7 @@ void AXeniaCharacter::FireShot()
 		{
 			FHitResult H; FVector E; bool bHit;
 			FireTrace(CamLoc, D, W.Range, H, E, bHit);
-			Ends.Add(E); Kinds.Add(!bHit ? 0 : (H.GetActor() && H.GetActor()->IsA<APawn>() ? 2 : 1));
+			Ends.Add(E); Kinds.Add(SurfaceKind(GetWorld(), bHit, H));
 		}
 		PlayShotFX(Muzzle(), Ends, Kinds, true);
 		MuzzleLight->SetWorldLocation(Muzzle());
@@ -768,7 +790,7 @@ void AXeniaCharacter::ServerApplyShots(const FVector& Start, const TArray<FVecto
 		FHitResult H; FVector E; bool bHit;
 		FireTrace(Start, D, W.Range, H, E, bHit);
 		Ends.Add(E);
-		Kinds.Add(!bHit ? 0 : (H.GetActor() && H.GetActor()->IsA<APawn>() ? 2 : 1));
+		Kinds.Add(SurfaceKind(GetWorld(), bHit, H));
 		if (W.Blast > 0.f)
 		{
 			TArray<AActor*> Ignore;
@@ -801,9 +823,22 @@ void AXeniaCharacter::PlayShotFX(const FVector& M, const TArray<FVector>& Ends, 
 		if (Weapon().Blast > 0.f) AXeniaFX::Burst(GetWorld(), Ends[i], FLinearColor(1.f, 0.5f, 0.15f), Weapon().Blast * 0.45f, 0.35f, 10);
 		const uint8 K = Kinds.IsValidIndex(i) ? Kinds[i] : 0;
 		if (K == 0) continue;
-		const bool bFlesh = K == 2;
-		AXeniaFX::Burst(GetWorld(), Ends[i], bFlesh ? FleshCol : TracerCol, bFlesh ? 34.f : 22.f, bFlesh ? 0.16f : 0.12f, bMulti ? 2 : (bFlesh ? 5 : 3));
+		// v0.12: the impact reacts to the surface (colour, size, how long the puff hangs, and its own sound)
+		struct FImp { FLinearColor C; float Size, Life; int32 N; int32 Sfx; float Vol, Pitch; };
+		static const FImp Imp[7] = {
+			{ FLinearColor::White, 0, 0, 0, 0, 0, 1 },
+			{ FLinearColor(0.55f, 0.52f, 0.48f), 26.f, 0.16f, 4, XeniaSynth::HitStone, 0.45f, 1.f },
+			{ FLinearColor::White, 34.f, 0.16f, 5, XeniaSynth::HitFlesh, 0.4f, 1.f },
+			{ FLinearColor(1.f, 0.78f, 0.42f), 16.f, 0.1f, 6, XeniaSynth::HitMetal, 0.4f, 1.f },
+			{ FLinearColor(0.45f, 0.85f, 1.f), 22.f, 0.2f, 5, XeniaSynth::HitStone, 0.45f, 1.35f },
+			{ FLinearColor(0.4f, 0.32f, 0.22f), 44.f, 0.32f, 5, XeniaSynth::HitDirt, 0.5f, 1.f },
+			{ FLinearColor(0.78f, 0.86f, 0.9f), 52.f, 0.38f, 6, XeniaSynth::HitWater, 0.5f, 1.f } };
+		const FImp& I = Imp[FMath::Clamp<int32>(K, 0, 6)];
+		AXeniaFX::Burst(GetWorld(), Ends[i], K == 2 ? FleshCol : I.C, I.Size, I.Life, bMulti ? 2 : I.N);
+		if (K == 3) XeniaFeel::ImpactSparks(GetWorld(), Ends[i], I.C, 0.55f);
+		if (bSound && (i == 0 || !bMulti)) XeniaSynth::PlayAt(this, I.Sfx, Ends[i], I.Vol, I.Pitch * FMath::FRandRange(0.93f, 1.07f));
 	}
+	if (bSound) PlayShotLayers(M);
 	if (bSound)
 		if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
 		{
@@ -813,6 +848,31 @@ void AXeniaCharacter::PlayShotFX(const FVector& M, const TArray<FVector>& Ends, 
 			// v0.11: gunshots carry (far attenuation: muffled and quiet at range, blocked by rock)
 			if (S) UGameplayStatics::PlaySoundAtLocation(this, S, M, Vol, Pitch * FMath::FRandRange(0.95f, 1.05f), 0.f, XeniaSynth::FarAttenuation(this));
 		}
+}
+
+// v0.12 layered gunshot: the shooter hears the mechanism and a bass thump; people nearby hear the crack; people far away
+// hear a low tail with valley echoes, late by the time the sound takes to get there (343 m/s).
+void AXeniaCharacter::PlayShotLayers(const FVector& M)
+{
+	UWorld* W = GetWorld();
+	if (!W || W->GetNetMode() == NM_DedicatedServer) return;
+	const float Vol = Weapon().Vol, Pitch = Weapon().Pitch;
+	if (IsLocallyControlled() && IsPlayerControlled())
+	{
+		XeniaSynth::Play2D(this, XeniaSynth::ShotMech, 0.45f * Vol, Pitch * FMath::FRandRange(0.96f, 1.04f));
+		XeniaSynth::Play2D(this, XeniaSynth::ShotCrack, 0.22f * Vol, Pitch);
+		return;
+	}
+	APlayerController* PC = W->GetFirstPlayerController();
+	if (!PC || !PC->PlayerCameraManager) return;
+	const float D = FVector::Dist(PC->PlayerCameraManager->GetCameraLocation(), M);
+	if (D < 4000.f) XeniaSynth::PlayAt(this, XeniaSynth::ShotCrack, M, 0.6f * Vol, Pitch);
+	if (D > 2500.f)
+	{
+		const float Delay = D / 34300.f;
+		FTimerHandle T;
+		W->GetTimerManager().SetTimer(T, FTimerDelegate::CreateWeakLambda(this, [this, M, Vol, Pitch]() { XeniaSynth::PlayAt(this, XeniaSynth::ShotTail, M, 0.9f * Vol, Pitch * FMath::FRandRange(0.95f, 1.05f), true); }), FMath::Max(0.01f, Delay), false);
+	}
 }
 
 void AXeniaCharacter::DrawBeam(const FVector& End)
@@ -1095,8 +1155,21 @@ void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 		}
 	}
 	if (bItems) { SyncHeldMag(); InvBeforeDeath = Inv; ItemUseT = 0.f; ItemUseDur = 0.f; Shield = 0.f; StimT = 0.f; }
-	if (IsProtected()) ClientBaseMsg(TEXT("New-player protection: you kept everything you were carrying"), true);
+	const bool bProt = IsProtected();
+	const FString OldBagWhat = BagWhat;
+	BagWhat.Reset();
+	if (bProt) ClientBaseMsg(TEXT("New-player protection: you kept everything you were carrying"), true);
 	else DropBag();
+	const FString Dropped = BagWhat;
+	if (Dropped.IsEmpty()) BagWhat = OldBagWhat;
+	if (IsPlayerControlled() && !bIsBot)
+	{
+		// v0.12 death rules, spelled out: what went into your loot capsule, what you keep
+		FString Lost = bProt ? TEXT("nothing (new-player protection)") : (Dropped.IsEmpty() ? TEXT("nothing - you weren't carrying anything") : Dropped + TEXT(" - in your loot capsule where you fell (5:00)"));
+		FString Kept = TEXT("your base, banked ore and Storage Crate");
+		if (bItems && Inv.IsValidIndex(0) && !Inv[0].IsEmpty()) Kept = Xenia::ItemLabel(Inv[0]) + TEXT(" (slot 1 is insured), ") + Kept;
+		ClientDeathSummary(Lost, Kept);
+	}
 	bFiring = bBeam = false; bBeamOn = false;
 	OnRep_Dead();
 	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->OnCharacterKilled(this, Causer);
@@ -1135,7 +1208,11 @@ void AXeniaCharacter::TeleportForRespawn(const FVector& Loc, float Yaw)
 void AXeniaCharacter::Respawn()
 {
 	FVector Loc = GetActorLocation(); float Yaw = GetActorRotation().Yaw;
-	if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->RespawnSpot(this, Loc, Yaw);
+	XeniaBedrollSync(this);
+	if (SpawnPick == 2 && bHasBedroll) { Loc = FVector(BedrollAt) + FVector(0, 0, 110); }
+	else if (SpawnPick == 1) { if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) { FVector G; GM->GroundAt(FVector2D(0, 0), G); Loc = G + FVector(0, 0, 110); Yaw = 0.f; } }
+	else if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->RespawnSpot(this, Loc, Yaw);
+	UE_LOG(LogTemp, Log, TEXT("XeniaRespawn %s pick=%d at=%s"), *DisplayName(), SpawnPick, *Loc.ToCompactString());
 	Health = MaxHealth;
 	bDead = false;
 	OnRep_Dead();
@@ -1146,7 +1223,62 @@ void AXeniaCharacter::Respawn()
 		int32 Pick = 0;
 		if (!(Inv.IsValidIndex(0) && Inv[0].Kind == Xenia::IT_Gun)) for (int32 i = 1; i < Xenia::HotSlots; ++i) if (Inv.IsValidIndex(i) && Inv[i].Kind == Xenia::IT_Gun) { Pick = i; break; }
 		EquipSlot(Pick);
+		EnsureStarterAmmo(true);
 	}
+}
+
+void AXeniaCharacter::ServerPickSpawn_Implementation(uint8 Pick)
+{
+	if (!bDead || Pick > 2) return;
+	if (Pick == 2) { XeniaBedrollSync(this); if (!bHasBedroll) return; }
+	SpawnPick = Pick;
+}
+
+void AXeniaCharacter::ClientRaidAlert_Implementation(const TArray<int64>& Utc, const TArray<uint8>& Held, const TArray<int32>& Broken, const TArray<int32>& Stolen)
+{
+	// shown in this PC's own clock
+	const FTimespan Off = FDateTime::Now() - FDateTime::UtcNow();
+	FString L;
+	int32 Lost = 0;
+	for (int32 i = 0; i < Utc.Num(); ++i)
+	{
+		const FDateTime T = FDateTime::FromUnixTimestamp(Utc[i]) + Off;
+		int32 Hr = T.GetHour() % 12; if (Hr == 0) Hr = 12;
+		const bool bH = Held.IsValidIndex(i) && Held[i];
+		if (!bH) ++Lost;
+		L += FString::Printf(TEXT("%s%d:%02d %s  %s"), L.IsEmpty() ? TEXT("") : TEXT("   |   "), Hr, T.GetMinute(), T.GetHour() < 12 ? TEXT("AM") : TEXT("PM"), bH ? TEXT("held") : TEXT("LOST"));
+		const int32 B = Broken.IsValidIndex(i) ? Broken[i] : 0, S = Stolen.IsValidIndex(i) ? Stolen[i] : 0;
+		if (B > 0) L += FString::Printf(TEXT(", %d piece%s broken"), B, B == 1 ? TEXT("") : TEXT("s"));
+		if (S > 0) L += FString::Printf(TEXT(", %d ore stolen"), S);
+	}
+	RaidAlertText = FString::Printf(TEXT("RAID ALERT: %d Rattler raid%s hit the base while you were away%s\n%s"), Utc.Num(), Utc.Num() == 1 ? TEXT("") : TEXT("s"), Lost ? TEXT(" - press F on your plot to repair") : TEXT(""), *L);
+	RaidAlertT = 14.f;
+	XeniaSynth::Play2D(this, XeniaSynth::ESfx::BootBeep, 0.6f);
+	UE_LOG(LogTemp, Log, TEXT("XeniaRaidAlertShown raids=%d"), Utc.Num());
+}
+
+void AXeniaCharacter::ClientDeathSummary_Implementation(const FString& Lost, const FString& Kept) { DeathLost = Lost; DeathKept = Kept; }
+
+// v0.12: a gun in your hotbar always comes with something to shoot. Tops each hotbar gun's ammo up to a starter floor
+// (half the new-player kit) on join and on respawn; above the floor nothing changes, so it can't be farmed.
+void AXeniaCharacter::EnsureStarterAmmo(bool bTell)
+{
+	if (!HasAuthority() || !bItems || bIsBot) return;
+	SyncPouch();
+	FString Got;
+	for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i)
+	{
+		if (Inv[i].Kind != Xenia::IT_Gun) continue;
+		const int32 A = Xenia::Weapon(Inv[i].Gun.Type).Ammo;
+		if (A < 0 || A >= Xenia::NumAmmo || !Pouch.IsValidIndex(A)) continue;
+		const int32 Floor = FMath::Max(1, Xenia::StarterAmmo(A) / 2);
+		if (Pouch[A] >= Floor) continue;
+		const int32 Add = Floor - Pouch[A];
+		AddPouch(A, Add);
+		Got += FString::Printf(TEXT("%s+%d %s"), Got.IsEmpty() ? TEXT("") : TEXT(", "), Add, Xenia::AmmoName(A));
+		UE_LOG(LogTemp, Log, TEXT("XeniaStarterAmmo %s ammo=%d add=%d now=%d"), *DisplayName(), A, Add, Pouch[A]);
+	}
+	if (bTell && !Got.IsEmpty()) ClientBaseMsg(TEXT("Starter ammo: ") + Got, true);
 }
 
 void AXeniaCharacter::Landed(const FHitResult& Hit)
@@ -1160,6 +1292,7 @@ void AXeniaCharacter::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	HurtFlash = FMath::Max(0.f, HurtFlash - Dt); LootToastT -= Dt;
+	RaidAlertT = FMath::Max(0.f, RaidAlertT - Dt); FovPunch = FMath::Max(0.f, FovPunch - Dt * 18.f);
 	OrePop = FMath::Max(0.f, OrePop - Dt);
 	HitMarker = FMath::Max(0.f, HitMarker - Dt);
 	CritMarker = FMath::Max(0.f, CritMarker - Dt);
@@ -1221,7 +1354,12 @@ void AXeniaCharacter::Tick(float Dt)
 		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, FMath::Lerp(bAiming() ? 300.f : 380.f, 165.f, A), Dt, 12.f);
 		Boom->SocketOffset = FMath::Lerp(FVector(0, 70, 60), FVector(0, 58, 66), A);
 		Boom->CameraLagSpeed = FMath::Lerp(16.f, 40.f, A);
-		Cam->SetFieldOfView(FMath::FInterpTo(Cam->FieldOfView, AimFov(), Dt, 14.f));
+		{
+			const float Punch = XeniaSettings::MotionAndShake() ? FovPunch * 2.5f : 0.f;
+			const float Base = FMath::FInterpTo(Cam->FieldOfView + FovPunchApplied, AimFov(), Dt, 14.f);
+			FovPunchApplied = Punch;
+			Cam->SetFieldOfView(Base - Punch);
+		}
 		FireCooldown -= Dt; DryT -= Dt; LocalReloadT = FMath::Max(0.f, LocalReloadT - Dt);
 		if (BoltT > 0.f) { BoltT -= Dt; if (BoltT <= 0.f) { PlayReloadCue(2); CamPunch = FMath::Max(CamPunch, 0.25f); } }
 		SincePendingT += Dt;
@@ -1256,9 +1394,9 @@ void AXeniaCharacter::Tick(float Dt)
 		SinceShot += Dt;
 		if (!bFiring) Spread = FMath::Max(0.f, Spread - Dt * 4.f);
 		// recover the camera kick once the trigger is released
-		if (IsPlayerControlled() && SinceShot > 0.12f && (KickPitch != 0.f || KickYaw != 0.f) && Controller)
+		if (IsPlayerControlled() && SinceShot > 0.08f && (KickPitch != 0.f || KickYaw != 0.f) && Controller)
 		{
-			const float K = FMath::Min(1.f, Dt * 9.f);
+			const float K = FMath::Min(1.f, Dt * 12.f);   // v0.12: crisper recovery
 			FRotator CR = Controller->GetControlRotation();
 			CR.Pitch -= KickPitch * K; CR.Yaw -= KickYaw * K;
 			Controller->SetControlRotation(CR);
@@ -2228,6 +2366,8 @@ void AXeniaCharacter::InitItems(const FXeniaLedger& E)
 	ProtectLeft = (!bProtectOff && PlaySeconds < Xenia::ProtectSeconds) ? Xenia::ProtectSeconds - PlaySeconds : 0.f;
 	EquippedUid = 0; HotSel = 0;
 	EquipSlot(0);
+	EnsureStarterAmmo(false);
+	XeniaBedrollSync(this);
 	UE_LOG(LogTemp, Log, TEXT("XeniaItems %s init inv=%d stash=%d pack=%d protect=%.0f"), *DisplayName(), Inv.FilterByPredicate([](const FXeniaItem& I) { return !I.IsEmpty(); }).Num(), Stash.Num(), PackSlots, ProtectLeft);
 }
 
@@ -2456,6 +2596,20 @@ void AXeniaCharacter::UseItemServer()
 	case Xenia::IT_Part:
 		ClientBaseMsg(TEXT("Fit weapon parts at the Weapon Bench"), false);
 		return;
+	case Xenia::IT_Bedroll:
+	{
+		// v0.12: your own respawn point
+		const float Yaw = GetControlRotation().Yaw;
+		FVector At = GetActorLocation() + FRotator(0, Yaw, 0).Vector() * 160.f;
+		FHitResult GH; FCollisionQueryParams Q(TEXT("BedGround"), false, this);
+		if (W->LineTraceSingleByChannel(GH, At + FVector(0, 0, 150), At - FVector(0, 0, 600), ECC_WorldStatic, Q)) At = GH.ImpactPoint;
+		else { ClientBaseMsg(TEXT("No ground there"), false); return; }
+		FString Why;
+		if (!AXeniaBedroll::Place(this, At, Yaw, Why)) { ClientBaseMsg(Why, false); return; }
+		ConsumeOne(this, HotSel, TEXT("use"));
+		ClientBaseMsg(TEXT("Sleeping Bag down: when you go down, you can come back here (pick it on the death screen)"), true);
+		return;
+	}
 	default:
 		if (Xenia::IsOreItem(H->Kind)) ClientBaseMsg(TEXT("Ore banks automatically when you walk onto your plot. You can also store it in a crate."), false);
 		return;

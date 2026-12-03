@@ -783,3 +783,104 @@ void AXeniaCharacter::ServerPortal_Implementation(AXeniaPortal* Portal)
 	const FString M = Portal->Start(this, bOk);
 	if (!M.IsEmpty()) ClientBaseMsg(M, bOk);
 }
+
+// ------------------------------------------------------------------ v0.12 Sleeping Bag (respawn point)
+AXeniaBedroll::AXeniaBedroll()
+{
+	bReplicates = true;
+	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
+	RootComponent = Body;
+	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Body->SetCanEverAffectNavigation(false);
+	Pillow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Pillow"));
+	Pillow->SetupAttachment(Body);
+	Pillow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AXeniaBedroll::BeginPlay()
+{
+	Super::BeginPlay();
+	if (AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this))
+	{
+		Body->SetStaticMesh(Hub->Cube);
+		Body->SetWorldScale3D(FVector(1.9f, 0.8f, 0.14f));
+		Body->SetMaterial(0, Solid(this, FLinearColor(0.16f, 0.2f, 0.14f)));
+		Pillow->SetStaticMesh(Hub->Cube);
+		Pillow->SetRelativeLocation(FVector(38.f, 0.f, 60.f));
+		Pillow->SetRelativeScale3D(FVector(0.22f, 0.8f, 1.2f));
+		Pillow->SetMaterial(0, Solid(this, FLinearColor(0.32f, 0.3f, 0.24f)));
+	}
+}
+
+void AXeniaBedroll::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME(AXeniaBedroll, OwnerName);
+}
+
+FString AXeniaBedroll::KeyOf(const AXeniaCharacter* C) { return !C ? FString() : (C->AccountId.IsEmpty() ? C->DisplayName() : C->AccountId); }
+
+AXeniaBedroll* AXeniaBedroll::Find(const UWorld* W, const FString& Id)
+{
+	if (!W || Id.IsEmpty()) return nullptr;
+	for (TActorIterator<AXeniaBedroll> It(const_cast<UWorld*>(W)); It; ++It) if (It->OwnerId == Id && !It->IsActorBeingDestroyed()) return *It;
+	return nullptr;
+}
+
+static void SyncBedroll(AXeniaCharacter* C, const AXeniaBedroll* B)
+{
+	if (!C) return;
+	C->bHasBedroll = B != nullptr;
+	C->BedrollAt = B ? B->GetActorLocation() : FVector::ZeroVector;
+	if (!B && C->SpawnPick == 2) C->SpawnPick = 0;
+}
+
+AXeniaBedroll* AXeniaBedroll::Place(AXeniaCharacter* By, const FVector& At, float Yaw, FString& Why)
+{
+	UWorld* W = By ? By->GetWorld() : nullptr;
+	if (!W) return nullptr;
+	if (Xenia::InSafeZone(At)) { Why = TEXT("The landing site is already a respawn point"); return nullptr; }
+	for (TActorIterator<AXeniaRocketPad> It(W); It; ++It) if (FVector::Dist2D(It->GetActorLocation(), At) < MinPadDist) { Why = TEXT("Too close to a rocket pad"); return nullptr; }
+	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(W)) if (Pl->WaterDepthAt(At + FVector(0, 0, 5.f)) > 30.f) { Why = TEXT("Not under water"); return nullptr; }
+	const FString Id = KeyOf(By);
+	if (AXeniaBedroll* Old = Find(W, Id)) Old->Destroy();
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AXeniaBedroll* B = W->SpawnActor<AXeniaBedroll>(AXeniaBedroll::StaticClass(), At + FVector(0, 0, 8.f), FRotator(0, Yaw, 0), SP);
+	if (!B) { Why = TEXT("No room there"); return nullptr; }
+	B->OwnerId = Id; B->OwnerName = By->DisplayName();
+	if (UXeniaSave* S = UXeniaSave::Get()) { S->Bedrolls.Add(Id, B->GetActorLocation()); UXeniaSave::MarkDirty(); }
+	SyncBedroll(By, B);
+	By->SpawnPick = 2;
+	UE_LOG(LogXeniaExtract, Log, TEXT("XeniaBedroll placed by=%s at=%s"), *By->DisplayName(), *B->GetActorLocation().ToCompactString());
+	return B;
+}
+
+void AXeniaBedroll::SpawnSaved(UWorld* W)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	if (!W || !S) return;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (const TPair<FString, FVector>& E : S->Bedrolls)
+		if (AXeniaBedroll* B = W->SpawnActor<AXeniaBedroll>(AXeniaBedroll::StaticClass(), E.Value, FRotator::ZeroRotator, SP)) { B->OwnerId = E.Key; B->OwnerName = TEXT("someone"); }
+	if (S->Bedrolls.Num()) UE_LOG(LogXeniaExtract, Log, TEXT("XeniaBedroll restored=%d"), S->Bedrolls.Num());
+}
+
+float AXeniaBedroll::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
+{
+	if (!HasAuthority() || Amount <= 0.f || IsActorBeingDestroyed()) return 0.f;
+	if (Xenia::InSafeZone(GetActorLocation())) return 0.f;
+	HP -= Amount;
+	AXeniaFX::Burst(GetWorld(), GetActorLocation() + FVector(0, 0, 30), FLinearColor(0.35f, 0.33f, 0.25f), 40.f, 0.3f, 6);
+	if (HP > 0.f) return Amount;
+	UE_LOG(LogXeniaExtract, Log, TEXT("XeniaBedroll destroyed owner=%s by=%s"), *OwnerName, *GetNameSafe(Causer));
+	if (UXeniaSave* S = UXeniaSave::Get()) { S->Bedrolls.Remove(OwnerId); UXeniaSave::MarkDirty(); }
+	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It)
+		if (AXeniaBedroll::KeyOf(*It) == OwnerId) { SyncBedroll(*It, nullptr); It->ClientBaseMsg(TEXT("Your Sleeping Bag was destroyed"), false); }
+	Destroy();
+	return Amount;
+}
+
+// called by the character when it joins or respawns
+void XeniaBedrollSync(AXeniaCharacter* C) { if (C && C->HasAuthority()) SyncBedroll(C, AXeniaBedroll::Find(C->GetWorld(), AXeniaBedroll::KeyOf(C))); }

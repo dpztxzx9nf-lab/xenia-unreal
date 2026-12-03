@@ -64,9 +64,9 @@ void AXeniaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	const FString M = UGameplayStatics::ParseOption(Options, TEXT("mode"));
-	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
+	const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaBaseTest")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
 	bRange = UGameplayStatics::ParseOption(Options, TEXT("range")) == TEXT("1") || FParse::Param(FCommandLine::Get(), TEXT("XeniaRange"));
-	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test"))) && !Xenia::IsServerProcess();
+	bQuietTest = (FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV06Verify")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV09Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV10Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test"))) && !Xenia::IsServerProcess();
 	if (M == TEXT("solo")) Mode = EXeniaMode::Solo;
 	else if (M == TEXT("coop")) Mode = EXeniaMode::Coop;
 	else Mode = bTest ? EXeniaMode::Solo : EXeniaMode::Menu;
@@ -244,7 +244,7 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 			const AXeniaPlayerController* XPC = Cast<AXeniaPlayerController>(NewPlayer);
 			if (AXeniaCharacter* Ch = Cast<AXeniaCharacter>(NewPlayer->GetPawn()); Ch && XPC && !XPC->AccountId.IsEmpty() && !Ch->bServerLedger) Ch->LoadLedger(XPC->AccountId, XPC->AccountName);
 			GS->AddFeed(FString::Printf(TEXT("%s landed"), XPC && !XPC->AccountName.IsEmpty() ? *XPC->AccountName : TEXT("A player")));
-			if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->ShowAwayNews();
+			if (AXeniaCharacter* Ch = Cast<AXeniaCharacter>(NewPlayer->GetPawn()); Ch && XPC) SendRaidNews(Ch, XPC->AccountId);
 		}
 		else if (GS->Humans > 1) GS->AddFeed(TEXT("A second player joined"));
 	}
@@ -255,7 +255,11 @@ void AXeniaGameMode::PostLogin(APlayerController* NewPlayer)
 void AXeniaGameMode::Logout(AController* Exiting)
 {
 	AXeniaCharacter* Leaver = Exiting ? Cast<AXeniaCharacter>(Exiting->GetPawn()) : nullptr;
-	if (Leaver && bServerWorld) { Leaver->WriteLedger(); UXeniaSave::Store(); }
+	if (Leaver && bServerWorld)
+	{
+		if (const AXeniaPlayerController* LPC = Cast<AXeniaPlayerController>(Exiting); LPC && !LPC->AccountId.IsEmpty()) UXeniaSave::Get()->LastSeen.Add(LPC->AccountId, FDateTime::UtcNow().ToUnixTimestamp());
+		Leaver->WriteLedger(); UXeniaSave::Store();
+	}
 	const FString Who = Leaver ? Leaver->DisplayName() : FString(TEXT("The other player"));
 	Super::Logout(Exiting);
 	if (AXeniaGameState* GS = XGS())
@@ -279,6 +283,21 @@ void AXeniaGameMode::OnCharacterKilled(AXeniaCharacter* Victim, AActor* Causer)
 	{
 		GS->AddFeed(FString::Printf(TEXT("%s was downed"), *Victim->DisplayName()));
 	}
+}
+
+// v0.12 raid alerts: the raids since this account was last online (first visit: the last day's), then mark them seen
+void AXeniaGameMode::SendRaidNews(AXeniaCharacter* Ch, const FString& Acct)
+{
+	UXeniaSave* S = UXeniaSave::Get();
+	if (!Ch || !S || Acct.IsEmpty()) return;
+	const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
+	const int64* Seen = S->LastSeen.Find(Acct);
+	const int64 Since = Seen ? *Seen : Now - 86400;
+	TArray<int64> U; TArray<uint8> H; TArray<int32> Br, St;
+	for (const FXeniaRaidNews& R : S->RaidNews) if (R.Utc > Since) { U.Add(R.Utc); H.Add(R.Held); Br.Add(R.Broken); St.Add(R.Stolen); }
+	S->LastSeen.Add(Acct, Now);
+	UE_LOG(LogXenia, Log, TEXT("XeniaRaidAlert acct=%s raids=%d"), *Acct, U.Num());
+	if (U.Num()) Ch->ClientRaidAlert(U, H, Br, St);
 }
 
 void AXeniaGameMode::RespawnSpot(AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw)
@@ -372,7 +391,7 @@ void AXeniaGameMode::StartPlay()
 		GS->Humans = HumanCount();
 		GS->bRange = bRange && !bServerWorld;
 		GS->ServerVersion = XeniaUpdate::MyVersion();   // v0.8.1: clients on an older build update themselves
-		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")));
+		GS->bPvP = !bRange && (bServerWorld || FParse::Param(FCommandLine::Get(), TEXT("XeniaPvP")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV07Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV08Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV11Test")) || FParse::Param(FCommandLine::Get(), TEXT("XeniaV12Test")));
 	}
 	SpawnPlanet();
 	// ore nodes in a loose ring around the landing site, plus a few farther out
@@ -425,6 +444,7 @@ void AXeniaGameMode::SpawnLootRun()
 {
 	UWorld* W = GetWorld();
 	if (!W || AXeniaVault::Get(W)) return;
+	AXeniaBedroll::SpawnSaved(W);   // v0.12: every player's Sleeping Bag, where they left it
 	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	auto Ground = [&](const FVector2D& XY) { float Z = 0.f; const FVector D = XeniaHaul::DrySpot(W, XY, Z); FVector G; if (GroundAt(FVector2D(D.X, D.Y), G)) return G; return D; };
 	for (int32 i = 0; i < AXeniaRocketPad::NumPads; ++i)

@@ -267,6 +267,16 @@ def item_part():
     finish(img, "item_part")
 
 
+def item_bedroll():
+    # v0.12 sleeping bag: a rolled olive bag with a pillow and straps
+    img = canvas(); d = ImageDraw.Draw(img)
+    rect(d, 36, 96, 220, 176, fill=(120, 140, 84, 255), r=34)
+    rect(d, 40, 104, 92, 168, fill=(196, 190, 160, 255), r=20)
+    for x in (128, 178):
+        d.line([S(x), S(92), S(x), S(180)], fill=DARK, width=S(6))
+    finish(img, "item_bedroll")
+
+
 def ore(name, col):
     img = canvas(); d = ImageDraw.Draw(img)
     c = tuple(col) + (255,)
@@ -282,7 +292,7 @@ def main():
     for f in (gun_rifle, gun_scatter, gun_longshot, gun_wasp, gun_arc, gun_thumper,
               ammo_light, ammo_heavy, ammo_shells, ammo_cells, ammo_rockets,
               item_medkit, item_stim, item_shield, item_grenade, item_cover,
-              item_smoke, item_mine, item_turret, item_part):
+              item_smoke, item_mine, item_turret, item_part, item_bedroll):
         f()
     ore("ore_ferrite", (150, 150, 160))
     ore("ore_cobaltine", (60, 120, 230))

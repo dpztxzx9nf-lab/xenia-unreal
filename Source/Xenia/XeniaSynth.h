@@ -7,7 +7,8 @@ class USoundBase; class UAudioComponent; class USoundAttenuation; class AActor;
 // played through a fresh USoundWaveProcedural; loops (rocket engines, portal hum) refill from a seamless buffer.
 namespace XeniaSynth
 {
-	enum ESfx : uint8 { Ding, ShieldCrack, KillThump, Rattle, BootBeep, Liftoff, PortalOpen, TrapClick, TurretShot, SmokePop, NumSfx };
+	enum ESfx : uint8 { Ding, ShieldCrack, KillThump, Rattle, BootBeep, Liftoff, PortalOpen, TrapClick, TurretShot, SmokePop,
+		ShotCrack, ShotTail, ShotMech, HitStone, HitMetal, HitDirt, HitWater, HitFlesh, NumSfx };   // v0.12 gun feel: shot layers + surface impacts
 	enum ELoop : uint8 { EngineRoar, PortalHum, NumLoops };
 
 	XENIA_API const TArray<int16>& Pcm(int32 Sfx);          // rendered once (22050 Hz mono)

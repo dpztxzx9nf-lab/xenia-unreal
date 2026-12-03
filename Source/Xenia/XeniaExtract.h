@@ -186,3 +186,29 @@ private:
 	UPROPERTY() TObjectPtr<UAudioComponent> Hum;
 	UFUNCTION(NetMulticast, Unreliable) void MulticastOpen(FVector_NetQuantize At);
 };
+
+// v0.12 A Sleeping Bag: your own respawn point out in the world. One per player (placing a new one moves it). Anyone can
+// shoot it to pieces in PvP. Saved on the server, so it is still there after a restart.
+UCLASS()
+class XENIA_API AXeniaBedroll : public AActor
+{
+	GENERATED_BODY()
+public:
+	AXeniaBedroll();
+	virtual void BeginPlay() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
+	UPROPERTY(Replicated) FString OwnerName;
+	FString OwnerId;                                  // server: account id (or name on a listen game)
+	float HP = 80.f;
+	static AXeniaBedroll* Find(const UWorld* W, const FString& Id);
+	static AXeniaBedroll* Place(AXeniaCharacter* By, const FVector& At, float Yaw, FString& Why);   // server
+	static void SpawnSaved(UWorld* W);                // server start: put every saved bag back
+	static FString KeyOf(const AXeniaCharacter* C);
+	static constexpr float MinPadDist = 5000.f;       // not on a rocket pad (no spawn-camping a launch)
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Body;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Pillow;
+};
+
+XENIA_API void XeniaBedrollSync(AXeniaCharacter* C);   // v0.12 server: refresh a player's bag marker (join / respawn)

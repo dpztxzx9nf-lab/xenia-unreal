@@ -81,7 +81,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
   net.ps1 -HostArgs "-XeniaBaseTest" -ShotAt "40,70,100,140" for co-op (host waits up to 75 s for the client).
 - Turrets skip Rattlers of a camp that is still asleep: shooting a wandering member woke Shelf Camp (~35 m away) and its
   Alpha hunted the player at the base. Turrets defend; they don't start fights.
-- Packaged verification: ship4 runs menu, camp, cave, base (fresh XeniaProfile_Test.sav) and duel. shiptests.ps1 -Only base,duel
+- Packaged verification (old, v0.3): ship4 (removed in v0.12) ran menu, camp, cave, base (fresh XeniaProfile_Test.sav) and duel. shiptests.ps1 -Only base,duel
   reruns the packaged tests without repackaging.
 
 ## Death bag + raids release (Dec 2, 2026)
@@ -99,7 +99,7 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Bag saved on quit: owner's save keeps BagOre/BagGuns/BagLoc/BagLeft (updated every 2 s); restored by TickLocal once the base actor exists; server destroys a departed client's bag (it's on their PC).
 - Balance: first raid x0.7 raiders and 2 waves below tier 3. Burst core sphere capped at 45 cm (all "pink/flat disc" artifacts: spitter acid, rattler death, ore crack).
 - Join: ProjectVersion 0.3.0 (Config/DefaultGame.ini) -> mismatched builds fail with a clear message; IpNetDriver InitialConnectTimeout=20; plain-English errors (OnNetFail); join box accepts a pasted invite message; Tailscale (100.64/10) address shown; firewall rule "Xenia game" check (netsh show) + ALLOW XENIA (elevated .bat); hosting banner with addresses while alone.
-- Handoff: ship5.ps1 builds the <install dir> install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.
+- Handoff (old, v0.3): ship5.ps1 (removed in v0.12; use Tools/laptop-scripts/ship.ps1) built the <install dir> install + handoff-out\Xenia-v0.3.zip (no .pdb, with guide, firewall .bat, checklist). Tests: -XeniaJoinTest=10.255.255.1 (timeout message), raid test now also checks the Tut chain, -XeniaBagQuit + basetest -Keep checks the bag restore.
 
 ## v0.4 work (Dec 2, 2026, written on the box, NOT yet compiled)
 - Crash-safe save (XeniaSave.cpp): memory -> .tmp -> keep .bak -> move over; Get() recovers from .bak.
