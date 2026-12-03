@@ -37,6 +37,10 @@ public:
 
 	UTexture2D* GetMapTexture();
 	void TickMapBuild();
+	// v0.13+: the whole-world map (10 x 10 km, regions and sea), built from the planet maths a few rows a frame
+	UTexture2D* GetWorldMapTexture();
+	void TickWorldMapBuild();
+	bool bWorldMap = false;   // the open map shows the whole world (M cycles: local -> world -> closed)
 	EXeniaMode CurrentMode() const;
 
 	bool bMapOpen = false;
@@ -47,7 +51,7 @@ private:
 	void OpenMenu(bool bPause);
 	void CloseMenu();
 	void TogglePause();
-	void ToggleMap() { bMapOpen = !bMapOpen; }
+	void ToggleMap();
 	void ScoresDown() { bScores = true; } void ScoresUp() { bScores = false; }
 	void ToggleInventory();
 	uint32 InvSeen = 0; float InvMenuT = 0.f;
@@ -60,7 +64,11 @@ private:
 	TSharedPtr<class SWidget> MenuHost;
 	UPROPERTY() TObjectPtr<UTexture2D> MapTex;
 	TArray<float> MapHgt;
-	int32 MapBuildRow = -1;   // -1 idle, 0..N building, N done and waiting to upload
+	int32 MapBuildRow = -1;
+	UPROPERTY() TObjectPtr<UTexture2D> WorldMapTex;
+	TArray<FColor> WorldPx;
+	int32 WorldBuildRow = -1;
+	static constexpr int32 WorldMapRes = 256;   // -1 idle, 0..N building, N done and waiting to upload
 	static constexpr int32 MapRes = 96;   // v0.10: 96^2 traces, built a few rows per tick (was a 192^2 hitch)
 	UPROPERTY() TObjectPtr<class ACameraActor> ShowCam;
 	UPROPERTY() TObjectPtr<class AXeniaCharacter> Preview;

@@ -185,6 +185,14 @@ public:
 	int32 FocusType = -1;                          // XeniaBase piece type, or 100 = loot capsule
 	float FocusScanT = 0.f, LastHurtT = -100.f;
 	void TickFocus(float Dt);
+	// --- v0.14 vehicles: riding a Dune Buggy (XeniaBuggy.cpp drives it; the character just sits in it)
+	UPROPERTY(ReplicatedUsing = OnRep_Vehicle) TObjectPtr<class AXeniaBuggy> Vehicle;
+	UFUNCTION() void OnRep_Vehicle();
+	void SetVehicle(class AXeniaBuggy* B);   // server
+	void ApplyVehicleState();               // both sides: seat in / step out
+	UFUNCTION(Server, Reliable) void ServerBuggyUse(class AXeniaBuggy* B);   // null = get out
+	UFUNCTION(Server, Reliable) void ServerTestTeleport(FVector To);         // only on a host started with -XeniaNetTestHost
+	void TickDriving(float Dt);
 	bool TryUse();                                 // E pressed: open what you're looking at (false = nothing there)
 	FString UsePrompt() const;
 	UPROPERTY(ReplicatedUsing = OnRep_Attach) uint8 CurAttach = 0;   // attachment on the gun in hand
@@ -358,7 +366,7 @@ private:
 	float TutT = 0.f, BagSaveT = 0.f; bool bBagRestoreSent = false;
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
 	void Move(float F, float R); void LookX(float V); void LookY(float V);
-	void FireDown() { if (bBuild) { PlaceNow(); return; } if (!HoldingGun()) { UseHeld(); return; } bFiring = true; }
+	void FireDown() { if (Vehicle) return; if (bBuild) { PlaceNow(); return; } if (!HoldingGun()) { UseHeld(); return; } bFiring = true; }
 	void AdsDown() { if (XeniaSettings::AdsToggle()) SetAds(!bAds); else { bAdsHeld = true; SetAds(true); } }
 	void AdsUp() { if (!XeniaSettings::AdsToggle()) { bAdsHeld = false; SetAds(false); } }
 	void ReloadDown() { if (!bBuild) StartReload(); }
@@ -374,7 +382,7 @@ private:
 	UPROPERTY() TObjectPtr<class AXeniaGhost> Ghost;
 	float PlaceCd = 0.f;
 	void FireUp() { bFiring = false; }
-	void BeamDown() { if (TryUse()) return; bBeam = true; }
+	void BeamDown() { if (TryUse()) return; if (Vehicle) return; bBeam = true; }
 	void BeamUp() { bBeam = false; }
 	void SprintDown() { if (XeniaSettings::SprintToggle()) bSprint = !bSprint; else bSprint = true; }
 	void SprintUp() { if (!XeniaSettings::SprintToggle()) bSprint = false; }

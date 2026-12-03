@@ -1,4 +1,4 @@
-HOW TO PLAY XENIA  (version 0.13)
+HOW TO PLAY XENIA  (version 0.14)
 ================================
 
 Everybody plays in the same always-on world on the Xenia server.
@@ -91,6 +91,12 @@ There is nothing to host and nothing to set up.
    - THE NEW WORLD (v0.13): walk out past the landing rim. Eight regions,
      each with its own look, a sea with islands, a ruin and richer ore in
      every region. The map (M) says which way each region is and how far.
+   - DUNE BUGGIES (v0.14): four are parked next to the landing site and one
+     at every region's ruin. Walk up and press E to get in. WASD drives,
+     Space is the handbrake, E gets you out. They float (slowly) on the sea
+     and knock down Rattlers you ram. The whole-world map shows where they are.
+   - WORLD MAP (v0.14): M shows the area around you; press M again for the
+     whole world with every region, ruin, rich ore field, buggy and your base.
    - OUT OF AMMO (v0.13): press reload with an empty gun for a small
      emergency supply (every 2 minutes). Raid waves top up defenders.
    - SLEEPING BAG (v0.12): craft it at a Workbench and put it down out in the

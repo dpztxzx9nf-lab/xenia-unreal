@@ -14,6 +14,10 @@
 #include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
+#include "XeniaAssetHub.h"
+#include "XeniaPlanet.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "Styling/CoreStyle.h"
@@ -76,45 +80,99 @@ void ApplyWorldLook(UWorld* W)
 	static TWeakObjectPtr<UWorld> Done;
 	if (!W || Done.Get() == W) return;
 	Done = W;
-	// v0.13 art pass: a dark, muted, real-world desert. Neutral sun, grey-blue haze instead of orange dust,
-	// a plain sky, no purple shadows and no ink outlines. Only light, loot and danger glow.
+	// v0.14 look (Brock's pick): the simple, flat-shaded, bold-coloured world from before v0.13, plus thick black ink
+	// outlines, a saturated warm desert, a bright teal sea and a bright blue comic sky with big puffy clouds.
 	for (TActorIterator<ADirectionalLight> It(W); It; ++It)
 		if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
-			Sun->SetLightColor(FLinearColor(1.f, 0.94f, 0.86f));
-			Sun->SetIntensity(FMath::Min(Sun->Intensity, 7.f));
-			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.08f); Sun->SetBloomThreshold(5.f);
+			Sun->SetLightColor(FLinearColor(1.f, 0.9f, 0.76f));
+			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.1f); Sun->SetBloomThreshold(4.f);
 			break;
 		}
 	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
 		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
 		{
-			// v0.13 the new world: thin enough to see the far ridges as dark silhouettes, thick enough to grey the horizon
-			Fog->SetFogDensity(0.0045f);
-			Fog->SetFogHeightFalloff(0.22f);
-			Fog->SetFogMaxOpacity(0.92f);
-			Fog->SetFogInscatteringColor(FLinearColor(0.2f, 0.215f, 0.235f));
-			Fog->SetDirectionalInscatteringExponent(9.f);
-			Fog->SetDirectionalInscatteringColor(FLinearColor(0.42f, 0.36f, 0.3f));
-			Fog->SetStartDistance(1500.f);
-			Fog->SetVolumetricFog(XeniaSettings::Quality() >= 3);   // Epic only: it costs GPU time
+			// thin blue air: far ridges go a little blue, the sky stays clear
+			Fog->SetFogDensity(0.0028f);
+			Fog->SetFogHeightFalloff(0.2f);
+			Fog->SetFogMaxOpacity(0.8f);
+			Fog->SetFogInscatteringColor(FLinearColor(0.32f, 0.5f, 0.78f));
+			Fog->SetDirectionalInscatteringExponent(8.f);
+			Fog->SetDirectionalInscatteringColor(FLinearColor(0.85f, 0.62f, 0.38f));
+			Fog->SetStartDistance(3000.f);
+			Fog->SetVolumetricFog(false);
 			break;
 		}
 	for (TActorIterator<ASkyLight> It(W); It; ++It)
-		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.88f, 0.9f, 0.95f)); Sky->SetIntensity(FMath::Min(Sky->Intensity, 0.75f)); break; }
+		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.85f, 0.9f, 1.f)); break; }
 	for (TObjectIterator<USkyAtmosphereComponent> It; It; ++It)
-		if (It->GetWorld() == W) { It->SetSkyLuminanceFactor(FLinearColor(0.85f, 0.86f, 0.9f)); It->SetMieScatteringScale(0.012f); }
+		if (It->GetWorld() == W) { It->SetSkyLuminanceFactor(FLinearColor(1.05f, 1.15f, 1.35f)); It->SetMieScatteringScale(0.003f); It->SetRayleighScatteringScale(0.045f); }
+	UMaterialInterface* Ink = LookMat(TEXT("M_XInk"));
+	if (!Ink) Ink = LookMat(TEXT("M_XOutline"));
 	for (TActorIterator<APostProcessVolume> It(W); It; ++It)
 	{
 		FPostProcessSettings& S = It->Settings;
-		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(0.86f, 0.86f, 0.86f, 1.f);
-		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.05f, 1.05f, 1.05f, 1.f);
-		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(0.98f, 0.99f, 1.02f, 1.f);
-		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(0.9f, 0.9f, 0.9f, 1.f);
-		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.02f, 1.f, 0.97f, 1.f);
-		S.WeightedBlendables.Array.Reset();   // the stylised ink outline is gone
+		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.18f, 1.15f, 1.18f, 1.f);
+		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.1f, 1.1f, 1.1f, 1.f);
+		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(0.95f, 0.93f, 1.05f, 1.f);
+		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(1.15f, 1.15f, 1.15f, 1.f);
+		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f);
+		S.WeightedBlendables.Array.Reset();
+		if (Ink) S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Ink));
 	}
-	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.13 muted)"));
+	SpawnClouds(W);
+	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.14 comic) ink=%s"), *GetNameSafe(Ink));
+}
+
+void SpawnClouds(UWorld* W)
+{
+	// big, puffy, flat-lit comic clouds: clusters of squashed spheres a few km up, out to 35 km. The ink pass outlines them.
+	if (!W || W->GetNetMode() == NM_DedicatedServer) return;
+	for (TActorIterator<AActor> It(W); It; ++It) if (It->Tags.Contains(TEXT("XeniaClouds"))) return;
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(W);
+	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+	if (!Hub || !Hub->Sphere || !Hub->ColorMat) return;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* A = W->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SP);
+	if (!A) return;
+	A->Tags.Add(TEXT("XeniaClouds"));
+	USceneComponent* Root = NewObject<USceneComponent>(A); A->SetRootComponent(Root); Root->RegisterComponent();
+	UMaterialInstanceDynamic* White = UMaterialInstanceDynamic::Create(Hub->ColorMat, A);
+	White->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.97f, 0.97f, 1.f));
+	White->SetScalarParameterValue(TEXT("Glow"), 0.35f);
+	UMaterialInstanceDynamic* Belly = UMaterialInstanceDynamic::Create(Hub->ColorMat, A);
+	Belly->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.86f, 0.89f, 0.98f));
+	Belly->SetScalarParameterValue(TEXT("Glow"), 0.45f);
+	FRandomStream R(1407);
+	int32 Puffs = 0;
+	for (int32 c = 0; c < 56; ++c)
+	{
+		const float Ang = R.FRandRange(0.f, 2.f * PI), Dist = FMath::Sqrt(R.FRandRange(0.06f, 1.f)) * 1600000.f;
+		const FVector2D XY(FMath::Cos(Ang) * Dist, FMath::Sin(Ang) * Dist);
+		const float Up = R.FRandRange(160000.f, 260000.f);
+		const FVector C(XY.X, XY.Y, (Pl ? Pl->SeaZ(XY.X, XY.Y) : 0.f) + Up);
+		const float Size = R.FRandRange(1.3f, 2.6f);
+		const float Yaw = R.FRandRange(0.f, 360.f);
+		const FQuat Q = FRotator(0, Yaw, 0).Quaternion();
+		// a wide flat belly, then a row of rounded heads on top
+		auto Puff = [&](const FVector& Off, const FVector& Scale, UMaterialInterface* M)
+		{
+			UStaticMeshComponent* P = NewObject<UStaticMeshComponent>(A);
+			P->SetupAttachment(Root); P->SetStaticMesh(Hub->Sphere); P->SetMaterial(0, M);
+			P->SetWorldLocation(C + Q.RotateVector(Off * Size)); P->SetWorldScale3D(Scale * Size);
+			P->SetCollisionEnabled(ECollisionEnabled::NoCollision); P->SetCastShadow(false); P->SetCanEverAffectNavigation(false);
+			P->RegisterComponent(); ++Puffs;
+		};
+		Puff(FVector(0, 0, 0), FVector(900.f, 420.f, 150.f), Belly);
+		const int32 Heads = R.RandRange(3, 6);
+		for (int32 h = 0; h < Heads; ++h)
+		{
+			const float X = (h - (Heads - 1) * 0.5f) * 26000.f + R.FRandRange(-6000.f, 6000.f);
+			const float S = R.FRandRange(260.f, 480.f) * (1.f - 0.35f * FMath::Abs(h - (Heads - 1) * 0.5f) / Heads);
+			Puff(FVector(X, R.FRandRange(-8000.f, 8000.f), S * 30.f), FVector(S, S * 0.9f, S * 0.75f), White);
+		}
+	}
+	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel clouds clusters=56 puffs=%d"), Puffs);
 }
 
 void ApplyCameraPost(UCameraComponent* Cam)
@@ -124,7 +182,7 @@ void ApplyCameraPost(UCameraComponent* Cam)
 	P.bOverride_BloomIntensity = true; P.BloomIntensity = 0.85f;
 	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.38f;
 	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.07f, 1.07f, 1.07f, 1.f);
-	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(0.88f, 0.88f, 0.88f, 1.f);   // v0.11: a muted, real world; only light, loot and danger glow
+	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(1.05f, 1.05f, 1.05f, 1.f);   // v0.14: bold comic colours
 	P.bOverride_ColorGainShadows = true; P.ColorGainShadows = FVector4(0.95f, 0.98f, 1.05f, 1.f);    // cool shadows
 	P.bOverride_ColorGainHighlights = true; P.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f); // warm highlights
 	P.bOverride_WhiteTemp = true; P.WhiteTemp = 6200.f;

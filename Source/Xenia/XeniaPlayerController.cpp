@@ -8,6 +8,8 @@
 #include "XeniaV11Test.h"
 #include "XeniaV12Test.h"
 #include "XeniaV13Test.h"
+#include "XeniaV14Test.h"
+#include "XeniaWorld.h"
 #include "XeniaPlanet.h"
 #include "XeniaRange.h"
 #include "XeniaAccount.h"
@@ -148,6 +150,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaV08Test::MaybeStart(this);   // -XeniaV08Test: real items, protection, capsule, crate + bench, admin
 	AXeniaV09Test::MaybeStart(this);   // -XeniaV09Test: digging, ore items, hostnames
 	AXeniaV10Test::MaybeStart(this);
+	AXeniaV14Test::MaybeStart(this);   // -XeniaV14Test: world map, white salt, Dune Buggies
 	AXeniaV13Test::MaybeStart(this);   // -XeniaV13Test: the art pass (materials, grade, base parts; -XeniaShots for screenshots)
 	AXeniaV12Test::MaybeStart(this);   // -XeniaV12Test: Sleeping Bag, respawn choice, starter ammo, raid alerts, gun feel, grounded pieces
 	AXeniaV11Test::MaybeStart(this);   // -XeniaV11Test: the loot run, traps, parts, hit info, dark, updater runner   // -XeniaV10Test: planet, ocean, first-hour places
@@ -323,6 +326,70 @@ void AXeniaPlayerController::TickShowcase(float Dt)
 
 // ---------------------------------------------------------------- map texture
 
+void AXeniaPlayerController::ToggleMap()
+{
+	// v0.14: M cycles the map: closed -> (local basin, or the world map when you're out past the rim) -> world -> closed
+	const APawn* Pw = GetPawn();
+	const bool bOut = Pw && (FMath::Abs(Pw->GetActorLocation().X) > 15000.f || FMath::Abs(Pw->GetActorLocation().Y) > 15000.f);
+	if (!bMapOpen) { bMapOpen = true; bWorldMap = bOut; }
+	else if (!bWorldMap) bWorldMap = true;
+	else { bMapOpen = false; bWorldMap = false; }
+	if (bMapOpen && bWorldMap) GetWorldMapTexture();
+}
+
+UTexture2D* AXeniaPlayerController::GetWorldMapTexture()
+{
+	if (WorldMapTex) return WorldMapTex;
+	if (WorldBuildRow < 0) { WorldPx.SetNumUninitialized(WorldMapRes * WorldMapRes); WorldBuildRow = 0; }
+	return nullptr;
+}
+
+void AXeniaPlayerController::TickWorldMapBuild()
+{
+	if (WorldMapTex || WorldBuildRow < 0 || !GetWorld()) return;
+	const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
+	if (!Pl) return;
+	const int32 N = WorldMapRes;
+	const float Half = Xenia::WorldMapHalf, Step = 2.f * Half / (N - 1);
+	const FVector L = FVector(0.55f, -0.45f, 0.7f).GetSafeNormal();
+	const int32 R1 = FMath::Min(N, WorldBuildRow + 24);
+	for (int32 r = WorldBuildRow; r < R1; ++r)
+		for (int32 c = 0; c < N; ++c)
+		{
+			// rows run north (+X) to south, columns west (-Y) to east, like the local map
+			const float X = Half - r * Step, Y = -Half + c * Step;
+			const float Z = Pl->LandZ(X, Y), Sea = Pl->SeaZ(X, Y);
+			FLinearColor Col;
+			if (Z < Sea)
+				Col = FMath::Lerp(FLinearColor(0.2f, 0.75f, 0.8f), FLinearColor(0.03f, 0.35f, 0.45f), FMath::Clamp((Sea - Z) / 2500.f, 0.f, 1.f));
+			else
+			{
+				const FLinearColor P = XeniaWorld::Palette(X, Y);
+				Col = (P.R + P.G + P.B) * 0.5f > 1.1f ? FLinearColor(0.92f, 0.93f, 0.95f) : FLinearColor(FMath::Min(1.f, P.R * 1.5f), FMath::Min(1.f, P.G * 1.5f), FMath::Min(1.f, P.B * 1.5f));
+				const float E = Step;
+				const float Gx = (Pl->LandZ(X + E, Y) - Pl->LandZ(X - E, Y)) / (2.f * E), Gy = (Pl->LandZ(X, Y + E) - Pl->LandZ(X, Y - E)) / (2.f * E);
+				const float Shade = FMath::Clamp(FVector::DotProduct(FVector(-Gx, -Gy, 1.f).GetSafeNormal(), L), 0.f, 1.f);
+				Col *= 0.45f + 0.8f * Shade;
+				if (Z < Sea + 120.f) Col = FMath::Lerp(Col, FLinearColor(0.85f, 0.78f, 0.6f), 0.5f);   // beaches
+			}
+			if (FMath::Abs(X) < 15000.f && FMath::Abs(Y) < 15000.f) Col = FMath::Lerp(Col, FLinearColor(1.f, 0.85f, 0.5f), 0.35f);   // the landing basin
+			Col.A = 1.f;
+			WorldPx[r * N + c] = Col.ToFColor(true);
+		}
+	WorldBuildRow = R1;
+	if (WorldBuildRow < N) return;
+	WorldMapTex = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8);
+	WorldMapTex->SRGB = true;
+	WorldMapTex->Filter = TF_Bilinear;
+	FTexture2DMipMap& Mip = WorldMapTex->GetPlatformData()->Mips[0];
+	void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, WorldPx.GetData(), N * N * sizeof(FColor));
+	Mip.BulkData.Unlock();
+	WorldMapTex->UpdateResource();
+	WorldPx.Empty();
+	UE_LOG(LogTemp, Log, TEXT("XeniaMap world built %dx%d half_m=%.0f"), N, N, Half / 100.f);
+}
+
 UTexture2D* AXeniaPlayerController::GetMapTexture()
 {
 	if (MapTex) return MapTex;
@@ -403,6 +470,7 @@ void AXeniaPlayerController::PlayerTick(float Dt)
 	Super::PlayerTick(Dt);
 	if (!IsLocalController() || Xenia::IsServerProcess()) return;
 	TickMapBuild();
+	TickWorldMapBuild();
 	if (MapBuildRow < 0 && GetWorld() && GetWorld()->GetTimeSeconds() > 1.5f) { MapHgt.SetNumZeroed(MapRes * MapRes); MapBuildRow = 0; }
 	UXeniaSave::FlushIfDirty(Dt);
 	if (GetNetMode() == NM_Client)

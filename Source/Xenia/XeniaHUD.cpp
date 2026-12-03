@@ -1,5 +1,7 @@
 #include "XeniaHUD.h"
 #include "XeniaWorld.h"
+#include "XeniaPOI.h"
+#include "XeniaBuggy.h"
 #include "XeniaExtract.h"
 #include "XeniaIcons.h"
 #include "Engine/Texture2D.h"
@@ -193,6 +195,14 @@ void AXeniaHUD::DrawHUD()
 		// v0.10 E-to-use: what you're looking at
 		const FString Use = P->UsePrompt();
 		if (!Use.IsEmpty()) DrawCentered(Use, CY + 64 * S, Med, S * 1.05f, FLinearColor(1.f, 0.85f, 0.35f, 0.98f));
+		if (const AXeniaBuggy* Bg = P->Vehicle)
+		{
+			// v0.14 driving: a big speedometer
+			const FString Sp = FString::Printf(TEXT("%.0f"), Bg->SpeedKmh());
+			float SpW, SpH; GetTextSize(Sp, SpW, SpH, Big, S * 1.4f);
+			DrawText(Sp, FLinearColor(1.f, 0.85f, 0.35f), Canvas->ClipX * 0.5f - SpW * 0.5f, Canvas->ClipY - 250 * S, Big, S * 1.4f);
+			DrawCentered(Bg->IsFloating() ? TEXT("KM/H  -  AFLOAT") : TEXT("KM/H"), Canvas->ClipY - 250 * S + SpH + 2 * S, Med, S * 0.85f, FLinearColor(1, 1, 1, 0.8f));
+		}
 		if (P->ItemUseT > 0.f && P->ItemUseDur > 0.f)
 		{
 			const float F2 = 1.f - P->ItemUseT / P->ItemUseDur;
@@ -513,6 +523,7 @@ void AXeniaHUD::DrawHurtArrow(AXeniaCharacter* P, float S)
 void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 {
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
+	if (PC && PC->bWorldMap) { DrawWorldMap(P, S); return; }
 	UTexture2D* Tex = PC ? PC->GetMapTexture() : nullptr;
 	if (!Tex) return;
 	const float Sz = 760 * S, X0 = Canvas->ClipX * 0.5f - Sz * 0.5f, Y0 = Canvas->ClipY * 0.5f - Sz * 0.5f;
@@ -631,7 +642,7 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		DrawLine(Tip.X, Tip.Y, A.X, A.Y, C, 3 * S); DrawLine(Tip.X, Tip.Y, B.X, B.Y, C, 3 * S); DrawLine(A.X, A.Y, B.X, B.Y, C, 3 * S);
 		if (!bMe) DrawText(It->DisplayName(), C, M.X + 10 * S, M.Y - 8 * S, Med, S);
 	}
-	DrawText(TEXT("MAP  (M to close)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
+	DrawText(TEXT("MAP  (M: world map)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
 	// v0.13: the map shows the landing basin; the wider world is listed by direction and distance
 	{
 		const FVector Me = P->GetActorLocation();
@@ -651,6 +662,73 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		}
 		if (!Line.IsEmpty()) DrawText(Line, FLinearColor(0.85f, 0.85f, 0.9f), X0, Yl, Med, S * 0.85f);
 	}
+}
+
+// v0.14: the whole world (10 x 10 km): regions, sea, region ruins, richer ore, your base and you
+void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
+{
+	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
+	UFont* Med = XeniaFeel::HudFont(GEngine->GetMediumFont());
+	DrawRect(FLinearColor(0, 0, 0, 0.6f), 0, 0, Canvas->ClipX, Canvas->ClipY);
+	UTexture2D* Tex = PC ? PC->GetWorldMapTexture() : nullptr;
+	const float Sz = FMath::Min(800 * S, Canvas->ClipY - 150 * S), X0 = Canvas->ClipX * 0.5f - Sz * 0.5f, Y0 = Canvas->ClipY * 0.5f - Sz * 0.5f - 10 * S;
+	if (!Tex) { DrawCentered(TEXT("drawing the world map..."), Canvas->ClipY * 0.5f, Med, S * 1.2f, FLinearColor::White); return; }
+	DrawTexture(Tex, X0, Y0, Sz, Sz, 0, 0, 1, 1, FLinearColor::White);
+	auto ToScreen = [&](const FVector& Wp) { const FVector2D U = Xenia::WorldMapUV(Wp); return FVector2D(X0 + FMath::Clamp(U.X, 0.f, 1.f) * Sz, Y0 + FMath::Clamp(U.Y, 0.f, 1.f) * Sz); };
+	// region names
+	for (int32 i = 1; i < XeniaWorld::NumSites; ++i)
+	{
+		const FXeniaBiomeSite& St = XeniaWorld::Site(i);
+		const FVector2D M = ToScreen(FVector(St.Center, 0.f));
+		float TW, TH; const FString N = FString(St.Name).ToUpper(); GetTextSize(N, TW, TH, Med, S * 1.05f);
+		DrawText(N, FLinearColor(0, 0, 0, 0.7f), M.X - TW * 0.5f + 2 * S, M.Y - 26 * S + 2 * S, Med, S * 1.05f);
+		DrawText(N, FLinearColor::White, M.X - TW * 0.5f, M.Y - 26 * S, Med, S * 1.05f);
+	}
+	// the region ruins and the richer ore fields
+	for (TActorIterator<AXeniaRuinKit> It(GetWorld()); It; ++It)
+	{
+		if (!It->Tags.Contains(TEXT("XeniaRegionRuin"))) continue;
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		const FLinearColor C(0.95f, 0.8f, 0.3f);
+		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
+		DrawText(TEXT("ruin"), C, M.X + 8 * S, M.Y - 7 * S, Med, S * 0.8f);
+	}
+	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
+		if (It->Tier > 0 && FVector2D(It->GetActorLocation()).Size() > 20000.f) { const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 2.5f * S, M.Y - 2.5f * S, 5 * S, 5 * S); }
+	for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It)
+	{
+		const FVector2D M = ToScreen(It->GetActorLocation());
+		DrawRect(FLinearColor(0.3f, 0.85f, 1.f), M.X - 4 * S, M.Y - 3 * S, 8 * S, 6 * S);
+	}
+	// the landing and your base
+	{
+		const FVector2D M = ToScreen(FVector::ZeroVector);
+		DrawText(TEXT("LANDING"), FLinearColor(1.f, 0.9f, 0.6f), M.X + 8 * S, M.Y + 4 * S, Med, S * 0.85f);
+	}
+	if (const AXeniaBase* Bs = AXeniaBase::Get(GetWorld())) if (Bs->bClaimed)
+	{
+		const FVector2D M = ToScreen(Bs->Center);
+		DrawRect(FLinearColor(0.3f, 1.f, 0.6f), M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S);
+		DrawText(TEXT("YOUR BASE"), FLinearColor(0.3f, 1.f, 0.6f), M.X + 8 * S, M.Y - 20 * S, Med, S * 0.85f);
+	}
+	// you
+	{
+		const FVector2D M = ToScreen(P->GetActorLocation());
+		const float Yaw = FMath::DegreesToRadians(P->GetActorRotation().Yaw);
+		const FVector2D D(FMath::Sin(Yaw), -FMath::Cos(Yaw));
+		const FVector2D Pp(-D.Y, D.X);
+		const FVector2D Tip = M + D * 13 * S, A = M - D * 7 * S + Pp * 7 * S, B = M - D * 7 * S - Pp * 7 * S;
+		const FLinearColor C(1, 0.55f, 0.1f);
+		DrawLine(Tip.X, Tip.Y, A.X, A.Y, C, 3 * S); DrawLine(Tip.X, Tip.Y, B.X, B.Y, C, 3 * S); DrawLine(A.X, A.Y, B.X, B.Y, C, 3 * S);
+	}
+	// 1 km scale bar
+	{
+		const float Km = Sz * (100000.f / (2.f * Xenia::WorldMapHalf));
+		DrawLine(X0 + 12 * S, Y0 + Sz - 14 * S, X0 + 12 * S + Km, Y0 + Sz - 14 * S, FLinearColor::White, 3 * S);
+		DrawText(TEXT("1 km"), FLinearColor::White, X0 + 16 * S + Km, Y0 + Sz - 24 * S, Med, S * 0.8f);
+	}
+	DrawText(TEXT("WORLD MAP  (M: close)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
+	DrawText(FString::Printf(TEXT("YOU ARE IN: %s   (%.1f km from the landing)"), *XeniaWorld::AreaName(P->GetActorLocation()).ToUpper(), FVector2D(P->GetActorLocation()).Size() / 100000.f), FLinearColor(1.f, 0.9f, 0.6f), X0, Y0 + Sz + 10 * S, Med, S);
 }
 
 // claims, building and the base economy

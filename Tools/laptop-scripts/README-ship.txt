@@ -1,4 +1,4 @@
-XENIA v0.13 - Unreal Engine 5.8 build
+XENIA v0.14 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -22,11 +22,28 @@ MAIN MENU
   LOADOUT         VX-9 Rifle / Breaker Scattergun / Longshot DMR, plus a perk:
                   Tough, Runner, Prospector, Medic. Saved automatically.
   CHARACTER       name, body (Quinn/Manny), suit and accent colours.
-  MAP             the map of Xenia, built from the real terrain.
+  MAP             the map of Xenia, built from the real terrain. In a match,
+                  M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
   RANGE           a small offline test range with targets at 10/25/50/80 m, to
                   try your sensitivity and aiming. Esc > MAIN MENU to leave.
+
+NEW IN v0.14: WHEELS AND A NEW LOOK
+  DUNE BUGGIES: twelve are parked around the world, four next to the landing
+  site and one at every region's ruin (blue squares on the world map). Walk
+  up and press E to get in. WASD drives, Space is the handbrake, E gets you
+  out. Buggies climb dunes, jump off crests, float slowly across the sea and
+  knock down Rattlers you ram. Anyone can drive any buggy, one at a time.
+  THE NEW LOOK: clean simple shapes and flat colours with bold black comic
+  outlines, a warm orange and red desert, cyan crystals, a bright teal sea
+  and a blue sky with big puffy clouds. Players and Rattlers stay outlined
+  far away so you can spot them.
+  WORLD MAP: press M for the area around you, M again for the whole world
+  (regions, ruins, rich ore, buggies, your base and you). Far out in the
+  world, M opens the whole-world map first.
+  The Salt Flats are white now. The server also logs what hits a player, so
+  "went down for no reason" reports can be checked.
 
 NEW IN v0.13: THE NEW WORLD
   The planet is now 64 km round and the old invisible walls are gone. Walk

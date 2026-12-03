@@ -57,16 +57,14 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.13: the new world**. Highlights:
+The current playable build is **v0.14: wheels and a new look**. Highlights:
 
-- **A much bigger world.** The home planet is now 64 km round. The old walls are gone: walk out past the landing rim into 10 km of open ground, with mountains and a sea all the way to the horizon.
-- **Eight new regions, each with its own look.** Ash Dunes, Rust Badlands, Salt Flats, Basalt Highlands, Shale Fen, Glass Barrens, Bone Isles and Ember Steppe. A banner tells you when you walk into one, and the map (M) lists which way each is and how far.
-- **A real sea and coastlines.** The southern sea now wraps the land, with beaches, islands and black pools in the fen.
-- **Something to find out there.** Every region has a ruin and a field of richer ore. The farther you go, the better the ore.
-- **The art pass.** Real sand, rock and cracked-ground textures in muted colours, a dark glossy sea, grey haze and better-looking base pieces.
-- **Your stuff stays put.** Bases, plots, stashes, pads and the vault are exactly where you left them.
-- **Ammo fix.** Rejoining no longer turns the gun in your hands into a "light ammo" rifle. If you run dry, press reload for a small emergency supply (every 2 minutes), and every raid wave tops up defenders near the base.
-- Earlier: Sleeping Bag respawns, raid alerts, gun feel (v0.12) and the loot run (v0.11). See [docs/loot-run.md](docs/loot-run.md).
+- **Dune Buggies.** Twelve buggies are parked around the world: four next to the landing site and one at every region's ruin. Walk up, press E and drive. WASD to drive, Space for the handbrake, E to get out. They climb dunes, jump crests, float across the sea (slowly) and flatten Rattlers you run into. Anyone can drive any buggy, one driver at a time.
+- **A new look.** Clean, simple shapes and flat colours with bold black comic outlines, a warm orange and red desert, glowing cyan crystals, a bright teal sea and a blue sky full of big puffy clouds. Players and Rattlers keep their outlines far away, so they're easy to spot.
+- **The whole-world map.** Press M once for the area around you, again for the whole world: every region, its ruin, rich ore, the buggies, your base and you.
+- **The Salt Flats are white** now, like salt.
+- **Fair-play logging.** The server now writes down what hits a player and where, so "I went down for no reason" reports can be tracked down.
+- Earlier: the 64 km world and eight regions (v0.13), Sleeping Bag respawns (v0.12) and the loot run (v0.11). See [docs/loot-run.md](docs/loot-run.md).
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

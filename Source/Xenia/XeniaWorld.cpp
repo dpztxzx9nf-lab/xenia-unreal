@@ -4,15 +4,15 @@
 namespace XeniaWorld
 {
 static const FXeniaBiomeSite Sites[NumSites] = {
-	{ TEXT("Landing Rim"),      TEXT("The old basin wall. Everything you built is inside."), {0, 0},              EXeniaBiome::Rim,             FLinearColor(0.95f, 0.9f, 0.84f, 1.f), FLinearColor(0.1f, 0.095f, 0.09f), FLinearColor(0.34f, 0.32f, 0.3f) },
-	{ TEXT("Ash Dunes"),        TEXT("Grey dune seas under a low sun."),                     {-20000, 190000},    EXeniaBiome::AshDunes,        FLinearColor(0.7f, 0.7f, 0.72f, 1.f),  FLinearColor(0.12f, 0.12f, 0.13f), FLinearColor(0.4f, 0.4f, 0.42f) },
-	{ TEXT("Rust Badlands"),    TEXT("Terraced red mesas and dry gullies."),                 {210000, 140000},    EXeniaBiome::RustBadlands,    FLinearColor(0.95f, 0.55f, 0.38f, 1.f), FLinearColor(0.22f, 0.09f, 0.05f), FLinearColor(0.55f, 0.3f, 0.18f) },
-	{ TEXT("Salt Flats"),       TEXT("A white, dead-flat pan. Nowhere to hide."),            {290000, -90000},    EXeniaBiome::SaltFlats,       FLinearColor(1.45f, 1.45f, 1.42f, 1.f),      FLinearColor(0.5f, 0.5f, 0.5f), FLinearColor(0.8f, 0.8f, 0.78f) },
-	{ TEXT("Basalt Highlands"), TEXT("Black ridges and peaks you can see from the landing."), {-200000, 220000}, EXeniaBiome::BasaltHighlands, FLinearColor(0.36f, 0.37f, 0.4f, 1.f),  FLinearColor(0.04f, 0.04f, 0.045f), FLinearColor(0.18f, 0.18f, 0.2f) },
-	{ TEXT("Shale Fen"),        TEXT("Low olive marsh with black pools."),                   {-280000, -60000},   EXeniaBiome::ShaleFen,        FLinearColor(0.58f, 0.62f, 0.46f, 0.6f), FLinearColor(0.08f, 0.09f, 0.06f), FLinearColor(0.3f, 0.32f, 0.22f) },
-	{ TEXT("Glass Barrens"),    TEXT("Blue-black glassy hills far to the north."),           {60000, 400000},     EXeniaBiome::GlassBarrens,    FLinearColor(0.32f, 0.36f, 0.46f, 0.75f), FLinearColor(0.05f, 0.06f, 0.09f), FLinearColor(0.2f, 0.24f, 0.32f) },
-	{ TEXT("Bone Isles"),       TEXT("Pale islands out across the southern sea."),           {40000, -260000},    EXeniaBiome::BoneIsles,       FLinearColor(0.88f, 0.84f, 0.74f, 1.f), FLinearColor(0.3f, 0.28f, 0.24f), FLinearColor(0.7f, 0.66f, 0.58f) },
-	{ TEXT("Ember Steppe"),     TEXT("Burnt orange grassless plains to the north-east."),    {330000, 330000},    EXeniaBiome::AshDunes,        FLinearColor(0.85f, 0.62f, 0.45f, 1.f), FLinearColor(0.16f, 0.1f, 0.07f), FLinearColor(0.45f, 0.3f, 0.2f) },
+	{ TEXT("Landing Rim"),      TEXT("The old basin wall. Everything you built is inside."), {0, 0},              EXeniaBiome::Rim,             FLinearColor(0.74f, 0.32f, 0.13f, 1.f), FLinearColor(0.3f, 0.11f, 0.06f), FLinearColor(0.75f, 0.35f, 0.16f) },
+	{ TEXT("Ash Dunes"),        TEXT("Pale gold dune seas under a low sun."),                     {-20000, 190000},    EXeniaBiome::AshDunes,        FLinearColor(0.82f, 0.64f, 0.38f, 1.f), FLinearColor(0.4f, 0.3f, 0.18f), FLinearColor(0.85f, 0.7f, 0.45f) },
+	{ TEXT("Rust Badlands"),    TEXT("Terraced red mesas and dry gullies."),                 {210000, 140000},    EXeniaBiome::RustBadlands,    FLinearColor(0.72f, 0.2f, 0.08f, 1.f), FLinearColor(0.35f, 0.08f, 0.04f), FLinearColor(0.8f, 0.3f, 0.12f) },
+	{ TEXT("Salt Flats"),       TEXT("A white, dead-flat pan. Nowhere to hide."),            {290000, -90000},    EXeniaBiome::SaltFlats,       FLinearColor(1.45f, 1.45f, 1.42f, 1.f), FLinearColor(0.55f, 0.5f, 0.48f), FLinearColor(0.92f, 0.9f, 0.86f) },
+	{ TEXT("Basalt Highlands"), TEXT("Dark purple ridges and peaks you can see from the landing."), {-200000, 220000}, EXeniaBiome::BasaltHighlands, FLinearColor(0.28f, 0.16f, 0.2f, 1.f), FLinearColor(0.08f, 0.06f, 0.09f), FLinearColor(0.32f, 0.2f, 0.26f) },
+	{ TEXT("Shale Fen"),        TEXT("Green marsh with dark pools."),                   {-280000, -60000},   EXeniaBiome::ShaleFen,        FLinearColor(0.4f, 0.5f, 0.16f, 0.6f), FLinearColor(0.12f, 0.16f, 0.06f), FLinearColor(0.42f, 0.48f, 0.22f) },
+	{ TEXT("Glass Barrens"),    TEXT("Blue glassy hills far to the north."),           {60000, 400000},     EXeniaBiome::GlassBarrens,    FLinearColor(0.25f, 0.3f, 0.62f, 0.75f), FLinearColor(0.1f, 0.12f, 0.3f), FLinearColor(0.35f, 0.5f, 0.85f) },
+	{ TEXT("Bone Isles"),       TEXT("Pale islands out across the southern sea."),           {40000, -260000},    EXeniaBiome::BoneIsles,       FLinearColor(0.85f, 0.75f, 0.55f, 1.f), FLinearColor(0.45f, 0.4f, 0.32f), FLinearColor(0.92f, 0.86f, 0.72f) },
+	{ TEXT("Ember Steppe"),     TEXT("Burnt orange plains to the north-east."),    {330000, 330000},    EXeniaBiome::AshDunes,        FLinearColor(0.9f, 0.42f, 0.1f, 1.f), FLinearColor(0.35f, 0.12f, 0.04f), FLinearColor(0.9f, 0.45f, 0.14f) },
 };
 
 const FXeniaBiomeSite& Site(int32 I) { return Sites[FMath::Clamp(I, 0, NumSites - 1)]; }
@@ -106,7 +106,7 @@ FLinearColor Palette(float X, float Y)
 	for (int32 i = 1; i < NumSites; ++i) C += Sites[i].Palette * W[i];
 	const float R = FMath::Sqrt(X * X + Y * Y);
 	FLinearColor Out = FMath::Lerp(Sites[0].Palette, C, SStep(20000.f, 70000.f, R));
-	// the terrain material reads vertex rgb x1.5 (so a palette can also brighten, like the salt pan)
+	// the terrain material reads vertex rgb x1.5 as the ground colour (v0.14: palettes are plain bold albedo; >1 = salt crust)
 	Out.R /= 1.5f; Out.G /= 1.5f; Out.B /= 1.5f;
 	return Out;
 }

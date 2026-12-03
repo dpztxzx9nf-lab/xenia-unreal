@@ -163,7 +163,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.13");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.14");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 6;
 	// v0.10 ammo: physical item types carried in the ammo pouch (drops on death, lootable, craftable)
 	enum EAmmo : uint8 { AM_Light, AM_Heavy, AM_Shells, AM_Cells, AM_Rockets, NumAmmo };
@@ -300,4 +300,6 @@ namespace Xenia
 	XENIA_API const TCHAR* OreDepthLabel(int32 T);
 	// world XY -> 0..1 map UV (+X is up, +Y is right)
 	inline FVector2D MapUV(const FVector& W) { return FVector2D((W.Y + MapHalf) / (2 * MapHalf), (MapHalf - W.X) / (2 * MapHalf)); }
+	constexpr float WorldMapHalf = 500000.f;   // v0.14 world map: the whole 10 x 10 km of walkable ground
+	inline FVector2D WorldMapUV(const FVector& W) { return FVector2D((W.Y + WorldMapHalf) / (2 * WorldMapHalf), (WorldMapHalf - W.X) / (2 * WorldMapHalf)); }
 }

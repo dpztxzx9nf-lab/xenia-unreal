@@ -180,9 +180,10 @@ const TArray<TPair<FString, FString>>& Xenia::Controls()
 		{ TEXT("Left click"), TEXT("shoot (also chips ore)") }, { TEXT("Right click"), XS::AdsToggle() ? TEXT("aim down sights (toggle)") : TEXT("aim down sights (hold)") },
 		{ XS::KeyLabel(XS::Reload), TEXT("reload (rounds: loot Rattlers, craft at a Gear Bench)") }, { XS::KeyLabel(XS::Beam), TEXT("mining beam; repairs your base pieces") },
 		{ TEXT("1-6 / Wheel"), TEXT("hotbar: pick a gun, heal or gadget (click uses heals and gadgets)") }, { TEXT("Tab"), TEXT("inventory: backpack, Storage Crate, Gear Bench, players") },
-		{ TEXT("M"), TEXT("map: camps, caves, the dig site, claim sites, your loot capsule") },
+		{ TEXT("M"), TEXT("map: camps, caves, your loot capsule (press again for the whole world)") },
 		{ XS::KeyLabel(XS::Build), TEXT("build mode (first click claims a plot)") }, { TEXT("Wheel / Q"), FString::Printf(TEXT("(build mode) pick a piece      %s  rotate      %s  remove"), *XS::KeyLabel(XS::Rotate), *XS::KeyLabel(XS::Remove)) },
-		{ XS::KeyLabel(XS::Interact), TEXT("base menu on your plot: upgrades, repair all, forge") },
+		{ XS::KeyLabel(XS::Interact), TEXT("use: stations, Dune Buggies, base menu on your plot") },
+		{ TEXT("In a buggy"), FString::Printf(TEXT("WASD drive, %s handbrake, %s get out"), *XS::KeyLabel(XS::Jump), *XS::KeyLabel(XS::Interact)) },
 		{ XS::KeyLabel(XS::Help), TEXT("this controls card") }, { TEXT("Esc"), TEXT("menu (loadout, settings, main menu, quit)") },
 		{ TEXT("Controller"), TEXT("RT shoot, LT aim, X reload, RB beam, A jump, L3 sprint, Y interact, Start menu") },
 	};

@@ -14,6 +14,7 @@ public:
 	static bool TagVisible(const UWorld* W, const FVector& CamLoc, const class AXeniaCharacter* Viewer, const class AXeniaCharacter* Other);
 private:
 	void DrawCentered(const FString& S, float Y, UFont* F, float Scale, const FLinearColor& C);
+	void DrawWorldMap(class AXeniaCharacter* P, float S);
 	void DrawMapOverlay(class AXeniaCharacter* P, float S);
 	void DrawNameTags(class AXeniaCharacter* P, float S);
 	void DrawHurtArrow(class AXeniaCharacter* P, float S);

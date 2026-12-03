@@ -1,4 +1,5 @@
 #include "XeniaGameMode.h"
+#include "XeniaBuggy.h"
 #include "XeniaWorld.h"
 #include "XeniaExtract.h"
 #include "XeniaPOI.h"
@@ -503,6 +504,21 @@ void AXeniaGameMode::SpawnLootRun()
 			}
 			UE_LOG(LogXenia, Log, TEXT("XeniaWorld poi region=%s ruin_at=%s dist_m=%.0f"), Site.Name, *At.ToCompactString(), FVector2D(At).Size() / 100.f);
 		}
+	// v0.14 VEHICLES: Dune Buggies parked at the landing (one each, more at every region ruin to drive home in)
+	int32 Buggies = 0;
+	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(W))
+	{
+		TArray<FVector2D> Spots = { FVector2D(2300, 1000), FVector2D(2300, -1000), FVector2D(-2200, 1300), FVector2D(-2200, -1300) };
+		for (int32 s = 1; s < XeniaWorld::NumSites; ++s) Spots.Add(XeniaWorld::Site(s).Center + FVector2D(900.f, 900.f));
+		for (int32 i = 0; i < Spots.Num(); ++i)
+		{
+			const FVector At = i < 4 ? FVector(Spots[i], Pl->LandZ(Spots[i].X, Spots[i].Y)) : Pl->DryLandNear(Spots[i], 80.f);
+			const FTransform T(FRotator(0, i * 67.f + 20.f, 0), At + FVector(0, 0, 150.f));
+			if (AXeniaBuggy* B = W->SpawnActorDeferred<AXeniaBuggy>(AXeniaBuggy::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{ B->Paint = (uint8)(i % 4); UGameplayStatics::FinishSpawningActor(B, T); ++Buggies; }
+		}
+	}
+	UE_LOG(LogXenia, Log, TEXT("XeniaVehicles buggies=%d"), Buggies);
 	UE_LOG(LogXenia, Log, TEXT("XeniaLootRun ready pads=%d vault=%d ruins=%d region_ruins=%d region_ore=%d"), AXeniaRocketPad::NumPads, AXeniaVault::Get(W) ? 1 : 0, 4 + NewRuins, NewRuins, NewOre);
 }
 

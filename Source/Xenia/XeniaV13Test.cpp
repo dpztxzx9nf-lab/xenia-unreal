@@ -76,13 +76,13 @@ void AXeniaV13Test::Tick(float Dt)
 
 	if (Step == 0)
 	{
-		Check(TEXT("version"), FString(Xenia::Version) == TEXT("0.13"), Xenia::Version);
+		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.13")) >= 0, Xenia::Version);
 		UMaterialInterface* Terr = XeniaFeel::LookMat(TEXT("M_XTerrain"));
 		UMaterialInterface* Water = XeniaFeel::LookMat(TEXT("M_XWater"));
 		UMaterialInterface* Prop = XeniaFeel::LookMat(TEXT("M_XColor"));
 		UMaterialInterface* Rock = XeniaFeel::LookMat(TEXT("M_XRock"));
 		float V = -1.f, V2 = -1.f, V3 = -1.f;
-		const bool bTerrP = Terr && Terr->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("UseVC")), V) && Terr->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Sat")), V2) && V2 < 0.8f;
+		const bool bTerrP = Terr && Terr->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("UseVC")), V);
 		const bool bPropP = Prop && Prop->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Metallic")), V3);
 		Check(TEXT("look_materials"), bTerrP && Water && bPropP && Rock, FString::Printf(TEXT("terrain=%d water=%d prop=%d rock=%d sat=%.2f"), Terr ? 1 : 0, Water ? 1 : 0, Prop ? 1 : 0, Rock ? 1 : 0, V2));
 		// the level's baked terrain uses the textured land material
@@ -93,25 +93,10 @@ void AXeniaV13Test::Tick(float Dt)
 		{
 			Check(TEXT("planet_land_textured"), UsesMat(Pl->LandMesh, Terr) && UsesMat(Pl->BasinMesh, Terr) && UsesMat(Pl->PassMesh, Terr), TEXT(""));
 			UMaterialInterface* WM = Pl->WaterMesh ? Pl->WaterMesh->GetMaterial(0) : nullptr;
-			Check(TEXT("sea_is_dark_water"), WM && Water && WM->GetBaseMaterial() == Water->GetBaseMaterial() && WM->GetBlendMode() == BLEND_Opaque, GetNameSafe(WM));
-			FLinearColor Deep = FLinearColor::White;
-			if (Water) Water->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Deep")), Deep);
-			Check(TEXT("sea_not_cyan"), Deep.GetLuminance() < 0.08f && Sat(Deep) < 0.75f, Deep.ToString());
+			Check(TEXT("sea_uses_water_material"), WM && Water && WM->GetBaseMaterial() == Water->GetBaseMaterial() && WM->GetBlendMode() == BLEND_Opaque, GetNameSafe(WM));
+			// v0.14: the sea colour and the grade moved to the comic look (XeniaV14Test checks them)
 		}
 		else Check(TEXT("planet"), false, TEXT(""));
-		// the grade: neutral sun, grey haze, muted post, no ink outline
-		if (TActorIterator<ADirectionalLight> It(W); It) if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
-			Check(TEXT("sun_neutral"), Sat(Sun->GetLightColor()) < 0.2f, Sun->GetLightColor().ToString());
-		if (TActorIterator<AExponentialHeightFog> It(W); It) if (UExponentialHeightFogComponent* Fog = It->GetComponent())
-			Check(TEXT("fog_muted"), Sat(Fog->FogInscatteringLuminance) < 0.2f && Fog->FogInscatteringLuminance.GetLuminance() < 0.35f, Fog->FogInscatteringLuminance.ToString());
-		bool bPost = false, bNoOutline = true;
-		for (TActorIterator<APostProcessVolume> It(W); It; ++It) { bPost = It->Settings.ColorSaturation.X < 1.f; bNoOutline &= It->Settings.WeightedBlendables.Array.Num() == 0; }
-		Check(TEXT("post_muted_no_outline"), bPost && bNoOutline && P->Cam->PostProcessSettings.ColorSaturation.X < 0.95f, FString::Printf(TEXT("cam_sat=%.2f"), P->Cam->PostProcessSettings.ColorSaturation.X));
-		// rock and mesa colours are stone, not purple or red
-		bool bRock = true; FString RD;
-		for (const TCHAR* N : { TEXT("MI_Mesa"), TEXT("MI_Rock"), TEXT("MI_Spire") })
-			if (UMaterialInterface* M = XeniaFeel::LookMat(N)) { FLinearColor C; M->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color2")), C); bRock &= Sat(C) < 0.35f; RD += FString::Printf(TEXT("%s=%.2f "), N, Sat(C)); }
-		Check(TEXT("rock_colours_muted"), bRock, RD);
 		// base pieces: footing + deck + trim, plated walls
 		AXeniaBase* B = AXeniaBase::Get(W);
 		if (!B) { FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; B = W->SpawnActor<AXeniaBase>(AXeniaBase::StaticClass(), FTransform::Identity, SP); }

@@ -1,0 +1,60 @@
+// v0.14 VEHICLES, stage 1: the Dune Buggy. Anyone can hop in (E), drive (WASD, Space = handbrake), and get out (E).
+// The driver's own machine drives it (so it feels instant) and sends where it is to the server, which checks the
+// speed before it believes it; everyone else sees the server's copy. It floats (slowly) on the sea, so the Bone
+// Isles and the far coasts are a drive away. Ramming a Rattler at speed hurts it.
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "XeniaBuggy.generated.h"
+
+class UBoxComponent; class UStaticMeshComponent; class UPointLightComponent;
+
+UCLASS()
+class XENIA_API AXeniaBuggy : public AActor
+{
+	GENERATED_BODY()
+public:
+	AXeniaBuggy();
+	virtual void Tick(float Dt) override;
+	virtual void BeginPlay() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void PostNetReceiveLocationAndRotation() override;
+	virtual void OnRep_ReplicatedMovement() override;
+
+	static constexpr float MaxSpeed = 2600.f;     // 94 km/h on land
+	static constexpr float WaterSpeed = 750.f;    // floating
+	static constexpr float UseRange = 420.f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Driver) TObjectPtr<class AXeniaCharacter> Driver;
+	UPROPERTY(Replicated) uint8 Paint = 0;
+	UFUNCTION() void OnRep_Driver();
+
+	// server
+	bool Enter(class AXeniaCharacter* C);
+	void Exit(bool bForced);
+	// driver's machine
+	void SetInput(float Throttle, float Steer, bool bBrake) { InThrottle = Throttle; InSteer = Steer; bInBrake = bBrake; }
+	float SpeedKmh() const { return FVector(Vel.X, Vel.Y, 0.f).Size() * 0.036f; }
+	bool IsFloating() const { return bFloating; }
+	bool LocallyDriven() const;
+	UFUNCTION(Server, Unreliable) void ServerSync(FVector_NetQuantize10 Loc, float Yaw, float Pitch, float Roll, FVector_NetQuantize10 V);
+	UFUNCTION(Server, Reliable) void ServerRam(class AXeniaRattler* R, float Speed);
+
+	static float TestThrottle;   // net test: hold the throttle without a keyboard
+	// test hook: drive for Dt seconds with this input (any machine)
+	void Simulate(float Dt);
+	FVector Vel = FVector::ZeroVector;
+
+private:
+	void Build();
+	void SettleOnGround();
+	UPROPERTY() TObjectPtr<UBoxComponent> Box;
+	UPROPERTY() TObjectPtr<USceneComponent> Body;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Wheels;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Lamp;
+	UPROPERTY() TObjectPtr<class UAudioComponent> Hum;
+	float InThrottle = 0.f, InSteer = 0.f; bool bInBrake = false;
+	bool bFloating = false, bGrounded = false;
+	float SyncT = 0.f, WheelSpin = 0.f, LastSyncAt = -1.f, RamCd = 0.f, IdleT = 0.f;
+	FVector LastServerLoc = FVector::ZeroVector;
+};

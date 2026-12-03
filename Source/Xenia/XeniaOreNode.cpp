@@ -32,8 +32,8 @@ void AXeniaOreNode::BeginPlay()
 	FRandomStream R(Seed);
 	UMaterialInterface* Base = Hub->RockMat ? Hub->RockMat.Get() : Hub->ColorMat.Get();
 	UMaterialInstanceDynamic* RockMID = UMaterialInstanceDynamic::Create(Base, this);
-	RockMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.1f, 0.095f, 0.09f));
-	RockMID->SetVectorParameterValue(TEXT("Color2"), FLinearColor(0.34f, 0.32f, 0.3f));
+	RockMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.3f, 0.11f, 0.06f));   // v0.14 warm rock
+	RockMID->SetVectorParameterValue(TEXT("Color2"), FLinearColor(0.7f, 0.33f, 0.16f));
 	const bool bProc = Hub->Rocks.Num() > 0;
 	Rock->SetStaticMesh(bProc ? Hub->Rocks[R.RandRange(0, Hub->Rocks.Num() - 1)].Get() : Hub->Sphere.Get());
 	Rock->SetMaterial(0, RockMID);

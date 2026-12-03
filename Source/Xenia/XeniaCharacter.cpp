@@ -1,4 +1,7 @@
 #include "XeniaCharacter.h"
+#include "XeniaWorld.h"
+#include "XeniaBuggy.h"
+#include "Components/BoxComponent.h"
 #include "XeniaExtract.h"
 #include "XeniaSynth.h"
 #include "XeniaTelemetry.h"
@@ -145,6 +148,7 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaCharacter, Health);
+	DOREPLIFETIME(AXeniaCharacter, Vehicle);
 	DOREPLIFETIME(AXeniaCharacter, MaxHealth);
 	DOREPLIFETIME(AXeniaCharacter, bDead);
 	DOREPLIFETIME(AXeniaCharacter, Ore);
@@ -1115,6 +1119,12 @@ float AXeniaCharacter::TakeDamage(float Amount, FDamageEvent const& Ev, AControl
 	if (ItemUseT > 0.f && UseKind == Xenia::IT_MedKit) { ItemUseT = 0.f; ItemUseDur = 0.f; ClientBaseMsg(TEXT("Healing interrupted"), false); }
 	Health = FMath::Max(0.f, Health - Amount);
 	static const bool bDmgLog = FParse::Param(FCommandLine::Get(), TEXT("XeniaCaveTest"));
+	// v0.14: every hit on a real player is logged on the server (what hurt them, where, and was it in the safe zone),
+	// so a "why did I go down?" can be answered from the log. Kneczi's v0.13 death left no trace of its cause.
+	if (IsPlayerControlled() && !bIsBot && !bDmgLog)
+		UE_LOG(LogTemp, Log, TEXT("XeniaDamage %s amount=%.0f soaked=%.0f hp=%.0f causer=%s type=%s at=%s causer_at=%s safe=%d"), *DisplayName(), Amount, Soaked, Health,
+			Causer ? *Causer->GetClass()->GetName() : TEXT("none"), Ev.DamageTypeClass ? *Ev.DamageTypeClass->GetName() : TEXT("-"),
+			*GetActorLocation().ToCompactString(), Causer ? *Causer->GetActorLocation().ToCompactString() : TEXT("-"), Xenia::InSafeZone(GetActorLocation()) ? 1 : 0);
 	if (bDmgLog) UE_LOG(LogTemp, Log, TEXT("XeniaHurt amount=%.0f causer=%s at=%s"), Amount, *GetNameSafe(Causer), Causer ? *Causer->GetActorLocation().ToCompactString() : TEXT("-"));
 	Regen = Loadout.Perk == 3 ? 2.f : 4.f;
 	ClientHurt(Amount, Causer ? Causer->GetActorLocation() : GetActorLocation());
@@ -1137,6 +1147,11 @@ bool AXeniaCharacter::PvPAllowed(const AXeniaCharacter* Other) const
 void AXeniaCharacter::Die(AController* Killer, AActor* Causer)
 {
 	bDead = true;
+	if (Vehicle) Vehicle->Exit(true);
+	if (IsPlayerControlled() && !bIsBot)
+		UE_LOG(LogTemp, Log, TEXT("XeniaDeath %s causer=%s owner=%s at=%s safe=%d dist_m=%.0f area=%s"), *DisplayName(), Causer ? *Causer->GetClass()->GetName() : TEXT("none"),
+			Causer && Causer->GetOwner() ? *GetNameSafe(Causer->GetOwner()) : TEXT("-"), *GetActorLocation().ToCompactString(), Xenia::InSafeZone(GetActorLocation()) ? 1 : 0,
+			FVector2D(GetActorLocation()).Size() / 100.f, *XeniaWorld::AreaName(GetActorLocation()));
 	++Deaths;
 	DeadTimer = (IsPlayerControlled() && !bIsBot) ? 3.f + WastedTime + KillCamTime * 0.7f : 3.f;   // v0.11: room for the kill cam
 	{
@@ -1183,7 +1198,9 @@ void AXeniaCharacter::OnRep_Dead()
 {
 	if (bDead)
 	{
-		if (IsLocallyControlled() && IsPlayerControlled()) XeniaTelemetry::Event(TEXT("death"), { { TEXT("x"), FString::Printf(TEXT("%.0f"), GetActorLocation().X) }, { TEXT("y"), FString::Printf(TEXT("%.0f"), GetActorLocation().Y) }, { TEXT("safe_zone"), Xenia::InSafeZone(GetActorLocation()) ? TEXT("1") : TEXT("0") } });
+		// v0.14: the client's own pawn can already sit at the origin here, so a death always read as "safe_zone=1";
+		// the server's XeniaDeath line has the real place. Skip the bogus position.
+		if (IsLocallyControlled() && IsPlayerControlled() && !GetActorLocation().IsNearlyZero(1.f)) XeniaTelemetry::Event(TEXT("death"), { { TEXT("x"), FString::Printf(TEXT("%.0f"), GetActorLocation().X) }, { TEXT("y"), FString::Printf(TEXT("%.0f"), GetActorLocation().Y) }, { TEXT("safe_zone"), Xenia::InSafeZone(GetActorLocation()) ? TEXT("1") : TEXT("0") } });
 		GetMesh()->SetVisibility(false, true);
 		Beam->SetVisibility(false);
 		BeamAudio->Stop();
@@ -1378,14 +1395,15 @@ void AXeniaCharacter::Tick(float Dt)
 	const float SpeedMul = (Loadout.Perk == 1 ? 1.12f : 1.f) * (GunPerk() == Xenia::GP_Swift ? 1.f + 0.1f * GunPerkF() : 1.f) * (StimT > 0.f ? 1.22f : 1.f) * (ItemUseT > 0.f ? 0.55f : 1.f);
 	if (Gun && Gun->IsVisible() != bHoldingGun) Gun->SetVisibility(bHoldingGun);
 	M->MaxWalkSpeed = (bAdsNow ? 330.f : (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f))) * SpeedMul;   // aiming down sights: slow and steady
-	TickWater(Dt);
+	if (!Vehicle) TickWater(Dt);
+	TickDriving(Dt);
 
 	if (bLocal)
 	{
 		// over the shoulder: ADS pulls the camera in tight over the right shoulder and zooms (smooth blend)
 		const float A = FMath::SmoothStep(0.f, 1.f, AdsT);
-		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, FMath::Lerp(bAiming() ? 300.f : 380.f, 165.f, A), Dt, 12.f);
-		Boom->SocketOffset = FMath::Lerp(FVector(0, 70, 60), FVector(0, 58, 66), A);
+		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, Vehicle ? 820.f : FMath::Lerp(bAiming() ? 300.f : 380.f, 165.f, A), Dt, Vehicle ? 4.f : 12.f);
+		Boom->SocketOffset = Vehicle ? FVector(0, 0, 170) : FMath::Lerp(FVector(0, 70, 60), FVector(0, 58, 66), A);
 		Boom->CameraLagSpeed = FMath::Lerp(16.f, 40.f, A);
 		{
 			const float Punch = XeniaSettings::MotionAndShake() ? FovPunch * 2.5f : 0.f;
@@ -2229,6 +2247,7 @@ void AXeniaCharacter::ClearBagMarker(AXeniaBag* B)
 
 void AXeniaCharacter::EndPlay(const EEndPlayReason::Type Why)
 {
+	if (HasAuthority() && Vehicle) Vehicle->Exit(true);
 	// the owner left: their bag is saved on their own PC and comes back with them, so don't leave a copy here
 	// (on the always-on server the bag stays in the world instead: the server keeps the player's record)
 	if (HasAuthority() && !IsLocallyControlled() && !bServerLedger) if (AXeniaBag* Bag = LastBag.Get()) Bag->Destroy();
@@ -3195,10 +3214,12 @@ void AXeniaCharacter::TickFocus(float Dt)
 	// v0.11 the loot run: rocket pads (101) and the hidden portal (102)
 	for (TActorIterator<AXeniaRocketPad> It(GetWorld()); It; ++It) Consider(*It, 101, AXeniaRocketPad::UseRange);
 	for (TActorIterator<AXeniaPortal> It(GetWorld()); It; ++It) Consider(*It, 102, AXeniaPortal::UseRange);
+	if (!Vehicle) for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It) if (!It->Driver) Consider(*It, 103, AXeniaBuggy::UseRange);
 }
 
 FString AXeniaCharacter::UsePrompt() const
 {
+	if (Vehicle) return FString::Printf(TEXT("[%s] GET OUT     [%s] HANDBRAKE"), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Jump));
 	if (!FocusUse.IsValid() || FocusType < 0) return FString();
 	const FString Key = XeniaSettings::KeyLabel(XeniaSettings::Beam);
 	if (FocusType == 100)
@@ -3211,13 +3232,16 @@ FString AXeniaCharacter::UsePrompt() const
 		const AXeniaRocketPad* Pd = Cast<AXeniaRocketPad>(FocusUse.Get());
 		return FString::Printf(TEXT("[%s] ROCKET PAD: %s"), *Key, Pd ? *Pd->StatusText().ToUpper() : TEXT(""));
 	}
+	if (FocusType == 103) return FString::Printf(TEXT("[%s] DRIVE THE DUNE BUGGY"), *Key);
 	if (FocusType == 102) return FString::Printf(TEXT("[%s] STEP INTO THE PORTAL (hold still %.0f s to get home with your haul)"), *Key, AXeniaPortal::OpenTime);
 	return FString::Printf(TEXT("[%s] %s %s"), *Key, XeniaBase::StationVerb(FocusType) == FString(TEXT("open")) ? TEXT("OPEN") : TEXT("USE"), *FString(XeniaBase::Def(FocusType).Name).ToUpper());
 }
 
 bool AXeniaCharacter::TryUse()
 {
+	if (IsLocallyControlled() && !bDead && Vehicle) { ServerBuggyUse(nullptr); return true; }   // v0.14: E gets you out
 	if (!IsLocallyControlled() || bDead || bBuild || !FocusUse.IsValid() || FocusType < 0) return false;
+	if (FocusType == 103) { ServerBuggyUse(Cast<AXeniaBuggy>(FocusUse.Get())); return true; }
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetController());
 	if (!PC) return false;
 	if (FocusType == 102) { ServerPortal(Cast<AXeniaPortal>(FocusUse.Get())); return true; }
@@ -3268,4 +3292,66 @@ void AXeniaCharacter::TickDeathCam(float Dt)
 		XeniaFeel::ApplyCameraPost(Cam);   // back to the normal grade
 		if (PC && PC->GetViewTarget() != this) PC->SetViewTargetWithBlend(this, 0.25f);
 	}
+}
+
+// ---------------------------------------------------------------- v0.14 vehicles: riding a Dune Buggy
+void AXeniaCharacter::ServerBuggyUse_Implementation(AXeniaBuggy* B)
+{
+	if (bDead) return;
+	if (Vehicle) { Vehicle->Exit(false); return; }
+	if (B && B->Enter(this)) ClientBaseMsg(TEXT("Dune Buggy: W/S drive, A/D steer, Space handbrake, E get out. It floats on the sea (slowly)."), true);
+}
+
+void AXeniaCharacter::SetVehicle(AXeniaBuggy* B)
+{
+	Vehicle = B;
+	ApplyVehicleState();
+}
+
+void AXeniaCharacter::OnRep_Vehicle() { ApplyVehicleState(); }
+
+void AXeniaCharacter::ApplyVehicleState()
+{
+	UCharacterMovementComponent* M = GetCharacterMovement();
+	if (Vehicle)
+	{
+		bFiring = false; bBeam = false;
+		if (bIsCrouched) UnCrouch();
+		M->StopMovementImmediately();
+		M->DisableMovement();
+		M->SetComponentTickEnabled(false);
+		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+		GetCapsuleComponent()->IgnoreActorWhenMoving(Vehicle, true);
+		AttachToComponent(Vehicle->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+		SetActorRelativeLocation(FVector(-30.f, 0.f, 95.f));
+		SetActorRelativeRotation(FRotator::ZeroRotator);
+	}
+	else
+	{
+		if (GetAttachParentActor() && GetAttachParentActor()->IsA(AXeniaBuggy::StaticClass())) DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		SetActorRotation(FRotator(0, GetActorRotation().Yaw, 0));
+		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		GetCapsuleComponent()->ClearMoveIgnoreActors();
+		M->SetComponentTickEnabled(true);
+		M->SetMovementMode(MOVE_Falling);
+	}
+}
+
+void AXeniaCharacter::TickDriving(float Dt)
+{
+	if (!Vehicle || !IsLocallyControlled() || bIsBot) return;
+	float F = PadMove.Y, R = PadMove.X;
+	if (InputComponent) { F += InputComponent->GetAxisValue(TEXT("MoveForward")); R += InputComponent->GetAxisValue(TEXT("MoveRight")); }
+	if (AXeniaBuggy::TestThrottle != 0.f) F = AXeniaBuggy::TestThrottle;
+	bool bBrake = false;
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+		bBrake = PC->IsInputKeyDown(XeniaSettings::GetKey(XeniaSettings::Jump)) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+	Vehicle->SetInput(FMath::Clamp(F, -1.f, 1.f), FMath::Clamp(R, -1.f, 1.f), bBrake);
+}
+
+void AXeniaCharacter::ServerTestTeleport_Implementation(FVector To)
+{
+	static const bool bAllowed = FParse::Param(FCommandLine::Get(), TEXT("XeniaNetTestHost"));
+	if (!bAllowed || Vehicle) return;
+	TeleportTo(To, GetActorRotation(), false, true);
 }

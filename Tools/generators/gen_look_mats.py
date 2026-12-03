@@ -125,6 +125,9 @@ float3 col = lerp(ground, rt * RockTint.rgb, k);
 float l = dot(col, float3(0.3, 0.59, 0.11));
 col = lerp(float3(l, l, l), col, Sat) * Tint.rgb * lerp(0.82, 1.12, big);
 col *= lerp(float3(1, 1, 1), VC.rgb * 1.5, UseVC);   // v0.13: biome palettes (vertex rgb 0.667 = no change, up to 1.5x brighter for the salt pan)
+// v0.14: palettes brighter than neutral (the Salt Flats) turn to a white salt crust instead of bright tan
+float wh = saturate(((VC.r + VC.g + VC.b) * 0.5 - 1.1) * 3.0) * UseVC;
+col = lerp(col, float3(0.86, 0.87, 0.9) * lerp(0.86, 1.0, big), wh);
 return col;
 '''
 
