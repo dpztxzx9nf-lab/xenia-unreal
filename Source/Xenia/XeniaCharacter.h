@@ -293,6 +293,7 @@ public:
 	float HurtFlash = 0.f, OrePop = 0.f, HitMarker = 0.f, CritMarker = 0.f, KillMarker = 0.f;
 	int32 LastOreGain = 0, LastOreTier = 0;
 	float CaveT = 0.f;   // 0 outside .. 1 deep in a cave (local estimate, drives lamp/ambience)
+	float UnderT = 0.f;  // v0.24: 0 above water .. 1 underwater (local camera tint)
 	FVector LastHurtFrom = FVector::ZeroVector; float HurtDirT = 0.f;
 
 	bool bAiming() const { return bFiring || bBeam || bAds || AimHold > 0.f; }

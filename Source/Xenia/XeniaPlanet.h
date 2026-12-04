@@ -41,8 +41,11 @@ public:
 	float SeaZ(float X, float Y) const { return SphereZ(X, Y, SeaLevelCm); }
 	float LandZ(float X, float Y) const;
 	float FloorZ(float X, float Y) const;   // what you actually stand on (the baked slice terrain where it is, else the planet)
+	float GroundZ(float X, float Y) const;  // v0.24: real ground under XY (voxel surface when ready, else LandZ)
+	bool ColumnHasWater(float X, float Y) const;  // water fills this column: real ground is below the sea
 	float WaterDepthAt(const FVector& P) const;
 	bool IsInWater(const FVector& P) const { return WaterDepthAt(P) > 1.f; }
+	void RefreshWater();   // rebuild the sea mesh against the real ground (client)
 	FVector RuinLootAt() const { return RuinLoot; }
 	FVector PassCenter() const { return PassAt; }
 	FVector ShaftMouth() const { return ShaftMouthAt; }

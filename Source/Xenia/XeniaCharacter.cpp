@@ -1092,6 +1092,26 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 		NightT = FMath::FInterpConstantTo(NightT, NB ? NB->Night : 0.f, Dt, 0.25f);
 		// v0.11: a much smaller boost underground and none at night: dark is dark, your lamp is the light
 		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 0.35f * CaveT - 0.3f * NightT + 0.35f * DarkT;   // v0.23 playtest: night was near black
+		// v0.24: underwater view — a teal tint and a darker grade when the camera is under real water
+		{
+			float Want = 0.f;
+			if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld()))
+			{
+				const FVector Eye = Cam->GetComponentLocation();
+				const float Ud = Pl->WaterDepthAt(Eye);
+				if (Ud > 2.f) Want = FMath::Clamp(0.15f + Ud / 500.f, 0.2f, 1.f);
+			}
+			UnderT = FMath::FInterpConstantTo(UnderT, Want, Dt, 3.5f);
+			Cam->PostProcessSettings.bOverride_SceneColorTint = true;
+			Cam->PostProcessSettings.SceneColorTint = FMath::Lerp(FLinearColor::White, FLinearColor(0.12f, 0.42f, 0.72f), UnderT);
+			if (UnderT > 0.01f) Cam->PostProcessSettings.AutoExposureBias -= 0.85f * UnderT;
+			if (DeathCamT < 0.f)
+			{
+				const float Sat = FMath::Lerp(1.f, 0.62f, UnderT);
+				Cam->PostProcessSettings.bOverride_ColorSaturation = true;
+				Cam->PostProcessSettings.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+			}
+		}
 		Cam->PostProcessBlendWeight = 1.f;
 		XeniaCaves::ApplyAmbience(GetWorld(), CaveT, NightT, DarkT);
 	}

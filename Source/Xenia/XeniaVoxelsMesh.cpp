@@ -374,6 +374,8 @@ void AXeniaVoxelField::Generate()
 	SuperDirty.Init(1, NS * NS);
 	AppliedEdits = 0;
 	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox generated world cells=%dx%dx%d ore_cells=%d ms=%.0f"), SX, SY, SZ, OreCells.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
+	// v0.24: rebuild the sea against the real voxel ground now that SurfaceZ is ready
+	if (AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) Pl->RefreshWater();
 }
 
 bool AXeniaVoxelField::SolidC(int32 X, int32 Y, int32 Z) const
