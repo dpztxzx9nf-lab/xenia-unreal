@@ -85,8 +85,10 @@ void ApplyWorldLook(UWorld* W)
 	for (TActorIterator<ADirectionalLight> It(W); It; ++It)
 		if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
-			Sun->SetLightColor(FLinearColor(1.f, 0.9f, 0.76f));
-			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.1f); Sun->SetBloomThreshold(4.f);
+			Sun->SetLightColor(FLinearColor(1.f, 0.92f, 0.78f));
+			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.08f); Sun->SetBloomThreshold(5.f);
+			Sun->SetIndirectLightingIntensity(1.15f);
+			Sun->SetSpecularScale(0.55f);
 			break;
 		}
 	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
@@ -104,7 +106,7 @@ void ApplyWorldLook(UWorld* W)
 			break;
 		}
 	for (TActorIterator<ASkyLight> It(W); It; ++It)
-		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.85f, 0.9f, 1.f)); break; }
+		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.9f, 0.93f, 1.f)); Sky->SetIndirectLightingIntensity(1.2f); break; }
 	for (TObjectIterator<USkyAtmosphereComponent> It; It; ++It)
 		if (It->GetWorld() == W) { It->SetSkyLuminanceFactor(FLinearColor(1.05f, 1.15f, 1.35f)); It->SetMieScatteringScale(0.003f); It->SetRayleighScatteringScale(0.045f); }
 	// v0.23 playtest: the comic ink outlines and sphere clouds read as fake. Natural grading, no ink, no blob clouds.
@@ -114,7 +116,7 @@ void ApplyWorldLook(UWorld* W)
 		FPostProcessSettings& S = It->Settings;
 		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.04f, 1.03f, 1.04f, 1.f);
 		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.04f, 1.04f, 1.04f, 1.f);
-		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(0.95f, 0.93f, 1.05f, 1.f);
+		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(1.02f, 0.99f, 1.06f, 1.f);   // v0.24: lift shadows so suits and sand aren't black
 		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(1.f, 1.f, 1.f, 1.f);
 		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f);
 		S.WeightedBlendables.Array.Reset();
@@ -179,10 +181,10 @@ void ApplyCameraPost(UCameraComponent* Cam)
 	if (!Cam) return;
 	FPostProcessSettings& P = Cam->PostProcessSettings;
 	P.bOverride_BloomIntensity = true; P.BloomIntensity = 0.85f;
-	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.38f;
-	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.07f, 1.07f, 1.07f, 1.f);
-	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(1.05f, 1.05f, 1.05f, 1.f);   // v0.14: bold comic colours
-	P.bOverride_ColorGainShadows = true; P.ColorGainShadows = FVector4(0.95f, 0.98f, 1.05f, 1.f);    // cool shadows
+	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.18f;   // v0.24: less heavy frame, a cleaner view
+	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.06f, 1.06f, 1.06f, 1.f);
+	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(1.06f, 1.05f, 1.04f, 1.f);   // warm desert, still clear
+	P.bOverride_ColorGainShadows = true; P.ColorGainShadows = FVector4(1.02f, 1.0f, 1.06f, 1.f);    // lifted shadows
 	P.bOverride_ColorGainHighlights = true; P.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f); // warm highlights
 	P.bOverride_WhiteTemp = true; P.WhiteTemp = 6200.f;
 	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.f;   // v0.11: clarity first: no chromatic aberration

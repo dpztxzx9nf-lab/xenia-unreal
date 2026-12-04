@@ -238,15 +238,16 @@ void AXeniaCharacter::ApplyLook()
 		if (!MID || MID->Parent != SuitMat) { MID = UMaterialInstanceDynamic::Create(SuitMat, this); GetMesh()->SetMaterial(i, MID); }
 		const FLinearColor C = (i % 2) ? Xenia::SuitColor(Loadout.Suit) : Xenia::AccentColor(Loadout.Accent);
 		MID->SetVectorParameterValue(TEXT("Color"), C);
-		MID->SetVectorParameterValue(TEXT("Color2"), C * 0.55f);
-		MID->SetScalarParameterValue(TEXT("Roughness"), 0.38f);
-		MID->SetScalarParameterValue(TEXT("Glow"), 0.12f);
+		MID->SetVectorParameterValue(TEXT("BaseColor"), C);
+		MID->SetVectorParameterValue(TEXT("Color2"), C * 0.62f);
+		MID->SetScalarParameterValue(TEXT("Roughness"), 0.35f);
+		MID->SetScalarParameterValue(TEXT("Glow"), 0.22f);
 	}
-	if (USkeletalMeshComponent* Body = GetMesh())
+	if (USkeletalMeshComponent* SuitMesh = GetMesh())
 	{
-		Body->SetCastShadow(true);
-		Body->bCastDynamicShadow = true;
-		Body->SetVisibility(true);
+		SuitMesh->SetCastShadow(true);
+		SuitMesh->bCastDynamicShadow = true;
+		SuitMesh->SetVisibility(true);
 	}
 	static UStaticMesh* Launcher = nullptr;
 	if (!Launcher) Launcher = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/GrenadeLauncher/Meshes/SM_GrenadeLauncher.SM_GrenadeLauncher"));

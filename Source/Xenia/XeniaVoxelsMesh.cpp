@@ -574,7 +574,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		}
 		const FVector Wp = P + GetActorLocation();
 		FLinearColor Col;
-		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.5f; C.G /= 1.5f; C.B /= 1.5f; return C; };
+		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.15f; C.G /= 1.18f; C.B /= 1.22f; return C; };   // v0.24: richer, less muddy ground
 		if (M == Dirt) { Col = XeniaWorld::Palette(Wp.X, Wp.Y); if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, MatCol(Stone) * 1.3f, 0.55f); }
 		else if (M == Sand) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Sand), 0.3f);
 		// v0.23 playtest: exposed ore read as neon cyan diamonds. Ore is a mineral vein in the rock: stone with a tint.
@@ -584,8 +584,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		if (Pl)
 		{
 			const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
-			if (Wp.Z < Sea - 30.f) { Col = Col * 0.55f; Col.A = 0.3f; }
-			else if (Wp.Z < Sea + 25.f) Col.A = 0.75f;   // only the real wet edge gets a sheen
+			if (Wp.Z < Sea - 30.f) { Col = Col * 0.78f; Col.A = 1.f; }   // v0.24: a visible seabed under real water, not a transparent hole
+			else if (Wp.Z < Sea + 25.f) { Col = FMath::Lerp(Col, FLinearColor(0.35f, 0.42f, 0.38f), 0.22f); Col.A = 0.85f; }   // wet shoreline
 		}
 		Slot = Verts.Add(P);
 		Norms.Add(Nn);
