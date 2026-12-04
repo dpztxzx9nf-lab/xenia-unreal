@@ -421,6 +421,7 @@ void AXeniaPlanet::BuildLandmarks()
 		const float Roll = Rs.FRand(), Yaw = Rs.FRandRange(0.f, 360.f), S1 = Rs.FRand(), S2 = Rs.FRand();
 		const float Z = LandZ(X, Y);
 		if (Z < SeaZ(X, Y) + 60.f) return;
+		if (X * X + Y * Y < 16000.f * 16000.f && !Xenia::SafeZoneOn()) return;   // v0.25.1: the old landing basin is clean ground, no floating junk
 		for (int32 i = 1; i < NumSites; ++i) if (FVector2D::DistSquared(FVector2D(X, Y), XeniaWorld::Site(i).Center) < 9000.f * 9000.f) return;   // keep POIs clear
 		if (Roll < D.Big)
 		{
@@ -519,6 +520,7 @@ void AXeniaPlanet::BuildFlora()
 		const float Roll = Fs.FRand(), Yaw = Fs.FRandRange(0.f, 360.f), S1 = Fs.FRand(), S2 = Fs.FRand();
 		const float R = FMath::Sqrt(X * X + Y * Y);
 		if (R < 3600.f) return;   // the spawn safe zone stays clear
+		if (bLanding && !Xenia::SafeZoneOn()) return;   // v0.25.1: no extra clutter piled into the old landing basin
 		const float Z = GroundAt(X, Y);
 		if (Z < SeaZ(X, Y) + 40.f) return;
 		if (FMath::Abs(GroundAt(X + 250.f, Y) - Z) > 160.f) return;   // not on a cliff face

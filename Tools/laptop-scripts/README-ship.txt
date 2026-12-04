@@ -1,4 +1,4 @@
-XENIA v0.25 - Unreal Engine 5.8 build
+XENIA v0.25.1 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,6 +26,13 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
+
+NEW IN v0.25.1: THE CUTTING ARC CUTS, AND NO SAFE BUBBLE
+  The cutting arc now really cuts the ground you aim at. Before, it often
+  showed the beam and sparks but broke nothing.
+  The starting safe zone is gone. The world is the same everywhere, and
+  new players start at a random safe spot on real land.
+  The old landing basin is cleaned up: no floating clutter piled up there.
 
 NEW IN v0.25: THE PLASMA TOOL
   Your plasma tool is always with you. It has its own slot, and you never

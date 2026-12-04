@@ -465,3 +465,23 @@ void Xenia::ApplyParts(FXeniaWeapon& W, uint8 Parts)
 	for (int32 s = 0; s < NumPartSlots; ++s) if (const int32 V = PartOf(Parts, s)) ApplyPart(W, s * 2 + V - 1);
 }
 FXeniaItem Xenia::MakePart(int32 C) { FXeniaItem It; It.Kind = IT_Part; It.Count = 1; It.Gun.Type = (uint8)FMath::Clamp(C, 0, NumPartCodes - 1); return It; }
+
+bool Xenia::SafeZoneOn()
+{
+	static int32 Cached = -1;
+	if (Cached < 0)
+	{
+		const TCHAR* C = FCommandLine::Get();
+		static const TCHAR* Flags[] = {
+			TEXT("XeniaGunTest"), TEXT("XeniaPvPTest"), TEXT("XeniaItemsTest"), TEXT("XeniaDigTest"),
+			TEXT("XeniaPlanetTest"), TEXT("XeniaVehicleTest"), TEXT("XeniaWildlifeTest"), TEXT("XeniaSkiffTest"),
+			TEXT("XeniaSeaLifeTest"), TEXT("XeniaPlacesTest"), TEXT("XeniaGuardsTest"), TEXT("XeniaWorkshopTest"),
+			TEXT("XeniaWorldTest"), TEXT("XeniaMatterTest"), TEXT("XeniaMatterShots"), TEXT("XeniaArtTest"),
+			TEXT("XeniaRespawnTest"), TEXT("XeniaRaidTest"), TEXT("XeniaLifeTest"), TEXT("XeniaWaterTest"), TEXT("XeniaCampTest"),
+			TEXT("XeniaCaveTest"), TEXT("XeniaBaseTest"), TEXT("XeniaLagTest"), TEXT("XeniaDemo"), TEXT("XeniaPerfTour")
+		};
+		Cached = 0;
+		for (const TCHAR* F : Flags) if (FParse::Param(C, F)) { Cached = 1; break; }
+	}
+	return Cached == 1;
+}

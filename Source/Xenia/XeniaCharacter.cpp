@@ -974,7 +974,10 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 	{
 		AXeniaVoxelField::FCell VI; FVector VHit, VN; float VDist = 0.f;
-		if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist) && (!bHit || VDist <= Hit.Distance + 2.f))
+		// v0.25.1 fix: the ground you see is the smooth voxel surface, which sits up to a cell in front of the cell centre the
+		// grid trace measures to. The old 2 cm tolerance threw most slanted cuts away (the beam drew, nothing broke).
+		const bool bGroundHit = bHit && Hit.GetActor() == Vox;
+		if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist) && (!bHit || bGroundHit || VDist <= Hit.Distance + AXeniaVoxelField::CellCm * 1.5f))
 		{
 			const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
 			if (!bIsBot && !InfiniteRounds())

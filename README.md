@@ -57,7 +57,9 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.25: the plasma tool**.
+The current playable build is **v0.25.1: the plasma tool, fixed**. The cutting arc now really cuts the ground you aim at. The starting safe zone is gone, new players start at a random safe spot on real land, and the old landing basin is cleaned up.
+
+### Before that: v0.25, the plasma tool
 
 - **One plasma tool, always with you.** It has its own fixed slot, so you can't drop it and nobody can loot it. Hold **E** to use it, and press **G** to switch arcs.
 - **The cutting arc** (orange) cuts the real ground. What you cut goes in your pack.
