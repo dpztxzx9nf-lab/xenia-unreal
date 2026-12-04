@@ -24,6 +24,8 @@
 #include "XeniaItems.h"
 #include "XeniaVoxels.h"
 #include "XeniaPlanet.h"
+#include "XeniaWeather.h"
+#include "XeniaRattlerAI.h"
 #include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include "Engine/OverlapResult.h"
@@ -228,6 +230,8 @@ APawn* AXeniaGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer
 	if (Mode == EXeniaMode::Menu) return nullptr;   // the menu uses a showcase camera instead
 	if (IsHeadlessHost(NewPlayer)) return nullptr;
 	FVector Loc; float Yaw = 0.f;
+	if (!IsAutomatedTest() && FindSafeSpawn(Loc, Yaw)) { /* v0.24 random safe land */ }
+	else
 	{
 		FVector G; GroundAt(FVector2D(0, SpawnIndex * 320.f), G);
 		Loc = G + FVector(0, 0, 110);
@@ -324,6 +328,7 @@ void AXeniaGameMode::RespawnSpot(AXeniaCharacter* Who, FVector& OutLoc, float& O
 			FVector G; GroundAt(FVector2D(B->CellWorld(-1, -1)), G);
 			OutLoc = G + FVector(0, 0, 130); OutYaw = 45.f; return;
 		}
+	if (!IsAutomatedTest() && FindSafeSpawn(OutLoc, OutYaw)) return;
 	FVector G; GroundAt(FVector2D(0, 0), G);
 	OutLoc = G + FVector(0, 0, 110); OutYaw = 0.f;
 }
@@ -338,6 +343,60 @@ bool AXeniaGameMode::GroundAt(const FVector2D& XY, FVector& Out) const
 		return true;
 	}
 	Out = FVector(XY.X, XY.Y, 0);
+	return false;
+}
+
+bool AXeniaGameMode::IsAutomatedTest() const
+{
+	const TCHAR* C = FCommandLine::Get();
+	static const TCHAR* Flags[] = {
+		TEXT("XeniaGunTest"), TEXT("XeniaPvPTest"), TEXT("XeniaItemsTest"), TEXT("XeniaDigTest"),
+		TEXT("XeniaPlanetTest"), TEXT("XeniaVehicleTest"), TEXT("XeniaWildlifeTest"), TEXT("XeniaSkiffTest"),
+		TEXT("XeniaSeaLifeTest"), TEXT("XeniaPlacesTest"), TEXT("XeniaGuardsTest"), TEXT("XeniaWorkshopTest"),
+		TEXT("XeniaWorldTest"), TEXT("XeniaMatterTest"), TEXT("XeniaMatterShots"), TEXT("XeniaArtTest"),
+		TEXT("XeniaRespawnTest"), TEXT("XeniaRaidTest"), TEXT("XeniaLifeTest"), TEXT("XeniaCampTest"),
+		TEXT("XeniaCaveTest"), TEXT("XeniaBaseTest"), TEXT("XeniaLagTest"), TEXT("XeniaDemo"), TEXT("XeniaPerfTour")
+	};
+	for (const TCHAR* F : Flags) if (FParse::Param(C, F)) return true;
+	return bQuietTest || bCampTest || bCaveTest || bBaseTest;
+}
+
+bool AXeniaGameMode::FindSafeSpawn(FVector& OutLoc, float& OutYaw) const
+{
+	UWorld* W = GetWorld();
+	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+	if (!W) return false;
+	auto Hostile = [&](const FVector& At) -> bool
+	{
+		if (Xenia::InSafeZone(At)) return false;
+		for (TActorIterator<AXeniaCamp> It(W); It; ++It)
+			if (!It->bCleared && FVector::Dist2D(It->GetActorLocation(), At) < 7000.f) return true;
+		for (TActorIterator<AXeniaRattler> It(W); It; ++It)
+			if (It->Health > 0.f && FVector::Dist2D(It->GetActorLocation(), At) < 4000.f) return true;
+		return false;
+	};
+	auto Slope = [&](const FVector& At) -> bool
+	{
+		FVector A, B;
+		if (!GroundAt(FVector2D(At) + FVector2D(400, 0), A) || !GroundAt(FVector2D(At) + FVector2D(0, 400), B)) return true;
+		return FMath::Abs(A.Z - At.Z) > 180.f || FMath::Abs(B.Z - At.Z) > 180.f;
+	};
+	FRandomStream R(FMath::Rand());
+	for (int32 Try = 0; Try < 48; ++Try)
+	{
+		const float Ang = R.FRand() * 2.f * PI;
+		const float Rad = R.FRandRange(12000.f, 160000.f);
+		const FVector2D XY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+		if (XY.Size() > XeniaWorld::WorldHalf - 6000.f) continue;
+		FVector G;
+		if (!GroundAt(XY, G)) continue;
+		if (Pl && Pl->WaterDepthAt(G) > 25.f) continue;
+		if (XeniaCaves::Underground(W, G + FVector(0, 0, 80))) continue;
+		if (Slope(G) || Hostile(G)) continue;
+		OutLoc = G + FVector(0, 0, 110);
+		OutYaw = R.FRandRange(0.f, 360.f);
+		return true;
+	}
 	return false;
 }
 
@@ -404,6 +463,8 @@ void AXeniaGameMode::StartPlay()
 	SpawnCaves();
 	if (Mode != EXeniaMode::Menu) SpawnLootRun();
 	if ((Mode == EXeniaMode::Solo || Mode == EXeniaMode::Coop || bServerWorld)) SpawnVoxelField();
+	XeniaWeather::Spawn(GetWorld());
+	if (IsAutomatedTest() && !FParse::Param(FCommandLine::Get(), TEXT("XeniaLifeTest"))) XeniaWeather::Force(GetWorld(), EXeniaSky::Clear, 0.f);
 	const bool bLag = FParse::Param(FCommandLine::Get(), TEXT("XeniaLagTest"));
 	bDemo = FParse::Param(FCommandLine::Get(), TEXT("XeniaDemo"));
 	bCampTest = FParse::Param(FCommandLine::Get(), TEXT("XeniaCampTest"));
@@ -951,6 +1012,18 @@ void AXeniaGameMode::ReportNoise(const FVector& Loc, float Radius, AActor* Sourc
 {
 	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It) It->HearNoise(Loc, Radius, Source);
 	if (AXeniaWildlife* Wild = AXeniaWildlife::Get(GetWorld())) Wild->HearNoise(Loc, Radius, Source);
+	// v0.24: rattlers away from camp still hear a loud dig or a gunshot and come to look
+	for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+	{
+		if (It->Health <= 0.f) continue;
+		const float D = FVector::Dist2D(It->GetActorLocation(), Loc);
+		if (D >= Radius) continue;
+		if (AXeniaRattlerAI* AI = Cast<AXeniaRattlerAI>(It->GetController()))
+		{
+			if (AActor* S = Source) AI->Alert(S);
+			AI->Investigate(Loc);
+		}
+	}
 }
 
 // -XeniaCampTest: an autopilot that walks into each camp, fights, picks up its loot, and logs it.

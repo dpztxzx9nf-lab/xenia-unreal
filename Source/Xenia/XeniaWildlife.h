@@ -15,7 +15,7 @@
 // and the Reefjaw (a shark: a dark fin in the water, it hunts swimmers and boat drivers and the sea's grazers).
 // They are the same creature class as the land animals: same shooting, ramming, harvesting (E, also from a boat) and dormancy.
 UENUM()
-enum class EXeniaSpecies : uint8 { Dunehorn, Glassback, FenStrider, Stalkhorn, Glintfin, Lanternray, Reefjaw, Num UMETA(Hidden) };
+enum class EXeniaSpecies : uint8 { Dunehorn, Glassback, FenStrider, Stalkhorn, Glintfin, Lanternray, Reefjaw, Windkite, Gloomite, Num UMETA(Hidden) };
 
 namespace XeniaWild
 {
@@ -27,6 +27,8 @@ namespace XeniaWild
 		FLinearColor Body, Belly, Accent;
 		bool bGlowAccent;
 		bool bSea;
+		bool bSky;
+		bool bCave;
 	};
 	XENIA_API const FSpecies& Species(EXeniaSpecies S);
 	XENIA_API const TCHAR* Name(EXeniaSpecies S);
@@ -45,7 +47,7 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
 	virtual void PostNetReceiveLocationAndRotation() override;
 
-	enum EState : uint8 { S_Graze, S_Wander, S_Alert, S_Flee, S_Hunt, S_Attack, S_Eat, S_Dead };
+	enum EState : uint8 { S_Graze, S_Wander, S_Alert, S_Flee, S_Hunt, S_Attack, S_Eat, S_Dead, S_Sleep };
 	UPROPERTY(ReplicatedUsing = OnRep_Species) EXeniaSpecies Species = EXeniaSpecies::Dunehorn;
 	UPROPERTY(Replicated) uint8 State = S_Graze;
 	UPROPERTY(ReplicatedUsing = OnRep_Dead) bool bDead = false;
@@ -65,7 +67,11 @@ public:
 	static constexpr float HarvestRange = 320.f;
 
 	bool IsSea() const { return XeniaWild::Species(Species).bSea; }
+	bool IsSky() const { return XeniaWild::Species(Species).bSky; }
+	bool IsCave() const { return XeniaWild::Species(Species).bCave; }
 	bool IsPredator() const { return XeniaWild::Species(Species).bPredator; }
+	float Hunger = 35.f, Thirst = 20.f, Tired = 15.f;   // v0.24 needs, 0 sated .. 100 desperate
+	void TickNeeds(float Dt, bool bActiveThink);
 	const TCHAR* SpeciesName() const { return XeniaWild::Name(Species); }
 	void Spook(const FVector& From, float Secs, bool bTellHerd);   // grazers: bolt away from From
 	void Hunt(AActor* Target);                                     // predators
@@ -123,5 +129,5 @@ public:
 	int32 NumSpawned = 0, NumRespawned = 0;
 	static int32 CountAlive(const UWorld* W, int32 Species = -1);
 private:
-	float ScanT = 0.f, HerdT = 0.f, RefillT = 0.f;
+	float ScanT = 0.f, HerdT = 0.f, RefillT = 0.f, SimT = 0.f;
 };

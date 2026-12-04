@@ -273,7 +273,11 @@ uint8 AXeniaVoxelField::GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z) 
 	uint8 M;
 	if (Z == 0) M = Bedrock;
 	else if (D.Shore[L] && Depth <= 2) M = Sand;
-	else if (Depth <= 1) M = Dirt;
+	else if (Depth <= 1)
+	{
+		const float WX = OX + (X + 0.5f) * CellCm, WY = OY + (Y + 0.5f) * CellCm;
+		M = XeniaWorld::GroundMat(WX, WY);
+	}
 	else M = Stone;
 	if (Z > 0 && Depth >= 2)
 	{

@@ -1,5 +1,6 @@
 #include "XeniaBuggy.h"
 #include "XeniaCharacter.h"
+#include "XeniaGameMode.h"
 #include "XeniaRattler.h"
 #include "XeniaWildlife.h"
 #include "XeniaPlanet.h"
@@ -614,6 +615,16 @@ void AXeniaBuggy::Tick(float Dt)
 		Vel = NetVel;
 	}
 	LastServerLoc = GetActorLocation();
+	if (HasAuthority() && Driver && Vel.Size2D() > 250.f)
+	{
+		NoiseT -= Dt;
+		if (NoiseT <= 0.f)
+		{
+			NoiseT = 0.7f;
+			if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>())
+				GM->ReportNoise(GetActorLocation(), IsBoat() ? 2400.f : 2000.f, Driver);
+		}
+	}
 	if (GetNetMode() == NM_DedicatedServer) return;
 	// wheels roll, headlights on with a driver, the engine note follows the speed
 	const float Sp = FVector::DotProduct(Vel, GetActorForwardVector());

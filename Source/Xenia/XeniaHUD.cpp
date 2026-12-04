@@ -60,6 +60,14 @@ void AXeniaHUD::DrawHUD()
 	const FString Perf = FString::Printf(TEXT("%.0f fps  %.2f ms"), 1000.0 / FMath::Max(SmoothMs, 0.01), SmoothMs);
 	float TW, TH; GetTextSize(Perf, TW, TH, Med, S * 1.2f);
 	DrawText(Perf, FLinearColor(0.7f, 1, 0.8f), W - TW - 20 * S, 16 * S, Med, S * 1.2f);
+	if (GS)
+	{
+		const TCHAR* Sky = GS->WeatherKind == 2 ? TEXT("STORM") : (GS->WeatherKind == 1 ? TEXT("RAIN") : TEXT("CLEAR"));
+		const FString Wx = FString::Printf(TEXT("%s  %d°C  wind %d"), Sky, (int32)GS->TempC, (int32)GS->WindKph);
+		float WW, WH; GetTextSize(Wx, WW, WH, Med, S * 0.85f);
+		const FLinearColor Wc = GS->WeatherKind == 0 ? FLinearColor(0.75f, 0.8f, 0.85f, 0.7f) : FLinearColor(0.55f, 0.75f, 1.f, 0.9f);
+		DrawText(Wx, Wc, W - WW - 20 * S, 16 * S + TH + 4 * S, Med, S * 0.85f);
+	}
 
 	if (!P) return;
 	// v0.13 THE NEW WORLD: say which region you just walked into

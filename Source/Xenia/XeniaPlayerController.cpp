@@ -12,6 +12,8 @@
 #include "XeniaArtTest.h"
 #include "XeniaVehicleTest.h"
 #include "XeniaWildlifeTest.h"
+#include "XeniaLifeTest.h"
+#include "XeniaWeather.h"
 #include "XeniaSkiffTest.h"
 #include "XeniaSeaLifeTest.h"
 #include "XeniaPlacesTest.h"
@@ -164,6 +166,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaPlanetTest::MaybeStart(this);
 	AXeniaVehicleTest::MaybeStart(this);   // -XeniaVehicleTest: world map, white salt, Dune Buggies
 	AXeniaWildlifeTest::MaybeStart(this);   // -XeniaWildlifeTest: trap owners, wildlife
+	AXeniaLifeTest::MaybeStart(this);       // -XeniaLifeTest: v0.24 weather, needs, noise hunt, random spawn
 	AXeniaSkiffTest::MaybeStart(this);
 	AXeniaSeaLifeTest::MaybeStart(this);   // -XeniaSkiffTest: Rattlers vs the safe zone, the Sea Skiff
 	AXeniaPlacesTest::MaybeStart(this);   // -XeniaPlacesTest: the hand-designed places
@@ -687,5 +690,20 @@ void AXeniaPlayerController::XKill()
 {
 #if !UE_BUILD_SHIPPING
 	if (APawn* Pw = GetPawn()) { Pw->SetCanBeDamaged(true); UGameplayStatics::ApplyDamage(Pw, 100000.f, this, Pw, nullptr); }
+#endif
+}
+
+void AXeniaPlayerController::XWeather(const FString& What)
+{
+#if !UE_BUILD_SHIPPING
+	UWorld* W = GetWorld();
+	if (!W || GetNetMode() == NM_Client) { ClientMessage(TEXT("XWeather: solo or listen only")); return; }
+	FString S = What;
+	S.TrimStartAndEndInline();
+	S.ToLowerInline();
+	if (S.StartsWith(TEXT("auto")) || S.StartsWith(TEXT("clearforce")) || S == TEXT("off")) { XeniaWeather::ClearForce(W); ClientMessage(TEXT("XWeather: auto")); return; }
+	if (S.StartsWith(TEXT("storm"))) { XeniaWeather::Force(W, EXeniaSky::Storm); ClientMessage(TEXT("XWeather: storm")); return; }
+	if (S.StartsWith(TEXT("rain"))) { XeniaWeather::Force(W, EXeniaSky::Rain); ClientMessage(TEXT("XWeather: rain")); return; }
+	XeniaWeather::Force(W, EXeniaSky::Clear, 0.f); ClientMessage(TEXT("XWeather: clear"));
 #endif
 }

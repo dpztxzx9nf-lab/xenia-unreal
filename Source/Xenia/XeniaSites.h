@@ -56,6 +56,7 @@ private:
 	FVector FirePos = FVector::ZeroVector;
 	void Build();
 	void BuildWreck(); void BuildTown(); void BuildSpire();
+	void BuildStreets();   // v0.24: extra free-form blocks using OSM-like street density
 	void Plinth(float SX, float SY);
 	void SpawnLoot();
 	void SpawnGuards();

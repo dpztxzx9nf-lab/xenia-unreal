@@ -36,6 +36,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "XeniaCave.h"
+#include "XeniaWeather.h"
 #include "XeniaBase.h"
 #include "XeniaPlayerController.h"
 #include "XeniaLoot.h"
@@ -1065,7 +1066,7 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 	}
 	CaveT = FMath::FInterpConstantTo(CaveT, CaveTarget, Dt, 0.9f);
 	// v0.11: the lamp is yours to switch (L). In the dark it is the only light, and everyone can see it.
-	DarkT = FMath::FInterpConstantTo(DarkT, XeniaCaves::DarkOf(GetWorld()), Dt, 0.5f);
+	DarkT = FMath::FInterpConstantTo(DarkT, FMath::Min(1.f, XeniaCaves::DarkOf(GetWorld()) + 0.22f * XeniaWeather::Rain(GetWorld())), Dt, 0.5f);
 	if (bLocal && IsPlayerControlled() && !bIsBot && !bLampAutoDone && !bLampUserOff && !bDead && (CaveT > 0.5f || DarkT > 0.6f))
 	{
 		bLampAutoDone = true;

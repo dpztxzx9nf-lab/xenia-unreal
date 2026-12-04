@@ -420,6 +420,13 @@ void AXeniaRattlerAI::Alert(AActor* Toward)
 	if (AXeniaRattler* R = Cast<AXeniaRattler>(GetPawn())) R->bAggro = true;
 }
 
+void AXeniaRattlerAI::Investigate(const FVector& At)
+{
+	SearchAt = At; SearchT = 14.f;
+	if (AXeniaRattler* R = Cast<AXeniaRattler>(GetPawn())) R->bAggro = true;
+	UE_LOG(LogXeniaAI, Log, TEXT("XeniaAI investigate pawn=%s at=%s"), *GetNameSafe(GetPawn()), *At.ToCompactString());
+}
+
 void AXeniaRattlerAI::Flee(float Seconds)
 {
 	FleeT = Seconds;
@@ -445,7 +452,17 @@ void AXeniaRattlerAI::Tick(float Dt)
 	}
 	Blackboard->SetValueAsInt(XeniaBB::Kind, (int32)R->Kind);
 
-	ScanT -= Dt; ForcedT -= Dt;
+	ScanT -= Dt; ForcedT -= Dt; SearchT -= Dt;
+	if (SearchT > 0.f && !GetTargetActor() && !bFlee)
+	{
+		if (BrainComponent && !bSearching) { BrainComponent->PauseLogic(TEXT("search")); bSearching = true; }
+		MoveToLocation(SearchAt, 180.f);
+	}
+	else if (bSearching)
+	{
+		bSearching = false;
+		if (BrainComponent) BrainComponent->ResumeLogic(TEXT("search"));
+	}
 	if (ScanT > 0.f) return;
 	ScanT = 0.25f;
 	AXeniaCharacter* Best = nullptr;
