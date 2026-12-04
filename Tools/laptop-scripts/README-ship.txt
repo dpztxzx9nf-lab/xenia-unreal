@@ -1,4 +1,4 @@
-XENIA v0.23 - Unreal Engine 5.8 build
+XENIA v0.24 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,6 +26,17 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
+
+NEW IN v0.24: A REAL LOOK
+  Lighting, sky, atmosphere, clouds and the grade are one Unreal stack now
+  (Lumen, sky atmosphere, volumetric clouds), not a pile of old tricks.
+  Water fills the real low ground, meets the shore flush, has depth, and
+  has a proper view from underwater. The painted lagoon sheet is gone.
+  You look like a suit, not a black mannequin.
+  The HUD is cleaner: mode and player count sit top-left, and the mid-screen
+  coach banners are gone.
+  Fake scenery is gone: the painted horizon ring, unreachable backdrop hills,
+  the 40 km sea ring and the see-through sky planet.
 
 NEW IN v0.23: THE WHOLE WORLD IS REAL GROUND
   Every bit of ground you can walk on, all 10 km of it, is real matter now,

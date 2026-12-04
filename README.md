@@ -57,7 +57,15 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.23: the whole world is real ground**. Highlights:
+The current playable build is **v0.24: a real look**. Highlights:
+
+- **One real visual system.** Lighting, sky, atmosphere, clouds, terrain and the grade are Unreal’s built-in stack now (Lumen, sky atmosphere, volumetric clouds), not a pile of old tricks stacked on top of each other.
+- **Water is real.** It fills the low ground, meets the shore flush, has depth, and has a proper view from underwater. The painted lagoon sheet is gone.
+- **You look like a suit**, not a black mannequin.
+- **A cleaner HUD.** Mode and player count sit top-left, so they no longer cover the PvP line. The mid-screen coach banners are gone.
+- **No fake scenery.** The painted horizon ring, the unreachable backdrop hills, the 40 km sea ring and the see-through sky planet are gone. What you see is ground you can reach, or the real sky.
+
+### Before that: v0.23, the whole world is real ground
 
 - **All 10 km is diggable.** Every bit of ground you can walk on is real matter now, not just the landing: hills, dunes, the old pass and the shore. The painted hills and the separate glowing ore crystals are gone; ore sits in the rock as veins.
 - **Fire looks like fire:** licking flames, rising smoke and embers.
