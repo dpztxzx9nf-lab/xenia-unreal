@@ -31,6 +31,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -122,10 +123,18 @@ AXeniaCharacter::AXeniaCharacter()
 	GetMesh()->SetRelativeLocation(FVector(0, 0, -96));
 	GetMesh()->SetRelativeRotation(FRotator(0, -90, 0));
 	GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	GetMesh()->SetHiddenInGame(true);
+	GetMesh()->SetCastShadow(false);
+
+	SuitRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SuitRoot"));
+	SuitRoot->SetupAttachment(GetCapsuleComponent());
+	SuitHand = CreateDefaultSubobject<USceneComponent>(TEXT("SuitHand"));
+	SuitHand->SetupAttachment(SuitRoot);
+	SuitHand->SetRelativeLocation(FVector(18.f, 36.f, 0.f));
 
 	Gun = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Gun"));
 	Gun->SetCanEverAffectNavigation(false);
-	Gun->SetupAttachment(GetMesh(), TEXT("HandGrip_R"));
+	Gun->SetupAttachment(SuitHand);
 	Gun->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Beam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Beam"));
@@ -228,39 +237,26 @@ void AXeniaCharacter::ApplyLook()
 		if (Hub->CharAnim) GetMesh()->SetAnimInstanceClass(Hub->CharAnim);
 		AppliedBody = Body;
 	}
-	// v0.24: a flat comic suit, not the default mannequin look. Suit and accent colours,
-	// a darker Color2 for folds, modest roughness, and a little Glow so shade is not black.
-	UMaterialInterface* SuitMat = XeniaFeel::LookMat(TEXT("M_XColor"));
-	if (!SuitMat) SuitMat = Hub->ColorMat.Get();
-	for (int32 i = 0; i < GetMesh()->GetNumMaterials() && SuitMat; ++i)
+	if (USkeletalMeshComponent* Hidden = GetMesh())
 	{
-		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(GetMesh()->GetMaterial(i));
-		if (!MID || MID->Parent != SuitMat) { MID = UMaterialInstanceDynamic::Create(SuitMat, this); GetMesh()->SetMaterial(i, MID); }
-		const FLinearColor C = (i % 2) ? Xenia::SuitColor(Loadout.Suit) : Xenia::AccentColor(Loadout.Accent);
-		MID->SetVectorParameterValue(TEXT("Color"), C);
-		MID->SetVectorParameterValue(TEXT("BaseColor"), C);
-		MID->SetVectorParameterValue(TEXT("Color2"), C * 0.62f);
-		MID->SetScalarParameterValue(TEXT("Roughness"), 0.35f);
-		MID->SetScalarParameterValue(TEXT("Glow"), 0.22f);
+		Hidden->SetHiddenInGame(true);
+		Hidden->SetVisibility(false);
+		Hidden->SetCastShadow(false);
 	}
-	if (USkeletalMeshComponent* SuitMesh = GetMesh())
-	{
-		SuitMesh->SetCastShadow(true);
-		SuitMesh->bCastDynamicShadow = true;
-		SuitMesh->SetVisibility(true);
-	}
+	BuildSuitVisual();
 	static UStaticMesh* Launcher = nullptr;
 	if (!Launcher) Launcher = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/GrenadeLauncher/Meshes/SM_GrenadeLauncher.SM_GrenadeLauncher"));
 	const int32 WT = FMath::Clamp<int32>(WeaponType(), 0, Xenia::NumWeapons - 1);
 	if (WT == Xenia::W_Thumper && Launcher) Gun->SetStaticMesh(Launcher);
 	else if (Hub->GunMesh) Gun->SetStaticMesh(Hub->GunMesh);
-	// v0.23 playtest: the body mesh has no HandGrip_R socket, so the gun hung from the feet like a stick.
-	// Put it in the right hand bone instead (pointing forward along the hand).
-	if (GetMesh()->GetSkeletalMeshAsset() && !GetMesh()->DoesSocketExist(TEXT("HandGrip_R")) && GetMesh()->GetBoneIndex(TEXT("hand_r")) != INDEX_NONE)
+	if (Gun && SuitHand)
 	{
-		if (Gun->GetAttachSocketName() != FName(TEXT("hand_r"))) Gun->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
-		Gun->SetRelativeLocation(FVector(-8.f, 4.f, 2.f));
-		Gun->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
+		if (Gun->GetAttachParent() != SuitHand)
+			Gun->AttachToComponent(SuitHand, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		Gun->SetRelativeLocation(FVector(10.f, 0.f, 0.f));
+		Gun->SetRelativeRotation(FRotator(0.f, 0.f, 0.f));
+		Gun->SetVisibility(true);
+		Gun->SetCastShadow(true);
 	}
 	else
 	{
@@ -271,6 +267,61 @@ void AXeniaCharacter::ApplyLook()
 	const FVector GunScale[Xenia::NumWeapons] = { FVector(1.f), FVector(1.35f, 0.78f, 1.3f), FVector(0.85f, 1.5f, 0.9f), FVector(0.8f, 0.62f, 0.85f), FVector(1.25f, 0.95f, 1.25f), Launcher ? FVector(1.f) : FVector(1.6f, 0.9f, 1.6f) };
 	Gun->SetRelativeScale3D(GunScale[WT]);
 }
+
+void AXeniaCharacter::BuildSuitVisual()
+{
+	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	if (!Hub || !SuitRoot || !Hub->ColorMat) return;
+	UStaticMesh* Sph = Hub->Sphere.Get();
+	UStaticMesh* Cyl = Hub->Cylinder.Get();
+	UStaticMesh* Cube = Hub->Cube.Get();
+	if (!Sph || !Cyl) return;
+	UMaterialInterface* SuitMat = XeniaFeel::LookMat(TEXT("M_XColor"));
+	if (!SuitMat) SuitMat = Hub->ColorMat.Get();
+	const FLinearColor Suit = Xenia::SuitColor(Loadout.Suit);
+	const FLinearColor Accent = Xenia::AccentColor(Loadout.Accent);
+	auto Paint = [&](UStaticMeshComponent* C, const FLinearColor& Col, float Rough)
+	{
+		if (!C) return;
+		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(C->GetMaterial(0));
+		if (!MID || MID->Parent != SuitMat) { MID = UMaterialInstanceDynamic::Create(SuitMat, this); C->SetMaterial(0, MID); }
+		MID->SetVectorParameterValue(TEXT("Color"), Col);
+		MID->SetVectorParameterValue(TEXT("BaseColor"), Col);
+		MID->SetVectorParameterValue(TEXT("Color2"), Col * 0.7f);
+		MID->SetScalarParameterValue(TEXT("Roughness"), Rough);
+		MID->SetScalarParameterValue(TEXT("Glow"), 0.08f);
+	};
+	auto FindOrAdd = [&](const TCHAR* Name, UStaticMesh* Mesh, const FVector& Rel, const FVector& Scale) -> UStaticMeshComponent*
+	{
+		TArray<USceneComponent*> Kids;
+		SuitRoot->GetChildrenComponents(false, Kids);
+		for (USceneComponent* K : Kids)
+			if (UStaticMeshComponent* Comp = Cast<UStaticMeshComponent>(K))
+				if (Comp->GetFName() == FName(Name)) return Comp;
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, FName(Name));
+		Comp->SetupAttachment(SuitRoot);
+		Comp->SetStaticMesh(Mesh);
+		Comp->SetRelativeLocation(Rel);
+		Comp->SetRelativeScale3D(Scale);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(true);
+		Comp->SetCanEverAffectNavigation(false);
+		Comp->ComponentTags.Add(TEXT("XeniaSuitPart"));
+		Comp->RegisterComponent();
+		return Comp;
+	};
+	Paint(FindOrAdd(TEXT("SuitTorso"), Cyl, FVector(0, 0, 8), FVector(0.72f, 0.55f, 0.85f)), Suit, 0.45f);
+	Paint(FindOrAdd(TEXT("SuitPelvis"), Sph, FVector(0, 0, -28), FVector(0.62f, 0.5f, 0.38f)), Suit * 0.9f, 0.5f);
+	Paint(FindOrAdd(TEXT("SuitHead"), Sph, FVector(0, 0, 62), FVector(0.42f, 0.42f, 0.42f)), Suit, 0.3f);
+	Paint(FindOrAdd(TEXT("SuitVisor"), Sph, FVector(14, 0, 64), FVector(0.28f, 0.32f, 0.18f)), Accent, 0.15f);
+	Paint(FindOrAdd(TEXT("SuitArmL"), Cyl, FVector(0, -32, 12), FVector(0.22f, 0.22f, 0.55f)), Suit, 0.45f);
+	Paint(FindOrAdd(TEXT("SuitArmR"), Cyl, FVector(0, 32, 12), FVector(0.22f, 0.22f, 0.55f)), Suit, 0.45f);
+	Paint(FindOrAdd(TEXT("SuitLegL"), Cyl, FVector(0, -14, -62), FVector(0.28f, 0.28f, 0.7f)), Suit * 0.85f, 0.55f);
+	Paint(FindOrAdd(TEXT("SuitLegR"), Cyl, FVector(0, 14, -62), FVector(0.28f, 0.28f, 0.7f)), Suit * 0.85f, 0.55f);
+	if (Cube) Paint(FindOrAdd(TEXT("SuitPack"), Cube, FVector(-18, 0, 16), FVector(0.22f, 0.38f, 0.42f)), Accent * 0.8f, 0.5f);
+	if (SuitRoot) SuitRoot->SetVisibility(!bDead, true);
+}
+
 
 void AXeniaCharacter::SetLoadoutServer(const FXeniaLoadout& L)
 {
@@ -1278,6 +1329,7 @@ void AXeniaCharacter::OnRep_Dead()
 		// the server's XeniaDeath line has the real place. Skip the bogus position.
 		if (IsLocallyControlled() && IsPlayerControlled() && !GetActorLocation().IsNearlyZero(1.f)) XeniaTelemetry::Event(TEXT("death"), { { TEXT("x"), FString::Printf(TEXT("%.0f"), GetActorLocation().X) }, { TEXT("y"), FString::Printf(TEXT("%.0f"), GetActorLocation().Y) }, { TEXT("safe_zone"), Xenia::InSafeZone(GetActorLocation()) ? TEXT("1") : TEXT("0") } });
 		GetMesh()->SetVisibility(false, true);
+		if (SuitRoot) SuitRoot->SetVisibility(false, true);
 		Beam->SetVisibility(false);
 		BeamAudio->Stop();
 		if (!IsLocallyControlled()) AXeniaFX::Burst(GetWorld(), GetActorLocation(), BloodCol, 160.f, 0.5f, 10);   // the victim's own camera sits right on top of it
@@ -1286,7 +1338,8 @@ void AXeniaCharacter::OnRep_Dead()
 	}
 	else
 	{
-		GetMesh()->SetVisibility(true, true);
+		GetMesh()->SetVisibility(false, true);   // v0.24: the mannequin stays hidden; the suit is the body
+		if (SuitRoot) SuitRoot->SetVisibility(true, true);
 		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	}

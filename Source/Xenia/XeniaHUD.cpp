@@ -306,45 +306,28 @@ void AXeniaHUD::DrawHUD()
 		DrawText(FString::Printf(TEXT("+%d %s"), P->LastOreGain, Xenia::OreName(P->LastOreTier)), OC, CX + 24 * S, CY - 40 * S - (1.2f - P->OrePop) * 30 * S, Big, S * 1.2f);
 	}
 
-	// underground: where am I, how deep, and what to do here
+	// v0.24: one clean layout. Cave depth is a short top line; only actionable prompts stay near the crosshair.
 	if (P->CaveT > 0.5f)
 	{
 		const int32 Ci = XeniaCaves::NearestCave(P->GetActorLocation(), 6000.f);
 		const float Depth = XeniaCaves::DepthBelowSurface(GetWorld(), P->GetActorLocation() - FVector(0, 0, 90)) / 100.f;
 		const int32 Tier = Xenia::OreTierForDepth(Depth * 100.f);
 		FLinearColor DC = Xenia::OreColor(Tier); DC.A = FMath::Clamp((P->CaveT - 0.5f) * 3.f, 0.f, 1.f);
-		const FString Where = FString::Printf(TEXT("%s   -   DEPTH %d m   -   %s"), Ci >= 0 ? *FString(XeniaCaveData::Caves[Ci].Name).ToUpper() : TEXT("UNDERGROUND"), FMath::RoundToInt(Depth), *FString(Xenia::OreName(Tier)).ToUpper());
-		DrawCentered(Where, 90 * S, Med, S * 1.15f, DC);
+		const FString Where = FString::Printf(TEXT("%s   DEPTH %d m   %s"), Ci >= 0 ? *FString(XeniaCaveData::Caves[Ci].Name).ToUpper() : TEXT("UNDERGROUND"), FMath::RoundToInt(Depth), *FString(Xenia::OreName(Tier)).ToUpper());
+		DrawText(Where, DC, 20 * S, 44 * S, Med, S * 0.95f);
 		for (TActorIterator<AXeniaDigPlug> It(GetWorld()); It; ++It)
 			if (!It->bBroken && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 900.f)
 				DrawCentered(FString::Printf(TEXT("CRACKED FLOOR  -  mine it (mining beam, %s) to dig deeper"), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.62f, Med, S * 1.1f, Xenia::OreColor(2));
 		if (Ci >= 0 && XeniaCaveData::Caves[Ci].bPlug && FVector::Dist2D(XeniaCaveData::Caves[Ci].Updraft, P->GetActorLocation()) < 600.f && P->GetActorLocation().Z < XeniaCaveData::Caves[Ci].Updraft.Z + 400.f)
 			DrawCentered(TEXT("UPDRAFT  -  jump in to ride it back up"), H * 0.62f, Med, S * 1.1f, FLinearColor(0.5f, 0.9f, 1.f));
 	}
-	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
-		if (Vox->IsNear(P->GetActorLocation(), 1600.f))
-		{
-			// v0.22: the whole landing area is diggable, so this is a short hello after you land, not a sign that never goes away
-			const float Since = P->GetGameTimeSinceCreation();
-			if (Since < 18.f)
-				DrawCentered(FString::Printf(TEXT("THE GROUND IS REAL  -  hold the mining beam (%s) to dig anywhere around the landing. Deeper ore is rarer."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.16f, Med, S * 1.05f, FLinearColor(0.45f, 0.95f, 1.f, FMath::Clamp(18.f - Since, 0.f, 1.f)));
-		}
 	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
 	{
-		if (Planet->IsInShaft(P->GetActorLocation()))
-			DrawCentered(TEXT("MESA SHAFT  -  this cave runs under the mesa and joins Glimmer Hollow"), H * 0.16f, Med, S * 1.05f, FLinearColor(0.7f, 0.85f, 1.f));
+		(void)Planet;
 		if (P->bSwimming)
-			DrawCentered(TEXT("SWIMMING  -  hold Space to rise, walk up the beach to get out. You stay upright."), H * 0.72f, Med, S * 1.1f, FLinearColor(0.45f, 0.85f, 1.f));
+			DrawCentered(TEXT("SWIMMING  -  hold Space to rise, walk up the beach to get out"), H * 0.72f, Med, S * 1.05f, FLinearColor(0.45f, 0.85f, 1.f));
 		else if (P->bWading)
-			DrawCentered(TEXT("WADING  -  keep walking out and you'll be swimming"), H * 0.72f, Med, S * 1.05f, FLinearColor(0.55f, 0.9f, 1.f));
-		if (FVector::Dist2D(P->GetActorLocation(), FVector(AXeniaPlanet::RuinXY(), 0.f)) < 1800.f && P->GetActorLocation().Y < AXeniaPlanet::CoastY + 600.f)
-			DrawCentered(TEXT("SUNKEN RUIN  -  loot rests on the plinth offshore"), H * 0.18f, Med, S * 1.05f, FLinearColor(0.85f, 0.75f, 0.35f));
-		else if (FVector::Dist2D(P->GetActorLocation(), FVector(AXeniaPlanet::PassXY(), 0.f)) < 2000.f)
-			DrawCentered(TEXT("MOUNTAIN PASS  -  the path runs between the two ridges"), H * 0.18f, Med, S * 1.05f, FLinearColor(0.9f, 0.7f, 0.45f));
-		else if (FVector::Dist2D(P->GetActorLocation(), AXeniaPlanet::MesaMouth()) < 1600.f)
-			DrawCentered(TEXT("MESA SHAFT  -  a cave under the dig site, linked to Glimmer Hollow"), H * 0.20f, Med, S * 1.05f, FLinearColor(0.7f, 0.85f, 1.f));
-		else if (FVector::Dist2D(P->GetActorLocation(), FVector::ZeroVector) < 1800.f && P->GetActorLocation().Y < 0.f)
-			DrawCentered(TEXT("THE COAST  -  look south. A sunken ruin sits just offshore."), H * 0.18f, Med, S * 1.0f, FLinearColor(0.5f, 0.85f, 1.f));
+			DrawCentered(TEXT("WADING"), H * 0.72f, Med, S * 1.0f, FLinearColor(0.55f, 0.9f, 1.f));
 	}
 
 	// mode / player count (top-left) so it no longer sits on top of the PvP line

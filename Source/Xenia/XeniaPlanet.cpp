@@ -346,35 +346,16 @@ void AXeniaPlanet::BuildWorld()
 // the horizon: coarse rings from 5 km out to 40 km (no collision; clients only)
 void AXeniaPlanet::BuildFar()
 {
-	using namespace XeniaWorld;
-	FBld B;
-	const int32 Rings = 34, Segs = 192;
-	for (int32 r = 0; r <= Rings; ++r)
+	// v0.24: no fake horizon ring. Distant scenery must be real walkable terrain.
+	if (FarMesh)
 	{
-		const float U = (float)r / Rings;
-		const float Rad = FMath::Lerp(WorldHalf - 2500.f, FarRange, FMath::Pow(U, 1.7f));
-		const float E = FMath::Max(2000.f, Rad * 0.01f);
-		for (int32 s = 0; s <= Segs; ++s)
-		{
-			const float A = (2.f * PI * s) / Segs;
-			const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad;
-			const float Z = LandZ(X, Y) - 40.f;
-			const FVector Nn = (FVector(-(LandZ(X + E, Y) - LandZ(X - E, Y)) / (2.f * E), -(LandZ(X, Y + E) - LandZ(X, Y - E)) / (2.f * E), 1.f).GetSafeNormal() + (FVector(X, Y, Z) - PlanetCenter()).GetSafeNormal() - FVector::UpVector).GetSafeNormal();
-			FLinearColor Col = Palette(X, Y);
-			if (Z < SeaZ(X, Y) - 30.f) { Col = Col * 0.5f; Col.A = 0.3f; }
-			B.Add(FVector(X, Y, Z), Nn, FVector2D(s / (float)Segs, U), Col);
-		}
+		FarMesh->ClearAllMeshSections();
+		FarMesh->SetVisibility(false);
+		FarMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FarMesh->SetCastShadow(false);
 	}
-	const int32 Stride = Segs + 1;
-	for (int32 r = 0; r < Rings; ++r)
-		for (int32 s = 0; s < Segs; ++s)
-			B.Quad(r * Stride + s, r * Stride + s + 1, (r + 1) * Stride + s + 1, (r + 1) * Stride + s);
-	B.Commit(FarMesh, false, VertCount);
-	ApplyMat(FarMesh, FLinearColor(0.48f, 0.24f, 0.15f, 0.f), false);
-	FarMesh->SetCastShadow(false);
 }
 
-// rocks, mesas and spires in every region (same seed on server and clients; near ones collide)
 void AXeniaPlanet::BuildLandmarks()
 {
 	using namespace XeniaWorld;
@@ -462,12 +443,7 @@ void AXeniaPlanet::BuildLandmarks()
 		if (R < 30000.f) { Rs.FRand(); Rs.FRand(); Rs.FRand(); Rs.FRand(); continue; }
 		Place(FMath::Cos(A) * R, FMath::Sin(A) * R, true);
 	}
-	if (bClient)
-		for (int32 k = 0; k < 2400; ++k)
-		{
-			const float A = Rs.FRandRange(0.f, 2.f * PI), R = FMath::Lerp(WorldHalf, 2400000.f, FMath::Pow(Rs.FRand(), 1.5f));
-			Place(FMath::Cos(A) * R, FMath::Sin(A) * R, false);
-		}
+	// v0.24: no backdrop-only far landmarks. Those sat past WorldHalf with no collision, so they were fake scenery.
 	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld landmarks=%d comps=%d"), LandmarkCount, Landmarks.Num());
 }
 
