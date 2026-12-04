@@ -185,7 +185,7 @@ void SpawnClouds(UWorld* W)
 	AVolumetricCloud* Cloud = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
 	if (!Cloud) return;
 	Cloud->Tags.Add(TEXT("XeniaClouds"));
-	if (UVolumetricCloudComponent* C = Cloud->GetComponent())
+	if (UVolumetricCloudComponent* C = Cloud->FindComponentByClass<UVolumetricCloudComponent>())
 	{
 		static const TCHAR* Paths[] = {
 			TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"),
