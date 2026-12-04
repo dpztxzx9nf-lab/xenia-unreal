@@ -179,6 +179,7 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Mag, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Rounds, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, BeamWear, COND_OwnerOnly);
+	DOREPLIFETIME(AXeniaCharacter, bFuseArc);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, ShotsTaken, COND_OwnerOnly);
 	DOREPLIFETIME(AXeniaCharacter, bReloading);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Pouch, COND_OwnerOnly);
@@ -437,6 +438,8 @@ void AXeniaCharacter::BindActionKeys()
 	IC->BindKey(XS::GetKey(XS::Crouch), IE_Released, this, &AXeniaCharacter::CrouchUp);
 	IC->BindKey(XS::GetKey(XS::Melee), IE_Pressed, this, &AXeniaCharacter::MeleeDown);
 	IC->BindKey(XS::GetKey(XS::Lamp), IE_Pressed, this, &AXeniaCharacter::LampDown);
+	IC->BindKey(EKeys::G, IE_Pressed, this, &AXeniaCharacter::ToggleArc);                        // v0.25 plasma: cut / fuse
+	IC->BindKey(EKeys::Gamepad_RightThumbstick, IE_Pressed, this, &AXeniaCharacter::ToggleArc);
 	// v0.8 hotbar: 1-6 pick a slot (the wheel and Q step through them outside build mode)
 	const FKey Num[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
 	for (int32 i = 0; i < Xenia::HotSlots; ++i)
@@ -904,9 +907,15 @@ void AXeniaCharacter::DrawBeam(const FVector& End)
 	const float Wob = 1.f + 0.25f * FMath::Sin(GetWorld()->GetTimeSeconds() * 60.f);
 	Beam->SetVisibility(true);
 	Beam->SetWorldLocationAndRotation((M + End) * 0.5f, FRotationMatrix::MakeFromZ(D).Rotator());
-	Beam->SetWorldScale3D(FVector(0.05f * Wob, 0.05f * Wob, Len / 100.f));
+	// v0.25: the cutting arc is a tight hot thread; the fusing arc is a softer, wider blue-white flame
+	const float Wide = bFuseArc ? 2.2f : 1.f;
+	Beam->SetWorldScale3D(FVector(0.05f * Wob * Wide, 0.05f * Wob * Wide, Len / 100.f));
+	static UMaterialInterface* CutMat = nullptr; static UMaterialInterface* FuseMat = nullptr;
+	if (!CutMat) { CutMat = AXeniaFX::Glow(GetTransientPackage(), FLinearColor(1.0f, 0.55f, 0.1f), 4.f); if (CutMat) CutMat->AddToRoot(); }
+	if (!FuseMat) { FuseMat = AXeniaFX::Glow(GetTransientPackage(), FLinearColor(0.45f, 0.75f, 1.0f), 3.f); if (FuseMat) FuseMat->AddToRoot(); }
+	if (UMaterialInterface* Want = bFuseArc ? FuseMat : CutMat) if (Beam->GetMaterial(0) != Want) Beam->SetMaterial(0, Want);
 	MuzzleLight->SetWorldLocation(M);
-	MuzzleLight->SetLightColor(FLinearColor(1.f, 0.6f, 0.2f));
+	MuzzleLight->SetLightColor(bFuseArc ? FLinearColor(0.5f, 0.75f, 1.f) : FLinearColor(1.f, 0.6f, 0.2f));
 	MuzzleLight->SetIntensity(2500.f * Wob);
 }
 
@@ -936,6 +945,32 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 {
 	FHitResult Hit; FVector End; bool bHit;
 	FireTrace(Start, Dir, 2200.f, Hit, End, bHit);
+	if (bFuseArc)
+	{
+		// v0.25: the fusing arc melts what you mined and lays it down where the arc touches. A base piece gets welded back.
+		if (bHit && Hit.GetActor())
+			if (AXeniaPiece* Pc = Cast<AXeniaPiece>(Hit.GetActor()))
+			{
+				if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->BeamRepair(this, Pc, Dt);
+				BeamEnd = Hit.ImpactPoint; bBeamOn = true;
+				return;
+			}
+		FuseT -= Dt;
+		if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
+		{
+			FString Why;
+			FVector At;
+			if (FuseT <= 0.f)
+			{
+				FuseT = 0.3f;
+				if (!Vox->ServerFuse(this, Start, Dir, At, Why) && !Why.IsEmpty() && BaseMsgT <= 0.f) { ClientBaseMsg(Why, false); BaseMsgT = 2.f; }
+			}
+			AXeniaVoxelField::FCell VI; FVector VHit, VN; float VDist = 0.f;
+			if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist)) { BeamEnd = VHit; bBeamOn = true; return; }
+		}
+		BeamEnd = End; bBeamOn = true;
+		return;
+	}
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 	{
 		AXeniaVoxelField::FCell VI; FVector VHit, VN; float VDist = 0.f;
@@ -988,6 +1023,55 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 }
 
 void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
+
+// ---- v0.25: the one plasma tool (cut / fuse) and its power cell
+void AXeniaCharacter::ToggleArc()
+{
+	if (bDead || Vehicle) return;
+	bFuseArc = !bFuseArc;
+	if (!HasAuthority()) ServerSetArc(bFuseArc);
+	BaseMsg = bFuseArc ? TEXT("PLASMA: FUSING ARC  -  hold E to melt mined stone or ore into place (G to cut)") : TEXT("PLASMA: CUTTING ARC  -  hold E to cut real ground (G to fuse)");
+	bBaseMsgOk = true; BaseMsgT = 3.f;
+}
+void AXeniaCharacter::ServerSetArc_Implementation(bool bFuse) { bFuseArc = bFuse; FuseT = 0.f; }
+
+int32 AXeniaCharacter::HasMaterial(int32 Kind) const
+{
+	if (bItems)
+	{
+		int32 N = 0;
+		for (const FXeniaItem& It : Inv) if (!It.IsEmpty() && It.Kind == Kind) N += It.Count;
+		return N;
+	}
+	if (Kind == Xenia::IT_Stone) return StoneCount;
+	if (Kind == Xenia::IT_Wood) return WoodCount;
+	if (Xenia::IsOreItem(Kind)) return Carry[Xenia::OreTierOfItem(Kind)];
+	return 0;
+}
+
+bool AXeniaCharacter::TakeMaterial(int32 Kind, int32 N)
+{
+	if (N <= 0) return true;
+	if (HasMaterial(Kind) < N) return false;
+	if (bItems)
+	{
+		int32 Left = N;
+		for (int32 i = Inv.Num() - 1; i >= 0 && Left > 0; --i)
+		{
+			FXeniaItem& It = Inv[i];
+			if (It.IsEmpty() || It.Kind != Kind) continue;
+			const int32 Use = FMath::Min(Left, It.Count);
+			It.Count -= Use; Left -= Use;
+			if (It.Count <= 0) It = FXeniaItem();
+		}
+	}
+	else if (Xenia::IsOreItem(Kind)) Carry[Xenia::OreTierOfItem(Kind)] -= N;
+	if (Kind == Xenia::IT_Stone) StoneCount = FMath::Max(0, StoneCount - N);
+	else if (Kind == Xenia::IT_Wood) WoodCount = FMath::Max(0, WoodCount - N);
+	else if (Xenia::IsOreItem(Kind)) { const int32 T = Xenia::OreTierOfItem(Kind); OreCount[T] = FMath::Max(0, OreCount[T] - N); }
+	return true;
+}
+
 void AXeniaCharacter::ServerMoveState_Implementation(bool bInSprint, bool bInAim, bool bInAds) { bRemoteSprint = bInSprint; bRemoteAim = bInAim; bRemoteAds = bInAds; }
 
 void AXeniaCharacter::AddGathered(int32 Kind, int32 N, const TCHAR* Why)

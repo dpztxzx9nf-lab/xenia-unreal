@@ -246,7 +246,9 @@ void AXeniaHUD::DrawHUD()
 		if (MagMax <= 12) for (int32 i = 0; i < MagMax; ++i) DrawRect(i < MagNow ? MC : FLinearColor(1, 1, 1, 0.15f), AX + i * (PipW / MagMax), PipY, PipW / MagMax - 3 * S, 6 * S);
 		else { DrawRect(FLinearColor(1, 1, 1, 0.15f), AX, PipY, PipW, 6 * S); DrawRect(MC, AX, PipY, PipW * MagNow / FMath::Max(1, MagMax), 6 * S); }
 		const float Beam = P->BeamWear;
-		DrawText(FString::Printf(TEXT("BEAM  %d%%"), FMath::RoundToInt(Beam)), Beam <= 0.f ? FLinearColor(1.f, 0.3f, 0.25f) : (Beam < 25.f ? FLinearColor(1.f, 0.7f, 0.25f) : FLinearColor(1.f, 0.6f, 0.25f, 0.8f)), AX, PipY + 12 * S, Med, S * 0.85f);
+		// v0.25: the one plasma tool - which arc is live and its condition
+		DrawText(FString::Printf(TEXT("PLASMA %s  %d%%   [G] %s"), P->bFuseArc ? TEXT("FUSE") : TEXT("CUT"), FMath::RoundToInt(Beam), P->bFuseArc ? TEXT("cut") : TEXT("fuse")),
+			Beam <= 0.f ? FLinearColor(1.f, 0.3f, 0.25f) : (P->bFuseArc ? FLinearColor(0.55f, 0.8f, 1.f, 0.9f) : (Beam < 25.f ? FLinearColor(1.f, 0.7f, 0.25f) : FLinearColor(1.f, 0.6f, 0.25f, 0.8f))), AX, PipY + 12 * S, Med, S * 0.85f);
 		// under the crosshair: the reload bar, or what to press
 		if (P->LocalReloadT > 0.f || P->bReloading)
 		{

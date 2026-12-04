@@ -57,7 +57,15 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.24.1: your character is back**. Your character looks the way it did in v0.23 again: the same body, colours, animations, and the gun in your hand. The blocky v0.24 suit is gone. Everything else from v0.24 stays.
+The current playable build is **v0.25: the plasma tool**.
+
+- **One plasma tool, always with you.** It has its own fixed slot, so you can't drop it and nobody can loot it. Hold **E** to use it, and press **G** to switch arcs.
+- **The cutting arc** (orange) cuts the real ground. What you cut goes in your pack.
+- **The fusing arc** (blue) melts the stone or Ferrite you mined and lays it down as real ground. Build walls, ramps, bridges and bunkers anywhere. They need support underneath, everyone sees them, and they stay.
+
+### Before that: v0.24.1, your character is back
+
+ Your character looks the way it did in v0.23 again: the same body, colours, animations, and the gun in your hand. The blocky v0.24 suit is gone. Everything else from v0.24 stays.
 
 ### Before that: v0.24, a real look
 
