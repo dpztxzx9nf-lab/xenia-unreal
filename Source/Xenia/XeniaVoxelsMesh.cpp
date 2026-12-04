@@ -414,7 +414,6 @@ void AXeniaVoxelField::SetGroundMat(UProceduralMeshComponent* M)
 
 void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 {
-	const double RT0 = FPlatformTime::Seconds();
 	const int32 Id = ChunkId(CX, CY, CZ);
 	if (Id < 0 || !bGenerated) return;
 	if (!ColLoaded.IsValidIndex(CX + NCX * CY) || !ColLoaded[CX + NCX * CY]) return;   // not near anyone: the stand-in shows
@@ -435,9 +434,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 			if (D.bCave && D.CaveHi >= Z0 - 3 && D.CaveLo <= Z1 + 3) { bNear = true; break; }   // v0.23 perf: only chunks at the cave's height
 			if (D.TopHi >= Z0 - 2 && D.TopLo <= Z1 + 2) bNear = true;
 		}
-		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } ++DbgSkip; DbgSkipMs += (FPlatformTime::Seconds() - RT0) * 1000.0; return; }
+		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } return; }
 	}
-	const double PT0 = FPlatformTime::Seconds();
 	// the cells this chunk's mesh looks at, fetched once (cubes reach 3 cells around it with the smoothing and normals)
 	const int32 Pd = 3, BX0 = X0 - Pd, BY0 = Y0 - Pd, BZ0 = Z0 - Pd;
 	const int32 BNX = X1 - X0 + 2 * Pd + 1, BNY = Y1 - Y0 + 2 * Pd + 1, BNZ = Z1 - Z0 + 2 * Pd + 1;
@@ -488,12 +486,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 	if (!bAnySolid || !bAnyAir)
 	{
 		if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); }
-		++DbgEmpty; DbgEmptyMs += (FPlatformTime::Seconds() - RT0) * 1000.0;
 		return;
 	}
-	++DbgMeshed;
-	const double PT1 = FPlatformTime::Seconds();
-	const double MT0 = PT1;
 	const int32 NXc = X1 - X0 + 1, NYc = Y1 - Y0 + 1, NZc = Z1 - Z0 + 1;
 	TArray<int32> VIdx; VIdx.Init(-1, NXc * NYc * NZc);
 	TArray<FVector> Verts; TArray<int32> Tris; TArray<FVector> Norms; TArray<FVector2D> UV; TArray<FLinearColor> Cols; TArray<FProcMeshTangent> Tans;
@@ -632,8 +626,6 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Norms, UV, Cols, Tans, true);
 	Mesh->bUseAsyncCooking = true;   // later edits cook off the game thread
 	SetGroundMat(Mesh);
-	const double MT1 = FPlatformTime::Seconds();
-	if (MT1 - PT0 > 0.004) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxRemesh chunk=%d,%d,%d ms=%.1f fill_ms=%.1f geo_ms=%.1f verts=%d tris=%d"), CX, CY, CZ, (MT1 - PT0) * 1000.0, (PT1 - PT0) * 1000.0, (MT1 - PT1) * 1000.0, Verts.Num(), Tris.Num() / 3);
 }
 
 // ---------------------------------------------------------------- streaming
@@ -770,8 +762,6 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 	if (!ColLoaded.IsValidIndex(C) || ColLoaded[C]) return;
 	ColLoaded[C] = 1;
 	const int32 cx = C % NCX, cy = C / NCX;
-	const double LT0 = FPlatformTime::Seconds();
-	const int32 MeshedBefore = DbgMeshed; const int32 SkipBefore = DbgSkip, EmptyBefore = DbgEmpty; const double SkipMsBefore = DbgSkipMs, EmptyMsBefore = DbgEmptyMs;
 	// v0.23 perf: a column's mesh only exists around its surface (and its caves). Work out that cell-Z span once from this
 	// column and its neighbours, and only visit those vertical chunks (it used to test all 24, ~2 ms each).
 	int32 Lo = SZ, Hi = 0;
@@ -783,7 +773,6 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 		Lo = FMath::Min(Lo, D.TopLo - 2); Hi = FMath::Max(Hi, D.TopHi + 2);
 		if (D.bCave) { Lo = FMath::Min(Lo, D.CaveLo - 3); Hi = FMath::Max(Hi, D.CaveHi + 3); }
 	}
-	const double LT0b = FPlatformTime::Seconds();
 	const int32 CzA = FMath::Clamp(Lo / Chunk - 1, 0, NCZ - 1), CzB = FMath::Clamp(Hi / Chunk + 1, 0, NCZ - 1);
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
@@ -796,9 +785,6 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 		RemeshChunk(cx, cy, cz);
 		DirtyChunks.Remove(ChunkId(cx, cy, cz));
 	}
-	const double LT1 = FPlatformTime::Seconds();
-	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoadSplit col=%d,%d span_ms=%.1f loop_ms=%.1f cz=%d..%d"), cx, cy, (LT0b - LT0) * 1000.0, (LT1 - LT0b) * 1000.0, CzA, CzB);
-	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoad col=%d,%d ms=%.1f meshed=%d skipped=%d (%.1f ms) filled_empty=%d (%.1f ms)"), cx, cy, (LT1 - LT0) * 1000.0, DbgMeshed - MeshedBefore, DbgSkip - SkipBefore, DbgSkipMs - SkipMsBefore, DbgEmpty - EmptyBefore, DbgEmptyMs - EmptyMsBefore);
 	const int32 NT = (NCX + Tile - 1) / Tile;
 	const int32 T = (cx / Tile) + NT * (cy / Tile);
 	if (TileDirty.IsValidIndex(T)) TileDirty[T] = 1;
