@@ -748,7 +748,9 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	const double TS2 = FPlatformTime::Seconds();
 	int32 SB = bAll ? 1 << 30 : 1, NSup = 0;
 	if (bAll || TS2 - TS0 < BudgetS * 2.0)   // the far surface waits for a quiet frame
+	{
 		for (int32 S = 0; S < SuperDirty.Num() && SB > 0; ++S) if (SuperDirty[S]) { RebuildSuper(S); --SB; ++NSup; }
+	}
 	else StreamT = 0.f;
 	TrimCache();
 	const double TS3 = FPlatformTime::Seconds();
