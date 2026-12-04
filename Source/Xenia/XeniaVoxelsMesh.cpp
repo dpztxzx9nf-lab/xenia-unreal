@@ -192,7 +192,7 @@ const AXeniaVoxelField::FColData& AXeniaVoxelField::ColumnData(int32 CX, int32 C
 {
 	CX = FMath::Clamp(CX, 0, NCX - 1); CY = FMath::Clamp(CY, 0, NCY - 1);
 	const int32 Key = CX + NCX * CY;
-	if (const TUniquePtr<FColData>* P = ColCache.Find(Key)) { (*P)->Used = FPlatformTime::Seconds(); return **P; }
+	if (const TUniquePtr<FColData>* P = ColCache.Find(Key)) { (*P)->Used = CacheNow > 0.0 ? CacheNow : FPlatformTime::Seconds(); return **P; }
 	TUniquePtr<FColData> D = MakeUnique<FColData>();
 	const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
 	// the land function on the 4-cell grid this column needs (shared math with CellSurface, so seams match)
@@ -242,7 +242,14 @@ uint8 AXeniaVoxelField::GenCell(int32 X, int32 Y, int32 Z) const
 {
 	if (Z < 0) return Bedrock;
 	if (Z >= SZ || X < 0 || Y < 0 || X >= SX || Y >= SY) return Air;
-	const FColData& D = ColumnData(X / Chunk, Y / Chunk);
+	return GenCellIn(ColumnData(X / Chunk, Y / Chunk), X, Y, Z);
+}
+
+// the same cell, with its column's data already in hand (the mesher fetches it once per column, not once per cell)
+uint8 AXeniaVoxelField::GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z) const
+{
+	if (Z < 0) return Bedrock;
+	if (Z >= SZ) return Air;
 	const int32 L = (X % Chunk) + Chunk * (Y % Chunk);
 	const int32 H = D.Top[L];
 	if (Z >= H) return Air;
@@ -427,18 +434,28 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 	const int32 BNX = X1 - X0 + 2 * Pd + 1, BNY = Y1 - Y0 + 2 * Pd + 1, BNZ = Z1 - Z0 + 2 * Pd + 1;
 	TArray<uint8> Blk; Blk.SetNumUninitialized(BNX * BNY * BNZ);
 	bool bAnySolid = false, bAnyAir = false;
-	for (int32 z = 0; z < BNZ; ++z)
-		for (int32 y = 0; y < BNY; ++y)
-			for (int32 x = 0; x < BNX; ++x)
+	// v0.23 perf: walk it column by column, so each column's heights are looked up once (not once per cell)
+	for (int32 y = 0; y < BNY; ++y)
+		for (int32 x = 0; x < BNX; ++x)
+		{
+			const int32 GX = FMath::Clamp(BX0 + x, 0, SX - 1), GY = FMath::Clamp(BY0 + y, 0, SY - 1);
+			const FColData& CD = ColumnData(GX / Chunk, GY / Chunk);
+			for (int32 z = 0; z < BNZ; ++z)
 			{
-				const int32 GX = FMath::Clamp(BX0 + x, 0, SX - 1), GY = FMath::Clamp(BY0 + y, 0, SY - 1), GZ = BZ0 + z;
+				const int32 GZ = BZ0 + z;
 				uint8 M;
 				if (GZ < 0) M = Bedrock;
 				else if (GZ >= SZ) M = Air;
-				else M = CellAt(IXYZ(GX, GY, GZ));
+				else
+				{
+					const int32 Cid = ChunkId(GX / Chunk, GY / Chunk, GZ / Chunk);
+					if (ChunkSlot.IsValidIndex(Cid) && ChunkSlot[Cid] >= 0) M = ChunkStore[ChunkSlot[Cid]][(GX % Chunk) + Chunk * ((GY % Chunk) + Chunk * (GZ % Chunk))];
+					else M = GenCellIn(CD, GX, GY, GZ);
+				}
 				Blk[x + BNX * (y + BNY * z)] = M;
 				if (XeniaMatter::IsSolid(M)) bAnySolid = true; else bAnyAir = true;
 			}
+		}
 	auto CellL = [&](int32 X, int32 Y, int32 Z) -> uint8
 	{
 		X = FMath::Clamp(X, 0, SX - 1); Y = FMath::Clamp(Y, 0, SY - 1);
@@ -493,6 +510,19 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		const FVector L = Cnt ? Sum / (float)Cnt : FVector(0.5f);
 		return FVector((i + 0.5f + L.X) * S, (j + 0.5f + L.Y) * S, (k + 0.5f + L.Z) * S);
 	};
+	// v0.23 perf: each cube's raw surface point is needed by up to seven cubes; work it out once
+	const int32 RX0 = X0 - 2, RY0 = Y0 - 2, RZ0 = Z0 - 2, RNX = NXc + 3, RNY = NYc + 3, RNZ = NZc + 3;
+	TArray<FVector> RawP; RawP.SetNumUninitialized(RNX * RNY * RNZ);
+	TArray<uint8> RawS; RawS.Init(0, RNX * RNY * RNZ);
+	auto RawPosC = [&](int32 i, int32 j, int32 k, bool& bHas) -> FVector
+	{
+		const int32 ri = i - RX0, rj = j - RY0, rk = k - RZ0;
+		if (ri < 0 || rj < 0 || rk < 0 || ri >= RNX || rj >= RNY || rk >= RNZ) return RawPos(i, j, k, bHas);
+		const int32 Ix = ri + RNX * (rj + RNY * rk);
+		if (RawS[Ix] == 0) { bool bH = false; RawP[Ix] = RawPos(i, j, k, bH); RawS[Ix] = bH ? 1 : 2; }
+		bHas = RawS[Ix] == 1;
+		return RawP[Ix];
+	};
 	auto CubeVert = [&](int32 i, int32 j, int32 k) -> int32
 	{
 		const int32 li = i - (X0 - 1), lj = j - (Y0 - 1), lk = k - (Z0 - 1);
@@ -500,7 +530,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		int32& Slot = VIdx[li + NXc * (lj + NYc * lk)];
 		if (Slot >= 0) return Slot;
 		bool bHas = false;
-		FVector Q = RawPos(i, j, k, bHas);
+		FVector Q = RawPosC(i, j, k, bHas);
 		// one smoothing pass with the neighbouring surface points (the same in every chunk, so seams match)
 		{
 			FVector Sum = Q; float Wt = 1.f;
@@ -508,7 +538,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 			for (const auto& D : Nb)
 			{
 				bool bN = false;
-				const FVector Pn = RawPos(i + D[0], j + D[1], k + D[2], bN);
+				const FVector Pn = RawPosC(i + D[0], j + D[1], k + D[2], bN);
 				if (bN) { Sum += Pn; Wt += 1.f; }
 			}
 			Q = FMath::Lerp(Q, Sum / Wt, 0.6f);
@@ -613,6 +643,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	if (!bGenerated) return;
 	StreamT -= Dt;
 	if (StreamT > 0.f && !bAll) return;
+	CacheNow = FPlatformTime::Seconds();
 	TGuardValue<bool> CookGuard(bCookNow, bAll);   // setup / save loads / joins cook right away; streaming cooks async
 	StreamT = 0.25f;
 	const float W = Chunk * (float)CellCm;
