@@ -227,6 +227,7 @@ const AXeniaVoxelField::FColData& AXeniaVoxelField::ColumnData(int32 CX, int32 C
 				}
 			}
 		}
+	for (int32 L = 0; L < Chunk * Chunk; ++L) { D->TopLo = FMath::Min(D->TopLo, (int32)D->Top[L]); D->TopHi = FMath::Max(D->TopHi, (int32)D->Top[L]); }
 	D->Used = FPlatformTime::Seconds();
 	return *ColCache.Add(Key, MoveTemp(D));
 }
@@ -432,9 +433,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 			if (Nid >= 0 && ChunkSlot[Nid] >= 0) { bNear = true; break; }
 			const FColData& D = ColumnData(nx, ny);
 			if (D.bCave && D.CaveHi >= Z0 - 3 && D.CaveLo <= Z1 + 3) { bNear = true; break; }   // v0.23 perf: only chunks at the cave's height
-			int32 Lo = SZ, Hi = 0;
-			for (int32 L = 0; L < Chunk * Chunk; ++L) { Lo = FMath::Min(Lo, (int32)D.Top[L]); Hi = FMath::Max(Hi, (int32)D.Top[L]); }
-			if (Hi >= Z0 - 2 && Lo <= Z1 + 2) bNear = true;
+			if (D.TopHi >= Z0 - 2 && D.TopLo <= Z1 + 2) bNear = true;
 		}
 		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } ++DbgSkip; DbgSkipMs += (FPlatformTime::Seconds() - RT0) * 1000.0; return; }
 	}
