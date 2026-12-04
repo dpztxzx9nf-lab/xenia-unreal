@@ -842,13 +842,13 @@ static void AddGroundPatch(const AXeniaVoxelField* F, FGroundBuild& B, int32 X0,
 			const float Dx = Hi(i + 1, j) - Hi(i - 1, j), Dy = Hi(i, j + 1) - Hi(i, j - 1);
 			const FVector Nn = FVector(-Dx / (2.f * Step * S), -Dy / (2.f * Step * S), 1.f).GetSafeNormal();
 			FLinearColor Col = XeniaWorld::Palette(Wp.X, Wp.Y);
-			if (Nn.Z < 0.55f) { FLinearColor St = XeniaMatter::Color(XeniaMatter::Stone); St.R /= 1.5f; St.G /= 1.5f; St.B /= 1.5f; Col = FMath::Lerp(Col, St * 1.3f, 0.55f); }
+			if (Nn.Z < 0.55f) { FLinearColor St = XeniaMatter::Color(XeniaMatter::Stone); St.R /= 1.15f; St.G /= 1.18f; St.B /= 1.22f; Col = FMath::Lerp(Col, St * 1.3f, 0.55f); }
 			Col.A = 1.f;
 			if (Pl)
 			{
 				const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
-				if (Wp.Z < Sea - 30.f) { Col = Col * 0.55f; Col.A = 0.3f; }
-				else if (Wp.Z < Sea + 25.f) Col.A = 0.75f;   // only the real wet edge gets a sheen
+				if (Wp.Z < Sea - 30.f) { Col = Col * 0.78f; Col.A = 1.f; }
+				else if (Wp.Z < Sea + 25.f) { Col = FMath::Lerp(Col, FLinearColor(0.35f, 0.42f, 0.38f), 0.22f); Col.A = 0.85f; }
 			}
 			B.V.Add(Wp - ActorLoc); B.N.Add(Nn); B.UV.Add(FVector2D(Wp.X / 400.f, Wp.Y / 400.f)); B.C.Add(Col);
 			B.Tn.Add(FProcMeshTangent(FVector::CrossProduct(Nn, FVector(0, 1, 0)).GetSafeNormal(), false));
