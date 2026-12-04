@@ -228,12 +228,25 @@ void AXeniaCharacter::ApplyLook()
 		if (Hub->CharAnim) GetMesh()->SetAnimInstanceClass(Hub->CharAnim);
 		AppliedBody = Body;
 	}
-	// flat stylized suit colors (ink outlines come from the post-process pass)
-	for (int32 i = 0; i < GetMesh()->GetNumMaterials() && Hub->ColorMat; ++i)
+	// v0.24: a flat comic suit, not the default mannequin look. Suit and accent colours,
+	// a darker Color2 for folds, modest roughness, and a little Glow so shade is not black.
+	UMaterialInterface* SuitMat = XeniaFeel::LookMat(TEXT("M_XColor"));
+	if (!SuitMat) SuitMat = Hub->ColorMat.Get();
+	for (int32 i = 0; i < GetMesh()->GetNumMaterials() && SuitMat; ++i)
 	{
 		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(GetMesh()->GetMaterial(i));
-		if (!MID || MID->Parent != Hub->ColorMat) { MID = UMaterialInstanceDynamic::Create(Hub->ColorMat, this); GetMesh()->SetMaterial(i, MID); }
-		MID->SetVectorParameterValue(TEXT("Color"), (i % 2) ? Xenia::SuitColor(Loadout.Suit) : Xenia::AccentColor(Loadout.Accent));
+		if (!MID || MID->Parent != SuitMat) { MID = UMaterialInstanceDynamic::Create(SuitMat, this); GetMesh()->SetMaterial(i, MID); }
+		const FLinearColor C = (i % 2) ? Xenia::SuitColor(Loadout.Suit) : Xenia::AccentColor(Loadout.Accent);
+		MID->SetVectorParameterValue(TEXT("Color"), C);
+		MID->SetVectorParameterValue(TEXT("Color2"), C * 0.55f);
+		MID->SetScalarParameterValue(TEXT("Roughness"), 0.38f);
+		MID->SetScalarParameterValue(TEXT("Glow"), 0.12f);
+	}
+	if (USkeletalMeshComponent* Body = GetMesh())
+	{
+		Body->SetCastShadow(true);
+		Body->bCastDynamicShadow = true;
+		Body->SetVisibility(true);
 	}
 	static UStaticMesh* Launcher = nullptr;
 	if (!Launcher) Launcher = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/GrenadeLauncher/Meshes/SM_GrenadeLauncher.SM_GrenadeLauncher"));

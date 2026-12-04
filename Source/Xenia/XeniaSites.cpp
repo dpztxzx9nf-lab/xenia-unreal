@@ -7,6 +7,7 @@
 #include "XeniaRattler.h"
 #include "XeniaRattlerAI.h"
 #include "XeniaPlanet.h"
+#include "XeniaBase.h"
 #include "XeniaTypes.h"
 #include "XeniaWorld.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -589,6 +590,29 @@ void AXeniaSite::BuildStreets()
 	{
 		Hut(620.f, 820.f, 360.f, 300.f, 280.f, 3, 120.f, Wall, Tin);
 		Hut(-520.f, 860.f, 340.f, 280.f, 260.f, 2, 120.f, Wall, Tin);
+	}
+	// v0.24: a first cluster of real free-form pieces at Gilder's Rest (floors and walls you can break).
+	// The older instanced-box huts stay as the street density until the whole town is rebuilt.
+	if (Kind == 1 && HasAuthority())
+	{
+		const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
+		const FTransform WT = GetActorTransform();
+		int32 N = 0;
+		auto Put = [&](uint8 Type, float LX, float LY, float Yaw)
+		{
+			FVector W = WT.TransformPosition(FVector(LX, LY, 0.f));
+			const float Z = Pl ? Pl->GroundZ(W.X, W.Y) : W.Z;
+			W.Z = Z + (Type == XeniaBase::P_Floor ? 10.f : 4.f);
+			if (AXeniaPiece::SpawnPlace(GetWorld(), Type, W, WT.Rotator().Yaw + Yaw)) ++N;
+		};
+		// a small courtyard east of the plaza: two floors and four walls, like a stall
+		Put(XeniaBase::P_Floor, 1400.f, -200.f, 0.f);
+		Put(XeniaBase::P_Floor, 1800.f, -200.f, 0.f);
+		Put(XeniaBase::P_Wall, 1400.f, 0.f, 0.f);
+		Put(XeniaBase::P_Wall, 1800.f, 0.f, 0.f);
+		Put(XeniaBase::P_Wall, 1600.f, -400.f, 90.f);
+		Put(XeniaBase::P_Door, 1600.f, 200.f, 90.f);
+		UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite place_pieces=%d at Gilder's Rest"), N);
 	}
 }
 

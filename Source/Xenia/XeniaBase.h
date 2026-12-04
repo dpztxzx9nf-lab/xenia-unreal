@@ -82,6 +82,7 @@ public:
 
 	UPROPERTY(Replicated) uint8 Type = 0;
 	UPROPERTY(Replicated) bool bWorld = false;   // v0.20: a public workshop piece, not on a plot
+	UPROPERTY(Replicated) bool bPlace = false;   // v0.24: a town/landmark piece; real matter, can be broken
 	UPROPERTY(Replicated) int32 CellX = 0;
 	UPROPERTY(Replicated) int32 CellY = 0;
 	UPROPERTY(Replicated) uint8 Rot = 0;
@@ -101,6 +102,7 @@ public:
 	float StoredTotal() const;
 	void BuildVisual();
 	static AXeniaPiece* SpawnWorld(UWorld* W, uint8 Type, const FVector& At, float Yaw);
+	static AXeniaPiece* SpawnPlace(UWorld* W, uint8 Type, const FVector& At, float Yaw);  // v0.24 town pieces
 	UFUNCTION() void OnRep_Level() { BuildVisual(); }
 	UFUNCTION(NetMulticast, Unreliable) void MulticastShot(FVector_NetQuantize To);
 	UFUNCTION(NetMulticast, Unreliable) void MulticastCollect(uint8 Tier, int32 N);

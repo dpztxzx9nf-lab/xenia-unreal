@@ -13,6 +13,7 @@
 #include "XeniaVehicleTest.h"
 #include "XeniaWildlifeTest.h"
 #include "XeniaLifeTest.h"
+#include "XeniaWaterTest.h"
 #include "XeniaWeather.h"
 #include "XeniaSkiffTest.h"
 #include "XeniaSeaLifeTest.h"
@@ -167,6 +168,7 @@ void AXeniaPlayerController::BeginPlay()
 	AXeniaVehicleTest::MaybeStart(this);   // -XeniaVehicleTest: world map, white salt, Dune Buggies
 	AXeniaWildlifeTest::MaybeStart(this);   // -XeniaWildlifeTest: trap owners, wildlife
 	AXeniaLifeTest::MaybeStart(this);       // -XeniaLifeTest: v0.24 weather, needs, noise hunt, random spawn
+	AXeniaWaterTest::MaybeStart(this);      // -XeniaWaterTest: lagoon fills real ground, flush shore, underwater shots
 	AXeniaSkiffTest::MaybeStart(this);
 	AXeniaSeaLifeTest::MaybeStart(this);   // -XeniaSkiffTest: Rattlers vs the safe zone, the Sea Skiff
 	AXeniaPlacesTest::MaybeStart(this);   // -XeniaPlacesTest: the hand-designed places

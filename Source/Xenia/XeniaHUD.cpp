@@ -347,12 +347,12 @@ void AXeniaHUD::DrawHUD()
 			DrawCentered(TEXT("THE COAST  -  look south. A sunken ruin sits just offshore."), H * 0.18f, Med, S * 1.0f, FLinearColor(0.5f, 0.85f, 1.f));
 	}
 
-	// mode / score (top-center)
+	// mode / player count (top-left) so it no longer sits on top of the PvP line
 	if (GS)
 	{
 		FString Top = Xenia::ModeName(GS->Mode);
 		if (GS->Mode == EXeniaMode::Coop) Top += FString::Printf(TEXT("   %d ONLINE"), GS->Humans);
-		DrawCentered(Top, 18 * S, Big, S * 1.25f, FLinearColor(0.9f, 0.97f, 1.f, 0.95f));
+		DrawText(Top, FLinearColor(0.9f, 0.97f, 1.f, 0.85f), 20 * S, 16 * S, Med, S * 0.95f);
 		if (!GS->Banner.IsEmpty() && Now < GS->BannerUntil)
 			DrawCentered(GS->Banner, H * 0.28f, Big, S * 2.4f, FLinearColor(1.f, 0.85f, 0.3f));
 		// kill feed (top-right, under fps)

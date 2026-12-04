@@ -354,7 +354,7 @@ bool AXeniaGameMode::IsAutomatedTest() const
 		TEXT("XeniaPlanetTest"), TEXT("XeniaVehicleTest"), TEXT("XeniaWildlifeTest"), TEXT("XeniaSkiffTest"),
 		TEXT("XeniaSeaLifeTest"), TEXT("XeniaPlacesTest"), TEXT("XeniaGuardsTest"), TEXT("XeniaWorkshopTest"),
 		TEXT("XeniaWorldTest"), TEXT("XeniaMatterTest"), TEXT("XeniaMatterShots"), TEXT("XeniaArtTest"),
-		TEXT("XeniaRespawnTest"), TEXT("XeniaRaidTest"), TEXT("XeniaLifeTest"), TEXT("XeniaCampTest"),
+		TEXT("XeniaRespawnTest"), TEXT("XeniaRaidTest"), TEXT("XeniaLifeTest"), TEXT("XeniaWaterTest"), TEXT("XeniaCampTest"),
 		TEXT("XeniaCaveTest"), TEXT("XeniaBaseTest"), TEXT("XeniaLagTest"), TEXT("XeniaDemo"), TEXT("XeniaPerfTour")
 	};
 	for (const TCHAR* F : Flags) if (FParse::Param(C, F)) return true;
