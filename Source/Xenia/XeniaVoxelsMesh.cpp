@@ -481,6 +481,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); }
 		return;
 	}
+	++DbgMeshed;
+	const double MT0 = FPlatformTime::Seconds();
 	const int32 NXc = X1 - X0 + 1, NYc = Y1 - Y0 + 1, NZc = Z1 - Z0 + 1;
 	TArray<int32> VIdx; VIdx.Init(-1, NXc * NYc * NZc);
 	TArray<FVector> Verts; TArray<int32> Tris; TArray<FVector> Norms; TArray<FVector2D> UV; TArray<FLinearColor> Cols; TArray<FProcMeshTangent> Tans;
@@ -619,6 +621,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Norms, UV, Cols, Tans, true);
 	Mesh->bUseAsyncCooking = true;   // later edits cook off the game thread
 	SetGroundMat(Mesh);
+	const double MT1 = FPlatformTime::Seconds();
+	if (MT1 - MT0 > 0.004) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxRemesh chunk=%d,%d,%d ms=%.1f verts=%d tris=%d"), CX, CY, CZ, (MT1 - MT0) * 1000.0, Verts.Num(), Tris.Num() / 3);
 }
 
 // ---------------------------------------------------------------- streaming
@@ -755,11 +759,15 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 	if (!ColLoaded.IsValidIndex(C) || ColLoaded[C]) return;
 	ColLoaded[C] = 1;
 	const int32 cx = C % NCX, cy = C / NCX;
+	const double LT0 = FPlatformTime::Seconds();
+	const int32 MeshedBefore = DbgMeshed;
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
 		RemeshChunk(cx, cy, cz);
 		DirtyChunks.Remove(ChunkId(cx, cy, cz));
 	}
+	const double LT1 = FPlatformTime::Seconds();
+	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoad col=%d,%d ms=%.1f meshed=%d"), cx, cy, (LT1 - LT0) * 1000.0, DbgMeshed - MeshedBefore);
 	const int32 NT = (NCX + Tile - 1) / Tile;
 	const int32 T = (cx / Tile) + NT * (cy / Tile);
 	if (TileDirty.IsValidIndex(T)) TileDirty[T] = 1;

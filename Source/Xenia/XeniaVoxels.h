@@ -174,6 +174,7 @@ private:
 	};
 	mutable TMap<int32, TUniquePtr<FColData>> ColCache;
 	mutable double CacheNow = 0.0;   // v0.23 perf: one clock read per stream tick, not one per cell lookup
+	mutable int32 DbgMeshed = 0;   // TEMP perf probe
 	uint8 GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z) const;
 	const FColData& ColumnData(int32 CX, int32 CY) const;
 	float CellSurface(int32 X, int32 Y) const;   // ground height for a cell column without the cache (grid samples)
