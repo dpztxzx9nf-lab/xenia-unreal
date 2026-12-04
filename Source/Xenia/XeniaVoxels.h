@@ -170,6 +170,7 @@ private:
 		uint16 Top[Chunk * Chunk];
 		uint8 Shore[Chunk * Chunk];
 		bool bCave = false;
+		int32 CaveLo = 1 << 30, CaveHi = -1;   // v0.23 perf: cell-Z range of this column's cave openings (so far-above/below chunks can skip)
 		double Used = 0.0;
 	};
 	mutable TMap<int32, TUniquePtr<FColData>> ColCache;

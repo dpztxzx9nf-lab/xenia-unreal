@@ -217,7 +217,15 @@ const AXeniaVoxelField::FColData& AXeniaVoxelField::ColumnData(int32 CX, int32 C
 			D->Top[L] = (uint16)FMath::Clamp(FMath::RoundToInt((Z - OZ) / CellCm), 1, SZ - 1);
 			const float WX = OX + (X + 0.5f) * CellCm, WY = OY + (Y + 0.5f) * CellCm;
 			D->Shore[L] = (Pl && Z < Pl->SeaZ(WX, WY) + 45.f) ? 1 : 0;
-			if (CaveAir.Num() && CaveAir.Contains((int64)X + (int64)SX * Y)) D->bCave = true;
+			if (CaveAir.Num()) if (const TArray<FVector2f>* Sp = CaveAir.Find((int64)X + (int64)SX * Y))
+			{
+				D->bCave = true;
+				for (const FVector2f& A : *Sp)
+				{
+					D->CaveLo = FMath::Min(D->CaveLo, FMath::FloorToInt((FMath::Min(A.X, A.Y) - OZ) / CellCm) - 1);
+					D->CaveHi = FMath::Max(D->CaveHi, FMath::CeilToInt((FMath::Max(A.X, A.Y) - OZ) / CellCm) + 1);
+				}
+			}
 		}
 	D->Used = FPlatformTime::Seconds();
 	return *ColCache.Add(Key, MoveTemp(D));
@@ -423,7 +431,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 			const int32 Nid = ChunkId(nx, ny, CZ);
 			if (Nid >= 0 && ChunkSlot[Nid] >= 0) { bNear = true; break; }
 			const FColData& D = ColumnData(nx, ny);
-			if (D.bCave) { bNear = true; break; }
+			if (D.bCave && D.CaveHi >= Z0 - 3 && D.CaveLo <= Z1 + 3) { bNear = true; break; }   // v0.23 perf: only chunks at the cave's height
 			int32 Lo = SZ, Hi = 0;
 			for (int32 L = 0; L < Chunk * Chunk; ++L) { Lo = FMath::Min(Lo, (int32)D.Top[L]); Hi = FMath::Max(Hi, (int32)D.Top[L]); }
 			if (Hi >= Z0 - 2 && Lo <= Z1 + 2) bNear = true;
