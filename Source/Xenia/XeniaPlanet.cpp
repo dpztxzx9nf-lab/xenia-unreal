@@ -59,7 +59,15 @@ AXeniaPlanet::AXeniaPlanet()
 AXeniaPlanet* AXeniaPlanet::Get(const UWorld* W)
 {
 	if (!W) return nullptr;
-	if (TActorIterator<AXeniaPlanet> It(W); It) return *It;
+	// v0.23 perf: remember the planet instead of walking every actor on each call (the voxel mesher asks thousands of times)
+	static TWeakObjectPtr<const UWorld> CachedWorld;
+	static TWeakObjectPtr<AXeniaPlanet> Cached;
+	if (Cached.IsValid() && CachedWorld.Get() == W && Cached->GetWorld() == W) return Cached.Get();
+	if (TActorIterator<AXeniaPlanet> It(W); It)
+	{
+		CachedWorld = W; Cached = *It;
+		return *It;
+	}
 	return nullptr;
 }
 
