@@ -429,6 +429,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		}
 		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } return; }
 	}
+	const double PT0 = FPlatformTime::Seconds();
 	// the cells this chunk's mesh looks at, fetched once (cubes reach 3 cells around it with the smoothing and normals)
 	const int32 Pd = 3, BX0 = X0 - Pd, BY0 = Y0 - Pd, BZ0 = Z0 - Pd;
 	const int32 BNX = X1 - X0 + 2 * Pd + 1, BNY = Y1 - Y0 + 2 * Pd + 1, BNZ = Z1 - Z0 + 2 * Pd + 1;
@@ -482,7 +483,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		return;
 	}
 	++DbgMeshed;
-	const double MT0 = FPlatformTime::Seconds();
+	const double PT1 = FPlatformTime::Seconds();
+	const double MT0 = PT1;
 	const int32 NXc = X1 - X0 + 1, NYc = Y1 - Y0 + 1, NZc = Z1 - Z0 + 1;
 	TArray<int32> VIdx; VIdx.Init(-1, NXc * NYc * NZc);
 	TArray<FVector> Verts; TArray<int32> Tris; TArray<FVector> Norms; TArray<FVector2D> UV; TArray<FLinearColor> Cols; TArray<FProcMeshTangent> Tans;
@@ -622,7 +624,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 	Mesh->bUseAsyncCooking = true;   // later edits cook off the game thread
 	SetGroundMat(Mesh);
 	const double MT1 = FPlatformTime::Seconds();
-	if (MT1 - MT0 > 0.004) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxRemesh chunk=%d,%d,%d ms=%.1f verts=%d tris=%d"), CX, CY, CZ, (MT1 - MT0) * 1000.0, Verts.Num(), Tris.Num() / 3);
+	if (MT1 - PT0 > 0.004) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxRemesh chunk=%d,%d,%d ms=%.1f fill_ms=%.1f geo_ms=%.1f verts=%d tris=%d"), CX, CY, CZ, (MT1 - PT0) * 1000.0, (PT1 - PT0) * 1000.0, (MT1 - PT1) * 1000.0, Verts.Num(), Tris.Num() / 3);
 }
 
 // ---------------------------------------------------------------- streaming
