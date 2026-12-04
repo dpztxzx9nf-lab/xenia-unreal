@@ -82,7 +82,7 @@ void ApplyWorldLook(UWorld* W)
 	if (!W || Done.Get() == W) return;
 	Done = W;
 	// v0.24: one engine visual stack. No comic ink, no sphere-puff clouds, no camera-grade layering.
-	for (TActorIterator<ADirectionalLight> It(W); It; ++It)
+	if (TActorIterator<ADirectionalLight> It(W); It)
 		if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
 			Sun->SetLightColor(FLinearColor(1.f, 0.94f, 0.84f));
@@ -90,10 +90,9 @@ void ApplyWorldLook(UWorld* W)
 			Sun->SetIndirectLightingIntensity(1.2f);
 			Sun->SetSpecularScale(0.7f);
 			Sun->SetAtmosphereSunLight(true);
-			break;
 		}
 	bool bFog = false;
-	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
+	if (TActorIterator<AExponentialHeightFog> It(W); It)
 		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
 		{
 			Fog->SetFogDensity(0.0022f);
@@ -105,7 +104,6 @@ void ApplyWorldLook(UWorld* W)
 			Fog->SetStartDistance(4000.f);
 			Fog->SetVolumetricFog(false);
 			bFog = true;
-			break;
 		}
 	if (!bFog)
 	{
@@ -118,16 +116,14 @@ void ApplyWorldLook(UWorld* W)
 				Fog->SetVolumetricFog(false);
 			}
 	}
-	for (TActorIterator<ASkyLight> It(W); It; ++It)
+	if (TActorIterator<ASkyLight> It(W); It)
 		if (USkyLightComponent* Sky = It->GetLightComponent())
 		{
 			Sky->SetLightColor(FLinearColor(0.92f, 0.95f, 1.f));
 			Sky->SetIndirectLightingIntensity(1.15f);
 			Sky->RecaptureSky();
-			break;
 		}
-	bool bAtmo = false;
-	for (TActorIterator<ASkyAtmosphere> It(W); It; ++It) { bAtmo = true; break; }
+	const bool bAtmo = (bool)TActorIterator<ASkyAtmosphere>(W);
 	if (!bAtmo)
 	{
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -141,7 +137,7 @@ void ApplyWorldLook(UWorld* W)
 			It->SetRayleighScatteringScale(0.0331f);
 		}
 	APostProcessVolume* Vol = nullptr;
-	for (TActorIterator<APostProcessVolume> It(W); It; ++It) { Vol = *It; break; }
+	if (TActorIterator<APostProcessVolume> It(W); It) Vol = *It;
 	if (!Vol)
 	{
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -180,7 +176,7 @@ void SpawnClouds(UWorld* W)
 		if (!It->IsA(AVolumetricCloud::StaticClass())) KillPuffs.Add(*It);
 	}
 	for (AActor* A : KillPuffs) if (A) A->Destroy();
-	for (TActorIterator<AVolumetricCloud> It(W); It; ++It) return;
+	if (TActorIterator<AVolumetricCloud> It(W); It) return;
 	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AVolumetricCloud* Cloud = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
 	if (!Cloud) return;

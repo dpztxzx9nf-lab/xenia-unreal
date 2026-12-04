@@ -21,7 +21,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaWeather, Log, All);
 AXeniaWeather* XeniaWeather::Get(const UWorld* W)
 {
 	if (!W) return nullptr;
-	for (TActorIterator<AXeniaWeather> It(const_cast<UWorld*>(W)); It; ++It) return *It;
+	if (TActorIterator<AXeniaWeather> It(const_cast<UWorld*>(W)); It) return *It;
 	return nullptr;
 }
 
