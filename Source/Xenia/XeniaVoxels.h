@@ -77,6 +77,12 @@ public:
 	bool TraceBeam(const FVector& Start, const FVector& Dir, float MaxDist, FCell& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const;
 	bool ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt);
 	bool DigIndex(FCell Index, AXeniaCharacter* Who, float Damage, bool bForce = false);
+	// v0.25 plasma fusing arc: melt mined material into the air cell in front of the face the arc touches.
+	// Real rules: stone fuses into glassy slag (stone), Ferrite into solid metal-ore; wood only chars, so it never fuses.
+	// A fused cell needs support: something solid under it within a few cells, or it is resting on the face it was fused to from above.
+	bool ServerFuse(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, FVector& OutAt, FString& OutWhy);
+	bool FuseAt(FCell Target, uint8 Mat, FString& OutWhy, bool bCheckPawns = true);
+	static constexpr int32 FuseSpan = 5;   // cells of overhang a fused cell can bridge before it needs a column under it
 
 	uint8 At(FCell Index) const { return CellAt(Index); }
 	uint8 CellAt(FCell Index) const;
@@ -113,6 +119,7 @@ public:
 	int32 CollapseAround(FCell Index);
 	int32 CollapseUnsupported() const { return LastFell; }   // cells that fell after the last change
 	int32 LastFell = 0;
+	int32 FusedCells = 0;   // v0.25: cells laid by the fusing arc this session (tests, logs)
 	// the ground height (world Z) the field was generated with at X,Y
 	float GroundZAt(float X, float Y) const { return SurfaceZ(X, Y); }
 	// place a solid column (for tests and ruin-like stacks). Returns the base index, or -1.

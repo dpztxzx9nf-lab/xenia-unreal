@@ -409,6 +409,71 @@ bool AXeniaVoxelField::DigIndex(FCell Index, AXeniaCharacter* Who, float Damage,
 	return true;
 }
 
+bool AXeniaVoxelField::FuseAt(FCell T, uint8 Mat, FString& OutWhy, bool bCheckPawns)
+{
+	if (!HasAuthority() || !IsCell(T)) { OutWhy = TEXT("Out of reach"); return false; }
+	const uint8 Was = CellAt(T);
+	if (Was != Air && Was != Water) { OutWhy = TEXT("Something is already there"); return false; }
+	int32 X, Y, Z;
+	if (!Coords(T, X, Y, Z)) return false;
+	// support: a solid cell under it within FuseSpan, or a solid neighbour above/beside that is itself held from below
+	bool bHeld = false;
+	for (int32 k = 1; k <= FuseSpan && Z - k >= 0 && !bHeld; ++k) if (SolidC(X, Y, Z - k)) bHeld = true;
+	if (!bHeld)
+	{
+		static const int32 D[6][3] = { {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1} };
+		for (const auto& d : D)
+		{
+			const int32 NX = X + d[0], NY = Y + d[1], NZ = Z + d[2];
+			if (!SolidC(NX, NY, NZ)) continue;
+			for (int32 k = 1; k <= FuseSpan - 1 && NZ - k >= 0; ++k) if (SolidC(NX, NY, NZ - k)) { bHeld = true; break; }
+			if (bHeld) break;
+		}
+	}
+	if (!bHeld) { OutWhy = TEXT("Nothing would hold that up: fuse a column under it first"); return false; }
+	const FVector C = CellCenter(T);
+	if (bCheckPawns)
+		for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+		{
+			const FVector P = It->GetActorLocation();
+			if (FMath::Abs(P.X - C.X) < CellCm * 0.5f + 40.f && FMath::Abs(P.Y - C.Y) < CellCm * 0.5f + 40.f && FMath::Abs(P.Z - C.Z) < CellCm * 0.5f + 95.f)
+			{ OutWhy = TEXT("Someone is standing there"); return false; }
+		}
+	SetCell(T, Mat, true);
+	MulticastCell(T, Mat);
+	PersistSoon();
+	if (AXeniaBase* Bs = AXeniaBase::Get(GetWorld())) if (Bs->bClaimed && Bs->OnPlot(C, 900.f)) Bs->CheckPieceSupport();
+	if (UWorld* W = GetWorld()) AXeniaFX::Burst(W, C, FLinearColor(0.55f, 0.8f, 1.f), 34.f, 0.25f, 4);
+	return true;
+}
+
+bool AXeniaVoxelField::ServerFuse(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, FVector& OutAt, FString& OutWhy)
+{
+	OutWhy.Reset();
+	if (!HasAuthority() || !bGenerated || !Who) return false;
+	FCell I; FVector Hit, N; float Dist;
+	if (!TraceBeam(Start, Dir, 900.f, I, Hit, N, Dist)) { OutWhy = TEXT("The fusing arc needs a surface within 9 m"); return false; }
+	int32 X, Y, Z;
+	if (!Coords(I, X, Y, Z)) return false;
+	const FIntVector Nn(FMath::RoundToInt(N.X), FMath::RoundToInt(N.Y), FMath::RoundToInt(N.Z));
+	const int32 TX = X + Nn.X, TY = Y + Nn.Y, TZ = Z + Nn.Z;
+	if (TX < 0 || TY < 0 || TZ < 0 || TX >= SX || TY >= SY || TZ >= SZ) { OutWhy = TEXT("Out of reach"); return false; }
+	const FCell T = IXYZ(TX, TY, TZ);
+	// what to melt: stone first (mined rock, dirt and sand all come out as stone), then Ferrite ore
+	int32 Kind = 0; uint8 Mat = Air;
+	if (Who->bIsBot || Who->InfiniteRounds()) { Kind = 0; Mat = Stone; }
+	else if (Who->HasMaterial(Xenia::IT_Stone) > 0) { Kind = Xenia::IT_Stone; Mat = Stone; }
+	else if (Who->HasMaterial(Xenia::IT_Ferrite) > 0) { Kind = Xenia::IT_Ferrite; Mat = Ferrite; }
+	else if (Who->HasMaterial(Xenia::IT_Wood) > 0) { OutWhy = TEXT("Wood only chars under the arc - it won't fuse. Mine stone or Ferrite to build with"); return false; }
+	else { OutWhy = TEXT("Nothing to fuse: cut some stone or Ferrite first (G switches to the cutting arc)"); return false; }
+	if (!FuseAt(T, Mat, OutWhy)) return false;
+	if (Kind) Who->TakeMaterial(Kind, 1);
+	OutAt = CellCenter(T);
+	++FusedCells;
+	UE_LOG(LogXeniaVox, Log, TEXT("XeniaFuse %s mat=%s at=%s"), *Who->DisplayName(), XeniaMatter::Info(Mat).Name, *OutAt.ToCompactString());
+	return true;
+}
+
 void AXeniaVoxelField::NotifyNoise(const FVector& At, AXeniaCharacter* Who, uint8 Mat)
 {
 	++NoiseEvents;

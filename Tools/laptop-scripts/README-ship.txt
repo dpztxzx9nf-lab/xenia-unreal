@@ -1,4 +1,4 @@
-XENIA v0.24.1 - Unreal Engine 5.8 build
+XENIA v0.25 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,6 +26,19 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
+
+NEW IN v0.25: THE PLASMA TOOL
+  Your plasma tool is always with you. It has its own slot, and you never
+  drop it or lose it when you die. Hold E to use it; press G (or click the
+  right stick) to switch arcs.
+  CUTTING ARC (orange): cuts the real ground. What you cut goes in your pack:
+  rock, dirt and sand come out as stone, and ore comes out as ore.
+  FUSING ARC (blue): melts the stone or Ferrite you carry and lays it down
+  as real ground where the arc touches. Build walls, ramps, bridges and
+  bunkers anywhere. Everyone sees them, and they stay after a restart.
+  Real rules: a new block needs something solid under it within about
+  4 m, or it won't hold. Stone fuses first, then Ferrite. Wood only chars,
+  so it never fuses.
 
 NEW IN v0.24.1: YOUR CHARACTER IS BACK
   Your character is back to the v0.23 look: the same body, colours,

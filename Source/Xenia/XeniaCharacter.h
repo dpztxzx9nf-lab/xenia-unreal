@@ -86,6 +86,14 @@ public:
 	void PlayReloadCue(int32 Kind);                // local sound: 0 mag, 1 shell, 2 bolt, 3 vent, 4 rocket
 	UFUNCTION(Client, Unreliable) void ClientReloadCue(uint8 Kind);
 	UPROPERTY(Replicated) float BeamWear = 100.f;   // mining beam condition 0..100 (owner only)
+	// v0.25: the one plasma tool. Always in hand (a fixed slot: never dropped, never looted).
+	// Cutting arc (default) cuts real ground; fusing arc melts mined stone or ore into place as real, supported ground.
+	UPROPERTY(Replicated) bool bFuseArc = false;
+	void ToggleArc();
+	UFUNCTION(Server, Reliable) void ServerSetArc(bool bFuse);
+	bool TakeMaterial(int32 Kind, int32 N);          // server: spend mined material from the pack (items or counters)
+	int32 HasMaterial(int32 Kind) const;
+	float FuseT = 0.f;                               // server: time to the next fused cell
 	UPROPERTY(Replicated) int32 ShotsTaken = 0;     // fire requests the server has processed (owner only; lines up the prediction)
 	UPROPERTY(Replicated) bool bReloading = false;  // everyone (the reload pose)
 	int32 MagSize() const { return FMath::Max(1, Weapon().Mag); }
