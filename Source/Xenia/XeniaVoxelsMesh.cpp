@@ -405,6 +405,7 @@ void AXeniaVoxelField::SetGroundMat(UProceduralMeshComponent* M)
 
 void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 {
+	const double RT0 = FPlatformTime::Seconds();
 	const int32 Id = ChunkId(CX, CY, CZ);
 	if (Id < 0 || !bGenerated) return;
 	if (!ColLoaded.IsValidIndex(CX + NCX * CY) || !ColLoaded[CX + NCX * CY]) return;   // not near anyone: the stand-in shows
@@ -427,7 +428,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 			for (int32 L = 0; L < Chunk * Chunk; ++L) { Lo = FMath::Min(Lo, (int32)D.Top[L]); Hi = FMath::Max(Hi, (int32)D.Top[L]); }
 			if (Hi >= Z0 - 2 && Lo <= Z1 + 2) bNear = true;
 		}
-		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } return; }
+		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } ++DbgSkip; DbgSkipMs += (FPlatformTime::Seconds() - RT0) * 1000.0; return; }
 	}
 	const double PT0 = FPlatformTime::Seconds();
 	// the cells this chunk's mesh looks at, fetched once (cubes reach 3 cells around it with the smoothing and normals)
@@ -480,6 +481,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 	if (!bAnySolid || !bAnyAir)
 	{
 		if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); }
+		++DbgEmpty; DbgEmptyMs += (FPlatformTime::Seconds() - RT0) * 1000.0;
 		return;
 	}
 	++DbgMeshed;
@@ -762,14 +764,14 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 	ColLoaded[C] = 1;
 	const int32 cx = C % NCX, cy = C / NCX;
 	const double LT0 = FPlatformTime::Seconds();
-	const int32 MeshedBefore = DbgMeshed;
+	const int32 MeshedBefore = DbgMeshed; const int32 SkipBefore = DbgSkip, EmptyBefore = DbgEmpty; const double SkipMsBefore = DbgSkipMs, EmptyMsBefore = DbgEmptyMs;
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
 		RemeshChunk(cx, cy, cz);
 		DirtyChunks.Remove(ChunkId(cx, cy, cz));
 	}
 	const double LT1 = FPlatformTime::Seconds();
-	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoad col=%d,%d ms=%.1f meshed=%d"), cx, cy, (LT1 - LT0) * 1000.0, DbgMeshed - MeshedBefore);
+	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoad col=%d,%d ms=%.1f meshed=%d skipped=%d (%.1f ms) filled_empty=%d (%.1f ms)"), cx, cy, (LT1 - LT0) * 1000.0, DbgMeshed - MeshedBefore, DbgSkip - SkipBefore, DbgSkipMs - SkipMsBefore, DbgEmpty - EmptyBefore, DbgEmptyMs - EmptyMsBefore);
 	const int32 NT = (NCX + Tile - 1) / Tile;
 	const int32 T = (cx / Tile) + NT * (cy / Tile);
 	if (TileDirty.IsValidIndex(T)) TileDirty[T] = 1;
