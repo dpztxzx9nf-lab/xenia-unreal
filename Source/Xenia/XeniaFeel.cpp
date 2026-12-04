@@ -11,8 +11,6 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
-#include "Engine/SkyAtmosphere.h"
-#include "Engine/VolumetricCloud.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialInterface.h"
@@ -197,7 +195,7 @@ void SpawnClouds(UWorld* W)
 		for (const TCHAR* P : Paths)
 		{
 			if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, P, nullptr, LOAD_NoWarn | LOAD_Quiet))
-			{ C->Material = M; break; }
+			{ C->SetMaterial(M); break; }
 		}
 		C->SetLayerBottomAltitude(4.f);
 		C->SetLayerHeight(8.f);

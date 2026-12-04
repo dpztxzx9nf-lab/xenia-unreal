@@ -563,23 +563,23 @@ void AXeniaPlanet::OpenSliceWalls()
 			++WallsOpened;
 		}
 	}
-	// the sky planet and moon sat 3-6 km out: fine when the world was 300 m, inside the new one. Push them 60x farther
-	// and 60x bigger (same size in the sky) and keep them out of the fog.
+	// v0.24: the sky planet and moon were painted backdrop meshes (see-through planet arc). Hide them.
+	// The engine SkyAtmosphere is the sky now; distant scenery must be real terrain you can reach.
 	int32 Sky = 0;
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
 	{
 		UStaticMeshComponent* C = It->GetStaticMeshComponent();
 		const UMaterialInterface* Mt = C ? C->GetMaterial(0) : nullptr;
-		if (!Mt || It->GetActorLocation().Size() < 100000.f) continue;
+		if (!Mt) continue;
 		const FString N = Mt->GetName();
 		if (!N.StartsWith(TEXT("MI_Planet")) && !N.StartsWith(TEXT("MI_Moon"))) continue;
-		C->SetMobility(EComponentMobility::Movable);
+		C->SetVisibility(false);
+		C->SetCastShadow(false);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		It->SetActorLocation(It->GetActorLocation() * 60.f);
-		It->SetActorScale3D(It->GetActorScale3D() * 60.f);
+		It->SetActorHiddenInGame(true);
 		++Sky;
 	}
-	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld slice walls opened=%d sky_bodies_moved=%d"), WallsOpened, Sky);
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld slice walls opened=%d painted_sky_hidden=%d"), WallsOpened, Sky);
 }
 
 void AXeniaPlanet::BuildBasin()
@@ -728,37 +728,8 @@ void AXeniaPlanet::BuildWater()
 	// tight grid over the landing lagoon, then coarser rings for the rest of the walkable sea
 	AddGrid(-30000.f, -30000.f, 30000.f, 30000.f, 200.f, 0.f);
 	AddGrid(-200000.f, -200000.f, 200000.f, 200000.f, 1500.f, 29000.f);
-	AddGrid(-XeniaWorld::WorldHalf - 80000.f, -XeniaWorld::WorldHalf - 80000.f,
-		XeniaWorld::WorldHalf + 80000.f, XeniaWorld::WorldHalf + 80000.f, 8000.f, 190000.f);
-	// far horizon sea, clipped to real low ground (no painted sheet over land)
-	{
-		TArray<float> Radii;
-		for (float R = FMath::Max(200000.f, XeniaWorld::WorldHalf * 0.4f); R < XeniaWorld::FarRange; R = R < 600000.f ? R + 20000.f : R * 1.12f) Radii.Add(R);
-		Radii.Add(XeniaWorld::FarRange);
-		const int32 Segs = 128;
-		TArray<float> SX, SY, SG, SS; TArray<uint8> SW;
-		const int32 Stride = Segs + 1;
-		SX.SetNum(Radii.Num() * Stride); SY.SetNum(SX.Num()); SG.SetNum(SX.Num()); SS.SetNum(SX.Num()); SW.SetNum(SX.Num());
-		for (int32 r = 0; r < Radii.Num(); ++r)
-			for (int32 s = 0; s <= Segs; ++s)
-			{
-				const float A = (2.f * PI * s) / Segs;
-				const float X = FMath::Cos(A) * Radii[r], Y = FMath::Sin(A) * Radii[r];
-				const int32 I = s + Stride * r;
-				SX[I] = X; SY[I] = Y; SS[I] = SeaZ(X, Y); SG[I] = GroundZ(X, Y); SW[I] = ColumnHasWater(X, Y) ? 1 : 0;
-			}
-		for (int32 r = 0; r + 1 < Radii.Num(); ++r)
-			for (int32 s = 0; s < Segs; ++s)
-			{
-				const int32 I00 = s + Stride * r, I10 = s + 1 + Stride * r, I11 = s + 1 + Stride * (r + 1), I01 = s + Stride * (r + 1);
-				if (!(SW[I00] | SW[I10] | SW[I11] | SW[I01])) continue;
-				CellPoly(
-					SX[I00], SY[I00], SG[I00], SS[I00], SW[I00] != 0,
-					SX[I10], SY[I10], SG[I10], SS[I10], SW[I10] != 0,
-					SX[I11], SY[I11], SG[I11], SS[I11], SW[I11] != 0,
-					SX[I01], SY[I01], SG[I01], SS[I01], SW[I01] != 0);
-			}
-	}
+	AddGrid(-XeniaWorld::WorldHalf, -XeniaWorld::WorldHalf, XeniaWorld::WorldHalf, XeniaWorld::WorldHalf, 8000.f, 190000.f);
+	// v0.24: no far-horizon sea past the walkable 5 km world. That ring was scenery you could never reach.
 	B.Commit(WaterMesh, false, VertCount);
 	ApplyMat(WaterMesh, FLinearColor(0.07f, 0.32f, 0.5f), true);
 	if (WaterMesh)

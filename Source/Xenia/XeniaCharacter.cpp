@@ -291,7 +291,7 @@ void AXeniaCharacter::BuildSuitVisual()
 		MID->SetScalarParameterValue(TEXT("Roughness"), Rough);
 		MID->SetScalarParameterValue(TEXT("Glow"), 0.08f);
 	};
-	auto FindOrAdd = [&](const TCHAR* Name, UStaticMesh* Mesh, const FVector& Rel, const FVector& Scale) -> UStaticMeshComponent*
+	auto FindOrAdd = [&](const TCHAR* Name, UStaticMesh* PartMesh, const FVector& Rel, const FVector& Scale) -> UStaticMeshComponent*
 	{
 		TArray<USceneComponent*> Kids;
 		SuitRoot->GetChildrenComponents(false, Kids);
@@ -300,7 +300,7 @@ void AXeniaCharacter::BuildSuitVisual()
 				if (Comp->GetFName() == FName(Name)) return Comp;
 		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, FName(Name));
 		Comp->SetupAttachment(SuitRoot);
-		Comp->SetStaticMesh(Mesh);
+		Comp->SetStaticMesh(PartMesh);
 		Comp->SetRelativeLocation(Rel);
 		Comp->SetRelativeScale3D(Scale);
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
