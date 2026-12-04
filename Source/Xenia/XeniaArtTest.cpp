@@ -8,6 +8,7 @@
 #include "XeniaUpdate.h"
 #include "XeniaWorld.h"
 #include "XeniaPOI.h"
+#include "XeniaVoxels.h"
 #include "ProceduralMeshComponent.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -91,7 +92,8 @@ void AXeniaArtTest::Tick(float Dt)
 		Check(TEXT("level_terrain_textured"), TerrHits >= 1, FString::Printf(TEXT("actors=%d"), TerrHits));
 		if (AXeniaPlanet* Pl = AXeniaPlanet::Get(W))
 		{
-			Check(TEXT("planet_land_textured"), UsesMat(Pl->LandMesh, Terr) && UsesMat(Pl->BasinMesh, Terr) && UsesMat(Pl->PassMesh, Terr), TEXT(""));
+			// v0.23: the old heightmap land is gone; the walkable world is the voxel field and the fake meshes stay empty
+			Check(TEXT("planet_land_replaced"), Pl->LandMesh && Pl->LandMesh->GetNumSections() == 0 && Pl->PassMesh && Pl->PassMesh->GetNumSections() == 0 && AXeniaVoxelField::Get(W) != nullptr, TEXT(""));
 			UMaterialInterface* WM = Pl->WaterMesh ? Pl->WaterMesh->GetMaterial(0) : nullptr;
 			Check(TEXT("sea_uses_water_material"), WM && Water && WM->GetBaseMaterial() == Water->GetBaseMaterial() && WM->GetBlendMode() == BLEND_Opaque, GetNameSafe(WM));
 			// v0.14: the sea colour and the grade moved to the comic look (XeniaVehicleTest checks them)
@@ -131,9 +133,11 @@ void AXeniaArtTest::Tick(float Dt)
 		AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
 		if (!Pl) { Check(TEXT("planet"), false, TEXT("")); Step = 2; return; }
 		Check(TEXT("radius_64km"), AXeniaPlanet::RadiusCm >= 6300000.f, FString::Printf(TEXT("%.0f km"), AXeniaPlanet::RadiusCm / 100000.f));
-		const FBox Bx = Pl->LandMesh->Bounds.GetBox();
-		Check(TEXT("world_ground_10km"), Pl->WorldVerts > 30000 && Bx.GetSize().X > 900000.f && Bx.GetSize().Y > 900000.f, FString::Printf(TEXT("verts=%d size_km=%.1fx%.1f"), Pl->WorldVerts, Bx.GetSize().X / 100000.f, Bx.GetSize().Y / 100000.f));
-		Check(TEXT("horizon_ring"), Pl->FarMesh && Pl->FarMesh->GetNumSections() > 0 && Pl->FarMesh->Bounds.GetBox().GetSize().X > 6000000.f, TEXT(""));
+		// v0.23: the whole walkable world is diggable matter, 10 km across
+		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(W);
+		const float WKm = float(AXeniaVoxelField::SX) * AXeniaVoxelField::CellCm / 100000.f;
+		Check(TEXT("world_ground_10km"), VF && VF->IsReady() && WKm >= 9.9f, FString::Printf(TEXT("ready=%d size_km=%.1f"), VF && VF->IsReady() ? 1 : 0, WKm));
+		Check(TEXT("no_painted_horizon"), !Pl->FarMesh || Pl->FarMesh->GetNumSections() == 0 || !Pl->FarMesh->IsVisible(), TEXT(""));   // v0.23: the far land is the voxel world, not a painted ring
 		// you can walk out there: real collision 2 km north and 4 km east
 		int32 Hits = 0; FString HD;
 		for (const FVector2D& XY : { FVector2D(0, 200000), FVector2D(400000, 0), FVector2D(-250000, 250000), FVector2D(30000, 30000) })

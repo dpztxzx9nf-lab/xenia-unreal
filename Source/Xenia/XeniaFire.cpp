@@ -1,4 +1,5 @@
 #include "XeniaVoxels.h"
+#include "XeniaFeel.h"
 #include "XeniaMatter.h"
 #include "XeniaObjects.h"
 #include "XeniaBase.h"
@@ -42,17 +43,19 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 	static constexpr int32 MaxPts = 40;
 	if (FirePts.Num() == 0 && FlameParts.Num() == 0) return;
 	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
+	// v0.23: real-looking fire. Per burning point: three soft additive flame blobs that rise, shrink and fade in a
+	// loop (licking flames), two smoke puffs that climb, grow and thin out, plus the ember sparks below.
+	static constexpr int32 PerPt = 5;
 	if (FlameParts.Num() == 0)
 	{
-		if (!Hub || !Hub->Cone) return;
-		// modest glow strengths: brighter ones tone-map to pale yellow and the fire stops reading as fire
-		UMaterialInstanceDynamic* Outer = AXeniaFX::Glow(this, FLinearColor(1.f, 0.2f, 0.02f), 1.6f);
-		UMaterialInstanceDynamic* Mid = AXeniaFX::Glow(this, FLinearColor(1.f, 0.42f, 0.04f), 1.9f);
-		UMaterialInstanceDynamic* Core = AXeniaFX::Glow(this, FLinearColor(1.f, 0.75f, 0.25f), 2.4f);
-		for (int32 i = 0; i < MaxPts * 3; ++i)
+		if (!Hub || !Hub->Sphere) return;
+		UMaterialInterface* FlameBase = XeniaFeel::LookMat(TEXT("M_XFlame"));
+		UMaterialInterface* SmokeBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Xenia/Materials/M_XSmoke.M_XSmoke"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		for (int32 i = 0; i < MaxPts * PerPt; ++i)
 		{
+			const int32 k = i % PerPt;
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this, *FString::Printf(TEXT("Flame%d"), i));
-			C->SetStaticMesh(Hub->Cone);
+			C->SetStaticMesh(Hub->Sphere);
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			C->SetCastShadow(false);
 			C->SetMobility(EComponentMobility::Movable);
@@ -60,7 +63,20 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 			C->SetAbsolute(true, true, true);
 			C->SetVisibility(false);
 			C->RegisterComponent();
-			if (UMaterialInstanceDynamic* M = (i % 3 == 2) ? Core : (i % 3 == 1 ? Mid : Outer)) C->SetMaterial(0, M);
+			UMaterialInstanceDynamic* M = nullptr;
+			if (k < 3)
+			{
+				const FLinearColor Cc = k == 0 ? FLinearColor(1.f, 0.22f, 0.03f) : (k == 1 ? FLinearColor(1.f, 0.4f, 0.06f) : FLinearColor(1.f, 0.62f, 0.18f));
+				if (FlameBase) { M = UMaterialInstanceDynamic::Create(FlameBase, this); M->SetVectorParameterValue(TEXT("Color"), Cc); M->SetScalarParameterValue(TEXT("Glow"), 0.85f + 0.3f * k); }   // v0.23b: three additive blobs stack; keep them orange, not white
+				else M = AXeniaFX::Glow(this, Cc, 1.6f + 0.4f * k);
+			}
+			else if (SmokeBase)
+			{
+				M = UMaterialInstanceDynamic::Create(SmokeBase, this);
+				M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.09f, 0.085f, 0.08f));
+				M->SetScalarParameterValue(TEXT("Opacity"), 0.f);
+			}
+			if (M) C->SetMaterial(0, M);
 			FlameParts.Add(C);
 		}
 		for (int32 i = 0; i < 6; ++i)
@@ -81,25 +97,32 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 	for (int32 i = 0; i < MaxPts; ++i)
 	{
 		const bool bOn = i < N;
-		for (int32 k = 0; k < 3; ++k)
+		for (int32 k = 0; k < PerPt; ++k)
 		{
-			UStaticMeshComponent* C = FlameParts.IsValidIndex(i * 3 + k) ? FlameParts[i * 3 + k] : nullptr;
+			UStaticMeshComponent* C = FlameParts.IsValidIndex(i * PerPt + k) ? FlameParts[i * PerPt + k] : nullptr;
 			if (!C) continue;
 			if (!bOn) { if (C->IsVisible()) C->SetVisibility(false); continue; }
 			const FVector P = FirePts[i];
-			const float Ph = i * 1.7f;
+			const float Ph = i * 1.7f + k * 0.37f;
 			FTransform T;
-			if (k < 2)
+			if (k < 3)
 			{
-				const float F = 0.75f + 0.25f * FMath::Sin(FlickT * (9.f + 3.f * k) + Ph + k);
-				const FVector Off(FMath::Sin(Ph + k * 2.1f) * 22.f, FMath::Cos(Ph * 1.3f + k) * 22.f, 0.f);
-				const FVector S(0.85f - 0.2f * k, 0.85f - 0.2f * k, (1.9f - 0.45f * k) * F);
-				T = FTransform(FRotator(FMath::Sin(FlickT * 5.f + Ph) * 6.f, FlickT * 40.f + Ph * 30.f, 0), P + Off + FVector(0, 0, 50.f * S.Z), S);
+				// one blob's life: born wide at the base, rises ~1 m, narrows and fades; three out of step
+				const float U = FMath::Frac(FlickT * (1.25f + 0.15f * k) + Ph * 0.31f + k / 3.f);
+				const float Life = FMath::Sin(U * PI);
+				const float W = (0.75f - 0.15f * k) * (1.f - 0.55f * U) * (0.6f + 0.4f * Life);
+				const float H = (0.9f - 0.1f * k) * (0.5f + 0.7f * Life);
+				const FVector Off(FMath::Sin(FlickT * 3.1f + Ph) * 12.f * U, FMath::Cos(FlickT * 2.7f + Ph) * 12.f * U, 25.f + U * (95.f - 15.f * k));
+				T = FTransform(FRotator::ZeroRotator, P + Off, FVector(W, W, H));
 			}
 			else
 			{
-				const float Fi = 0.7f + 0.3f * FMath::Sin(FlickT * 13.f + Ph * 2.f);
-				T = FTransform(FRotator::ZeroRotator, P + FVector(0, 0, 30.f * Fi), FVector(0.42f, 0.42f, 0.9f * Fi));
+				const float U = FMath::Frac(FlickT * 0.32f + Ph * 0.21f + (k - 3) * 0.5f);
+				const float Sz = 0.7f + 2.2f * U;
+				const FVector Off(FMath::Sin(Ph + U * 2.f) * 40.f * U, FMath::Cos(Ph * 1.3f) * 40.f * U, 150.f + U * 420.f);
+				T = FTransform(FRotator::ZeroRotator, P + Off, FVector(Sz, Sz, Sz * 0.8f));
+				if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(0)))
+					M->SetScalarParameterValue(TEXT("Opacity"), 0.45f * FMath::Sin(U * PI) * (1.f - 0.5f * U));
 			}
 			C->SetWorldTransform(T);
 			if (!C->IsVisible()) C->SetVisibility(true);
@@ -117,7 +140,7 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 		}
 		else L->SetIntensity(0.f);
 	}
-	// a few dark embers drift up off the fire
+	// glowing embers drift up off the fire
 	SmokeT -= Dt;
 	if (N > 0 && SmokeT <= 0.f)
 	{

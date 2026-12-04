@@ -1,4 +1,4 @@
-XENIA v0.22 - Unreal Engine 5.8 build
+XENIA v0.23 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,6 +26,19 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
+
+NEW IN v0.23: THE WHOLE WORLD IS REAL GROUND
+  Every bit of ground you can walk on, all 10 km of it, is real matter now,
+  not just the landing. Dig anywhere: hills, dunes, the old pass, the shore.
+  The old painted hills and the separate glowing ore crystals are gone; ore
+  sits in the rock as veins you dig out.
+  Fire looks like fire: licking flames, rising smoke and embers.
+  Nights are dark but readable, and your suit lamp lights the way.
+  The camera no longer gets stuck inside rocks and walls.
+  The landing safe zone is bigger (50 m), so you can reach the buggies
+  before anything bites. New players start with a rifle.
+  M opens the map and M closes it; Esc closes the map first.
+  Trees, reeds and the Rattler alpha look less like neon spikes.
 
 NEW IN v0.22: THE GROUND IS REAL
   The ground for 150 m around the landing is real matter now: sand, dirt,

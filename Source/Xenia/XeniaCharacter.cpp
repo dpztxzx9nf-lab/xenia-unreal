@@ -103,9 +103,9 @@ AXeniaCharacter::AXeniaCharacter()
 	Lamp->SetupAttachment(RootComponent);
 	Lamp->SetRelativeLocation(FVector(25, 0, 72));
 	Lamp->SetIntensity(0.f);
-	Lamp->SetAttenuationRadius(2600.f);
-	Lamp->SetInnerConeAngle(12.f);
-	Lamp->SetOuterConeAngle(30.f);
+	Lamp->SetAttenuationRadius(3600.f);
+	Lamp->SetInnerConeAngle(16.f);
+	Lamp->SetOuterConeAngle(42.f);   // a soft wide pool on the ground, not a hard disc
 	Lamp->SetLightColor(FLinearColor(1.f, 0.93f, 0.82f));
 	Lamp->SetCastShadows(false);
 	Lamp->SetVisibility(false);
@@ -239,8 +239,19 @@ void AXeniaCharacter::ApplyLook()
 	const int32 WT = FMath::Clamp<int32>(WeaponType(), 0, Xenia::NumWeapons - 1);
 	if (WT == Xenia::W_Thumper && Launcher) Gun->SetStaticMesh(Launcher);
 	else if (Hub->GunMesh) Gun->SetStaticMesh(Hub->GunMesh);
-	Gun->SetRelativeLocation(FVector::ZeroVector);
-	Gun->SetRelativeRotation(FRotator::ZeroRotator);
+	// v0.23 playtest: the body mesh has no HandGrip_R socket, so the gun hung from the feet like a stick.
+	// Put it in the right hand bone instead (pointing forward along the hand).
+	if (GetMesh()->GetSkeletalMeshAsset() && !GetMesh()->DoesSocketExist(TEXT("HandGrip_R")) && GetMesh()->GetBoneIndex(TEXT("hand_r")) != INDEX_NONE)
+	{
+		if (Gun->GetAttachSocketName() != FName(TEXT("hand_r"))) Gun->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("hand_r"));
+		Gun->SetRelativeLocation(FVector(-8.f, 4.f, 2.f));
+		Gun->SetRelativeRotation(FRotator(0.f, 90.f, 0.f));
+	}
+	else
+	{
+		Gun->SetRelativeLocation(FVector::ZeroVector);
+		Gun->SetRelativeRotation(FRotator::ZeroRotator);
+	}
 	// v0.10: one silhouette per job: stubby scattergun, long bolt rifle, compact SMG, chunky caster, fat launcher
 	const FVector GunScale[Xenia::NumWeapons] = { FVector(1.f), FVector(1.35f, 0.78f, 1.3f), FVector(0.85f, 1.5f, 0.9f), FVector(0.8f, 0.62f, 0.85f), FVector(1.25f, 0.95f, 1.25f), Launcher ? FVector(1.f) : FVector(1.6f, 0.9f, 1.6f) };
 	Gun->SetRelativeScale3D(GunScale[WT]);
@@ -925,7 +936,7 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	FireTrace(Start, Dir, 2200.f, Hit, End, bHit);
 	if (AXeniaVoxelField* Vox = AXeniaVoxelField::Get(GetWorld()))
 	{
-		int32 VI; FVector VHit, VN; float VDist = 0.f;
+		AXeniaVoxelField::FCell VI; FVector VHit, VN; float VDist = 0.f;
 		if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist) && (!bHit || VDist <= Hit.Distance + 2.f))
 		{
 			const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
@@ -1066,7 +1077,8 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 	if (bOn)
 	{
 		Lamp->SetWorldRotation(bLocal ? AimRotation() : GetBaseAimRotation());
-		Lamp->SetIntensity(60000.f);
+		// v0.23 playtest: in daylight the lamp was a blown-out disc on the sand; it only needs to be strong in the dark
+		Lamp->SetIntensity(FMath::Lerp(12000.f, 90000.f, FMath::Max(XeniaCaves::DarkOf(GetWorld()), bLocal ? CaveT : 0.f)));
 		const bool bShadow = bLocal && IsPlayerControlled();
 		if (Lamp->CastShadows != bShadow) Lamp->SetCastShadows(bShadow);
 	}
@@ -1078,7 +1090,7 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 		const AXeniaBase* NB = AXeniaBase::Get(GetWorld());
 		NightT = FMath::FInterpConstantTo(NightT, NB ? NB->Night : 0.f, Dt, 0.25f);
 		// v0.11: a much smaller boost underground and none at night: dark is dark, your lamp is the light
-		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 0.35f * CaveT - 0.5f * NightT - 0.6f * DarkT;
+		Cam->PostProcessSettings.AutoExposureBias = -0.2f + 0.35f * CaveT - 0.3f * NightT + 0.35f * DarkT;   // v0.23 playtest: night was near black
 		Cam->PostProcessBlendWeight = 1.f;
 		XeniaCaves::ApplyAmbience(GetWorld(), CaveT, NightT, DarkT);
 	}
@@ -1315,6 +1327,27 @@ void AXeniaCharacter::EnsureStarterAmmo(bool bTell, const TCHAR* Why)
 {
 	if (!HasAuthority() || !bItems || bIsBot) return;
 	SyncPouch();
+	// v0.23 playtest: never stand in the open with empty hands. With no gun anywhere in the bag, the stock gun from
+	// the loadout goes into the first free hotbar slot, loaded, and into the hand.
+	{
+		bool bAnyGun = false;
+		for (const FXeniaItem& It : Inv) if (It.Kind == Xenia::IT_Gun) { bAnyGun = true; break; }
+		if (!bAnyGun)
+		{
+			int32 Slot = INDEX_NONE;
+			for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i) if (Inv[i].IsEmpty()) { Slot = i; break; }
+			if (Slot != INDEX_NONE)
+			{
+				const uint8 Ty = (uint8)FMath::Min<int32>(Loadout.Weapon, Xenia::NumWeapons - 1);
+				Inv[Slot] = Xenia::MakeStockGun(Ty);
+				Inv[Slot].Uid = XeniaItems::NewUid();
+				Inv[Slot].Mag = Xenia::Weapon(Ty).Mag;
+				XeniaItems::Log(this, TEXT("starter_gun"), Inv[Slot]);
+				EquipSlot(Slot);
+				UE_LOG(LogTemp, Log, TEXT("XeniaStarterGun %s why=%s slot=%d type=%d"), *DisplayName(), Why, Slot, (int32)Ty);
+			}
+		}
+	}
 	FString Got; int32 Guns = 0;
 	for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i)
 	{
@@ -1434,6 +1467,22 @@ void AXeniaCharacter::Tick(float Dt)
 		Boom->TargetArmLength = FMath::FInterpTo(Boom->TargetArmLength, Vehicle ? 820.f : FMath::Lerp(bAiming() ? 300.f : 380.f, 165.f, A), Dt, Vehicle ? 4.f : 12.f);
 		Boom->SocketOffset = Vehicle ? FVector(0, 0, 170) : FMath::Lerp(FVector(0, 70, 60), FVector(0, 58, 66), A);
 		Boom->CameraLagSpeed = FMath::Lerp(16.f, 40.f, A);
+		// v0.23 playtest: the camera ended up inside landing rocks (their simple collision is smaller than the rock).
+		// Check the real (complex) shape of static scenery between the shoulder and the camera and pull in before it.
+		if (!Vehicle)
+		{
+			const FVector From = Boom->GetComponentLocation() + GetActorRotation().RotateVector(FVector(0, 0, 40));
+			const FVector To = Cam->GetComponentLocation();
+			FHitResult CH;
+			FCollisionQueryParams CQ(SCENE_QUERY_STAT(XeniaCamClip), true, this);
+			if (GetWorld()->SweepSingleByObjectType(CH, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(14.f), CQ))
+			{
+				const float Dh = FVector::Dist(From, CH.Location);
+				Boom->TargetArmLength = FMath::Min(Boom->TargetArmLength, FMath::Max(60.f, Dh - 30.f));
+				Boom->bEnableCameraLag = false;   // lag would carry the camera back into the rock
+			}
+			else Boom->bEnableCameraLag = true;
+		}
 		{
 			const float Punch = XeniaSettings::MotionAndShake() ? FovPunch * 2.5f : 0.f;
 			const float Base = FMath::FInterpTo(Cam->FieldOfView + FovPunchApplied, AimFov(), Dt, 14.f);
@@ -2740,6 +2789,16 @@ void AXeniaCharacter::FinishUse()
 void AXeniaCharacter::TickItemsServer(float Dt)
 {
 	if (Inv.Num() != InvSize()) Inv.SetNum(InvSize());
+	// v0.23: walk over loot and you get it, even when the drop is asleep on a floor and no overlap event fires
+	// (Places loot sat at your feet: the drop's body blocks the capsule instead of overlapping it)
+	LootScanT -= Dt;
+	if (LootScanT <= 0.f && !bDead && !bIsBot && IsPlayerControlled())
+	{
+		LootScanT = 0.2f;
+		const FVector Me = GetActorLocation();
+		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
+			if (FVector::DistSquared2D(It->GetActorLocation(), Me) < 210.f * 210.f) { It->TryPickup(this); }   // a short reach: stand by it and it's yours
+	}
 	if (FullMsgT > 0.f) FullMsgT -= Dt;
 	if (StimT > 0.f) StimT = FMath::Max(0.f, StimT - Dt);
 	if (!bDead && IsPlayerControlled()) PlaySeconds += Dt;

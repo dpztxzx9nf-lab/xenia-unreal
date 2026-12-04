@@ -91,7 +91,7 @@ void AXeniaVoxelField::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!bHidGround && bGenerated) { HideFakeGround(); bHidGround = true; }
-	if (bGenerated && !bAsyncCook) { bAsyncCook = true; for (UProceduralMeshComponent* M : ChunkMeshes) if (M) M->bUseAsyncCooking = true; }
+	StreamTick(Dt, false);
 	TickFire(Dt);
 	if (HasAuthority()) GatherFire(Dt);
 	TickFireVisual(Dt);
@@ -105,72 +105,59 @@ void AXeniaVoxelField::Tick(float Dt)
 
 void AXeniaVoxelField::Setup(const FVector& InOrigin, int32 InSeed)
 {
-	EnsureMeshes();
-	OriginRep = InOrigin;
+	OriginRep = FVector(OX, OY, OZ);
 	SeedRep = InSeed == 0 ? 7919 : InSeed;
 	Edits.Reset();
 	AppliedEdits = 0;
 	Generate();
 	bPlaced = 1;
-	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
-	RemeshDirty(999);
-	UE_LOG(LogXeniaVox, Log, TEXT("XeniaVox setup seed=%d origin=%s solids=%d ore=%d,%d,%d,%d"), SeedRep, *OriginRep.ToCompactString(),
-		CountMat(Dirt) + CountMat(Stone), CountMat(Ferrite), CountMat(Cobaltine), CountMat(Emberite), CountMat(Voidstone));
+	StreamTick(0.f, true);
+	UE_LOG(LogXeniaVox, Log, TEXT("XeniaVox setup seed=%d world cells=%dx%dx%d full_columns=%d fine_tiles=%d"), SeedRep, SX, SY, SZ, LoadedColumns(), FineTiles());
 }
 
 void AXeniaVoxelField::LoadSave(const FXeniaVoxelSave& S)
 {
-	EnsureMeshes();
-	OriginRep = S.Origin;
+	OriginRep = FVector(OX, OY, OZ);
 	SeedRep = S.Seed == 0 ? 7919 : S.Seed;
-	Edits = S.Edits;
-	if (Edits.Num() == 0 && S.Areas.Num() > 0)
+	TArray<FXeniaVoxelEdit> In = S.Edits;
+	if (In.Num() == 0 && S.Areas.Num() > 0) for (const FXeniaAreaEdits& A : S.Areas) In.Append(A.Edits);
+	Edits.Reset();
+	int32 Moved = 0;
+	for (FXeniaVoxelEdit E : In)
 	{
-		for (const FXeniaAreaEdits& A : S.Areas) Edits.Append(A.Edits);
+		if (E.L < 0 && S.SX > 0 && S.SY > 0)
+		{
+			// a v0.22 save: the index was into the old 300 m landing field; move it onto the world grid
+			const int32 X = E.I % S.SX, R = E.I / S.SX, Y = R % S.SY, Z = R / S.SY;
+			const FVector W = S.Origin + FVector((X + 0.5f) * CellCm, (Y + 0.5f) * CellCm, (Z + 0.5f) * CellCm);
+			E.L = IndexAtWorld(W);
+			++Moved;
+		}
+		if (E.L >= 0) Edits.Add(E);
 	}
 	AppliedEdits = 0;
 	Generate();
 	ApplyEditsFrom(0);
 	bPlaced = 1;
-	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
-	RemeshDirty(999);
-	UE_LOG(LogXeniaVox, Log, TEXT("XeniaVox loaded seed=%d edits=%d solids=%d"), SeedRep, Edits.Num(), CountMat(Dirt) + CountMat(Stone) + CountMat(Ferrite) + CountMat(Cobaltine) + CountMat(Emberite) + CountMat(Voidstone));
+	StreamTick(0.f, true);
+	UE_LOG(LogXeniaVox, Log, TEXT("XeniaVox loaded seed=%d edits=%d moved_from_v022=%d full_columns=%d"), SeedRep, Edits.Num(), Moved, LoadedColumns());
 }
 
 void AXeniaVoxelField::WriteSave(FXeniaVoxelSave& Out) const
 {
 	Out.Seed = SeedRep;
-	Out.Origin = OriginRep;
+	Out.Origin = FVector(OX, OY, OZ);
 	Out.SX = SX; Out.SY = SY; Out.SZ = SZ;
 	Out.Edits = Edits;
-	Out.Areas.Reset();
-	const int32 Tile = AXeniaVoxelField::Area;
-	TMap<int32, int32> Idx;
-	for (const FXeniaVoxelEdit& E : Edits)
-	{
-		const int32 A = AreaOfIndex(E.I);
-		if (A < 0) continue;
-		int32* Slot = Idx.Find(A);
-		if (!Slot)
-		{
-			FXeniaAreaEdits TileS;
-			int32 X, Y, Z;
-			Coords(E.I, X, Y, Z);
-			TileS.AX = X / Tile; TileS.AY = Y / Tile;
-			Slot = &Idx.Add(A, Out.Areas.Add(TileS));
-		}
-		Out.Areas[*Slot].Edits.Add(E);
-	}
+	Out.Areas.Reset();   // v0.23: one flat list (the index is world-wide)
 }
 
 void AXeniaVoxelField::OnRep_Placed()
 {
 	if (!bPlaced || bGenerated) { if (bGenerated) ApplyEditsFrom(AppliedEdits); return; }
-	EnsureMeshes();
 	Generate();
 	ApplyEditsFrom(0);
-	for (int32 i = 0; i < ChunkMeshes.Num(); ++i) DirtyChunks.AddUnique(i);
-	RemeshDirty(999);
+	StreamTick(0.f, true);
 }
 
 void AXeniaVoxelField::OnRep_Edits()
@@ -179,69 +166,69 @@ void AXeniaVoxelField::OnRep_Edits()
 	ApplyEditsFrom(AppliedEdits);
 }
 
-void AXeniaVoxelField::MulticastCell_Implementation(int32 Index, uint8 Mat)
+void AXeniaVoxelField::MulticastCell_Implementation(int64 Index, uint8 Mat)
 {
-	if (!bGenerated || !Cells.IsValidIndex(Index)) return;
-	if (Cells[Index] == Mat) return;
+	if (!bGenerated || !IsCell(Index)) return;
+	if (CellAt(Index) == Mat) return;
 	SetCell(Index, Mat, false);
 }
 
-bool AXeniaVoxelField::Coords(int32 I, int32& X, int32& Y, int32& Z) const
+bool AXeniaVoxelField::Coords(FCell I, int32& X, int32& Y, int32& Z) const
 {
-	if (I < 0 || I >= SX * SY * SZ) return false;
-	X = I % SX;
-	const int32 R = I / SX;
-	Y = R % SY;
-	Z = R / SY;
+	if (I < 0 || I >= (FCell)SX * SY * SZ) return false;
+	X = (int32)(I % SX);
+	const FCell R = I / SX;
+	Y = (int32)(R % SY);
+	Z = (int32)(R / SY);
 	return true;
 }
 
 int32 AXeniaVoxelField::ChunkId(int32 CX, int32 CY, int32 CZ) const
 {
-	const int32 NX = (SX + Chunk - 1) / Chunk, NY = (SY + Chunk - 1) / Chunk, NZ = (SZ + Chunk - 1) / Chunk;
-	if (CX < 0 || CY < 0 || CZ < 0 || CX >= NX || CY >= NY || CZ >= NZ) return -1;
-	return CX + NX * (CY + NY * CZ);
+	if (CX < 0 || CY < 0 || CZ < 0 || CX >= NCX || CY >= NCY || CZ >= NCZ) return -1;
+	return CX + NCX * (CY + NCY * CZ);
 }
 
 bool AXeniaVoxelField::WorldToCell(const FVector& W, int32& X, int32& Y, int32& Z) const
 {
-	const FVector L = W - OriginRep;
-	X = FMath::FloorToInt(L.X / CellCm);
-	Y = FMath::FloorToInt(L.Y / CellCm);
-	Z = FMath::FloorToInt(L.Z / CellCm);
+	X = FMath::FloorToInt((W.X - OX) / CellCm);
+	Y = FMath::FloorToInt((W.Y - OY) / CellCm);
+	Z = FMath::FloorToInt((W.Z - OZ) / CellCm);
 	return X >= 0 && Y >= 0 && Z >= 0 && X < SX && Y < SY && Z < SZ;
 }
 
-int32 AXeniaVoxelField::IndexAtWorld(const FVector& W) const
+AXeniaVoxelField::FCell AXeniaVoxelField::IndexAtWorld(const FVector& W) const
 {
 	int32 X, Y, Z;
 	if (!WorldToCell(W, X, Y, Z)) return -1;
 	return IXYZ(X, Y, Z);
 }
 
-FVector AXeniaVoxelField::CellCenter(int32 I) const
+FVector AXeniaVoxelField::CellCenter(FCell I) const
 {
 	int32 X, Y, Z;
-	if (!Coords(I, X, Y, Z)) return OriginRep;
-	return OriginRep + FVector((X + 0.5f) * CellCm, (Y + 0.5f) * CellCm, (Z + 0.5f) * CellCm);
+	if (!Coords(I, X, Y, Z)) return FVector(OX, OY, OZ);
+	return FVector(OX + (X + 0.5f) * CellCm, OY + (Y + 0.5f) * CellCm, OZ + (Z + 0.5f) * CellCm);
 }
 
 FVector AXeniaVoxelField::FieldCenter() const
 {
-	return OriginRep + FVector(SX * CellCm * 0.5f, SY * CellCm * 0.5f, SZ * CellCm * 0.5f);
+	return FVector(0.f, 0.f, OZ + SZ * CellCm * 0.5f);
 }
 
 bool AXeniaVoxelField::IsNear(const FVector& W, float Range) const
 {
-	const FVector C = FieldCenter();
-	const FVector E(SX * CellCm * 0.5f + Range, SY * CellCm * 0.5f + Range, SZ * CellCm * 0.5f + Range);
-	return FMath::Abs(W.X - C.X) <= E.X && FMath::Abs(W.Y - C.Y) <= E.Y && FMath::Abs(W.Z - C.Z) <= E.Z;
+	// v0.23: the whole walkable world is real
+	return W.X * W.X + W.Y * W.Y < FMath::Square(XeniaWorld::WorldHalf + Range);
 }
 
 int32 AXeniaVoxelField::CountMat(uint8 M) const
 {
 	int32 N = 0;
-	for (uint8 C : Cells) if (C == M) ++N;
+	// a 38 m square under the landing, top to bottom
+	const int32 X0 = FMath::FloorToInt(-OX / CellCm) - 24, Y0 = FMath::FloorToInt(-OY / CellCm) - 24;
+	for (int32 Z = 0; Z < SZ; ++Z) for (int32 Y = Y0; Y < Y0 + 48; ++Y) for (int32 X = X0; X < X0 + 48; ++X)
+		if (CellAt(IXYZ(X, Y, Z)) == M) ++N;
 	return N;
 }
 
@@ -250,27 +237,27 @@ void AXeniaVoxelField::ApplyEditsFrom(int32 Start)
 	for (int32 i = FMath::Max(0, Start); i < Edits.Num(); ++i)
 	{
 		const FXeniaVoxelEdit& E = Edits[i];
-		if (Cells.IsValidIndex(E.I) && Cells[E.I] != E.M) { Cells[E.I] = E.M; MarkChunkDirty(E.I); }
+		if (IsCell(E.L) && CellAt(E.L) != E.M) { PutCell(E.L, E.M); MarkChunkDirty(E.L); }
 	}
 	AppliedEdits = Edits.Num();
 }
 
-void AXeniaVoxelField::SetCell(int32 I, uint8 M, bool bRecord)
+void AXeniaVoxelField::SetCell(FCell I, uint8 M, bool bRecord)
 {
-	if (!Cells.IsValidIndex(I) || Cells[I] == M) return;
-	Cells[I] = M;
+	if (!IsCell(I) || CellAt(I) == M) return;
+	PutCell(I, M);
 	CellHP.Remove(I);
 	MarkChunkDirty(I);
 	if (bRecord && HasAuthority())
 	{
-		if (EditIndex.Num() != Edits.Num()) { EditIndex.Reset(); for (int32 k = 0; k < Edits.Num(); ++k) EditIndex.Add(Edits[k].I, k); }
+		if (EditIndex.Num() != Edits.Num()) { EditIndex.Reset(); for (int32 k = 0; k < Edits.Num(); ++k) EditIndex.Add(Edits[k].L, k); }
 		if (const int32* K = EditIndex.Find(I)) Edits[*K].M = M;
-		else { FXeniaVoxelEdit E; E.I = I; E.M = M; EditIndex.Add(I, Edits.Add(E)); }
+		else { FXeniaVoxelEdit E; E.L = I; E.M = M; EditIndex.Add(I, Edits.Add(E)); }
 		AppliedEdits = Edits.Num();
 	}
 }
 
-void AXeniaVoxelField::MarkChunkDirty(int32 I)
+void AXeniaVoxelField::MarkChunkDirty(FCell I)
 {
 	int32 X, Y, Z;
 	if (!Coords(I, X, Y, Z)) return;
@@ -284,7 +271,7 @@ void AXeniaVoxelField::PersistSoon()
 }
 
 
-bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, float MaxDist, int32& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const
+bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, float MaxDist, FCell& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const
 {
 	OutIndex = -1;
 	if (!bGenerated || DirN.IsNearlyZero()) return false;
@@ -292,8 +279,8 @@ bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, floa
 	// DDA through the grid
 	const FVector P0 = Start;
 	const FVector P1 = Start + Dir * MaxDist;
-	const FVector Min = OriginRep;
-	const FVector MaxB = OriginRep + FVector(SX * CellCm, SY * CellCm, SZ * CellCm);
+	const FVector Min(OX, OY, OZ);
+	const FVector MaxB = Min + FVector((float)SX * CellCm, (float)SY * CellCm, (float)SZ * CellCm);
 	// entry point on the volume AABB
 	FVector E = P0;
 	if (P0.X < Min.X || P0.X >= MaxB.X || P0.Y < Min.Y || P0.Y >= MaxB.Y || P0.Z < Min.Z || P0.Z >= MaxB.Z)
@@ -327,9 +314,9 @@ bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, floa
 		const float Edge = Origin + (Step > 0 ? (C + 1) : C) * (float)CellCm;
 		return (Edge - S) / D;
 	};
-	float TMaxX = TMaxAxis(X, StepX, OriginRep.X, Start.X, Dir.X);
-	float TMaxY = TMaxAxis(Y, StepY, OriginRep.Y, Start.Y, Dir.Y);
-	float TMaxZ = TMaxAxis(Z, StepZ, OriginRep.Z, Start.Z, Dir.Z);
+	float TMaxX = TMaxAxis(X, StepX, OX, Start.X, Dir.X);
+	float TMaxY = TMaxAxis(Y, StepY, OY, Start.Y, Dir.Y);
+	float TMaxZ = TMaxAxis(Z, StepZ, OZ, Start.Z, Dir.Z);
 	const float TDeltaX = FMath::Abs(CellCm / (FMath::Abs(Dir.X) < 1e-8f ? 1e-8f : Dir.X));
 	const float TDeltaY = FMath::Abs(CellCm / (FMath::Abs(Dir.Y) < 1e-8f ? 1e-8f : Dir.Y));
 	const float TDeltaZ = FMath::Abs(CellCm / (FMath::Abs(Dir.Z) < 1e-8f ? 1e-8f : Dir.Z));
@@ -337,8 +324,8 @@ bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, floa
 	for (int32 Step = 0; Step < SX + SY + SZ + 8; ++Step)
 	{
 		if (X < 0 || Y < 0 || Z < 0 || X >= SX || Y >= SY || Z >= SZ) return false;
-		const int32 I = IXYZ(X, Y, Z);
-		if (Cells[I] != Air)
+		const FCell I = IXYZ(X, Y, Z);
+		if (CellAt(I) != Air)
 		{
 			const float T = FMath::Max(0.f, FMath::Min3(TMaxX, TMaxY, TMaxZ) - FMath::Min3(TDeltaX, TDeltaY, TDeltaZ) * 0.0f);
 			// hit at the face we entered: the previous tMax that was smallest before this cell... approximate with current min tMax minus tDelta of that axis, messy.
@@ -368,7 +355,7 @@ bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, floa
 bool AXeniaVoxelField::ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt)
 {
 	if (!HasAuthority() || !bGenerated) return false;
-	int32 I; FVector Hit, N; float Dist;
+	FCell I; FVector Hit, N; float Dist;
 	if (!TraceBeam(Start, Dir, 2200.f, I, Hit, N, Dist)) return false;
 	const float Worn = Who && Who->BeamWear <= 0.f ? 0.35f : 1.f;
 	const float Perk = (Who && Who->Loadout.Perk == 2) ? 1.6f : 1.f;
@@ -377,10 +364,10 @@ bool AXeniaVoxelField::ServerBeam(AXeniaCharacter* Who, const FVector& Start, co
 	return DigIndex(I, Who, Dmg, false);
 }
 
-bool AXeniaVoxelField::DigIndex(int32 Index, AXeniaCharacter* Who, float Damage, bool bForce)
+bool AXeniaVoxelField::DigIndex(FCell Index, AXeniaCharacter* Who, float Damage, bool bForce)
 {
-	if (!HasAuthority() || !Cells.IsValidIndex(Index) || !XeniaMatter::IsDiggable(Cells[Index])) return false;
-	const uint8 M = Cells[Index];
+	if (!HasAuthority() || !IsCell(Index) || !XeniaMatter::IsDiggable(CellAt(Index))) return false;
+	const uint8 M = CellAt(Index);
 	const FVector At = CellCenter(Index);
 	if (const AXeniaBase* B = AXeniaBase::Get(GetWorld()))
 		if (B->bClaimed && B->OnPlot(At, 0.f)) return false;   // no digging on a claimed plot
@@ -448,3 +435,23 @@ void AXeniaVoxelField::RemeshDirty(int32 Budget)
 	}
 }
 
+
+AXeniaVoxelField::FCell AXeniaVoxelField::FindNear(const FVector& At, int32 R, TFunctionRef<bool(uint8)> Pred) const
+{
+	int32 X0, Y0, Z0;
+	WorldToCell(At, X0, Y0, Z0);
+	for (int32 Ring = 0; Ring <= R; ++Ring)
+		for (int32 dy = -Ring; dy <= Ring; ++dy)
+			for (int32 dx = -Ring; dx <= Ring; ++dx)
+			{
+				if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) != Ring) continue;
+				const int32 X = X0 + dx, Y = Y0 + dy;
+				if (X < 0 || Y < 0 || X >= SX || Y >= SY) continue;
+				for (int32 Z = SZ - 1; Z >= 0; --Z)
+				{
+					const FCell I = IXYZ(X, Y, Z);
+					if (Pred(CellAt(I))) return I;
+				}
+			}
+	return -1;
+}

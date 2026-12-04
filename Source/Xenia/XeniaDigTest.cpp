@@ -78,18 +78,10 @@ void AXeniaDigTest::Tick(float Dt)
 				V->CountMat(AXeniaVoxelField::Ferrite), V->CountMat(AXeniaVoxelField::Cobaltine), V->CountMat(AXeniaVoxelField::Emberite), V->CountMat(AXeniaVoxelField::Voidstone)));
 		Check(TEXT("ore_in_ground"), V->CountMat(AXeniaVoxelField::Ferrite) + V->CountMat(AXeniaVoxelField::Cobaltine) + V->CountMat(AXeniaVoxelField::Emberite) + V->CountMat(AXeniaVoxelField::Voidstone) > 0, TEXT(""));
 		// find a ferrite cell, else any solid near the top
-		Hole = -1;
-		int32 Any = -1;
-		const int32 N = AXeniaVoxelField::SX * AXeniaVoxelField::SY * AXeniaVoxelField::SZ;
-		for (int32 i = 0; i < N; ++i)
-		{
-			const uint8 M = V->At(i);
-			if (M == AXeniaVoxelField::Air) continue;
-			if (Any < 0) Any = i;
-			if (M == AXeniaVoxelField::Ferrite || M == AXeniaVoxelField::Cobaltine || M == AXeniaVoxelField::Emberite || M == AXeniaVoxelField::Voidstone) { Hole = i; break; }
-		}
-		if (Hole < 0) Hole = Any;
-		Check(TEXT("found_cell"), Hole >= 0 && V->At(Hole) != AXeniaVoxelField::Air, FString::Printf(TEXT("i=%d mat=%d"), Hole, Hole >= 0 ? (int32)V->At(Hole) : -1));
+		// v0.23: the world is 10 km of cells, so search near the landing instead of the whole field
+		Hole = V->FindNear(FVector::ZeroVector, 24, [](uint8 M) { return AXeniaVoxelField::OreTierOfVoxel(M) >= 0; });
+		if (Hole < 0) Hole = V->FindNear(FVector::ZeroVector, 4, [](uint8 M) { return M != AXeniaVoxelField::Air; });
+		Check(TEXT("found_cell"), Hole >= 0 && V->At(Hole) != AXeniaVoxelField::Air, FString::Printf(TEXT("i=%lld mat=%d"), (long long)Hole, Hole >= 0 ? (int32)V->At(Hole) : -1));
 		BeforeOre = 0;
 		for (const FXeniaItem& It : P->Inv) if (Xenia::OreTierOfItem(It.Kind) >= 0) BeforeOre += It.Count;
 		NoiseBefore = V->NoiseEvents;
@@ -112,9 +104,7 @@ void AXeniaDigTest::Tick(float Dt)
 		// if we only dug dirt, also dig an ore cell for the inventory check
 		if (Tier < 0)
 		{
-			int32 OreI = -1;
-			const int32 N = AXeniaVoxelField::SX * AXeniaVoxelField::SY * AXeniaVoxelField::SZ;
-			for (int32 i = 0; i < N; ++i) if (AXeniaVoxelField::OreTierOfVoxel(V->At(i)) >= 0) { OreI = i; break; }
+			const int64 OreI = V->FindNear(FVector::ZeroVector, 40, [](uint8 M) { return AXeniaVoxelField::OreTierOfVoxel(M) >= 0; });
 			if (OreI >= 0)
 			{
 				BeforeOre = AfterOre;
@@ -140,24 +130,24 @@ void AXeniaDigTest::Tick(float Dt)
 		else Check(TEXT("edits_survive_reload"), false, TEXT("no second field"));
 		// rate limit: many forced-off digs in one moment
 		int32 Broke = 0;
-		const int32 N = AXeniaVoxelField::SX * AXeniaVoxelField::SY * AXeniaVoxelField::SZ;
-		for (int32 i = 0; i < N && Broke < 40; ++i)
+		for (int32 k = 0; k < 40; ++k)
 		{
-			if (V->At(i) == AXeniaVoxelField::Air) continue;
-			// v0.22: the field is 15 M cells, so check the one cell instead of counting the whole field
+			const int64 i = V->FindNear(FVector(800.f, 800.f, 0.f), 6, [](uint8 M) { return M != AXeniaVoxelField::Air; });
+			if (i < 0) break;
 			V->DigIndex(i, P, 9999.f, false);
-			if (V->At(i) == AXeniaVoxelField::Air) ++Broke;
+			if (V->At(i) == AXeniaVoxelField::Air) ++Broke; else break;
 		}
 		Check(TEXT("dig_rate_limit"), Broke <= AXeniaVoxelField::MaxDigsPerSec + 1, FString::Printf(TEXT("broke=%d cap=%d"), Broke, AXeniaVoxelField::MaxDigsPerSec));
 		// beam trace hits a remaining solid
 		bool bHit = false;
-		for (int32 i = 0; i < N; ++i)
+		for (int32 k = 0; k < 8 && !bHit; ++k)
 		{
-			if (V->At(i) == AXeniaVoxelField::Air) continue;
+			const int64 i = V->FindNear(FVector(-1600.f + k * 400.f, -1200.f, 0.f), 2, [](uint8 M) { return M != AXeniaVoxelField::Air; });
+			if (i < 0) continue;
 			const FVector C = V->CellCenter(i);
 			const FVector Start = C + FVector(0, 0, 400);
-			int32 Idx; FVector Hit, Normal; float Dist;
-			if (V->TraceBeam(Start, FVector(0, 0, -1), 2000.f, Idx, Hit, Normal, Dist) && Idx == i) { bHit = true; break; }
+			int64 Idx; FVector Hit, Normal; float Dist;
+			if (V->TraceBeam(Start, FVector(0, 0, -1), 2000.f, Idx, Hit, Normal, Dist) && Idx == i) bHit = true;
 		}
 		Check(TEXT("beam_trace"), bHit, TEXT(""));
 		Check(TEXT("outside_not_a_cell"), V->IndexAtWorld(V->FieldOrigin() + FVector(-200, -200, -200)) < 0, TEXT(""));

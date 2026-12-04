@@ -2,6 +2,7 @@
 #include "XeniaCharacter.h"
 #include "XeniaPlayerController.h"
 #include "XeniaPlanet.h"
+#include "XeniaVoxels.h"
 #include "XeniaSites.h"
 #include "XeniaPOI.h"
 #include "XeniaTypes.h"
@@ -145,6 +146,16 @@ void AXeniaWorldTest::Tick(float Dt)
 		const float HeadDepth = SeaNow - (P->GetActorLocation().Z + HalfH);
 		Check(TEXT("rise_in_open_water"), Rose > 40.f && HeadDepth < 30.f,
 			FString::Printf(TEXT("dz=%.0f head_depth=%.0f start=%s now=%s"), Rose, HeadDepth, *ProbeStart.ToCompactString(), *P->GetActorLocation().ToCompactString()));
+		{   // v0.23 diagnostics: what is under the lagoon here
+			const AXeniaVoxelField* VF = AXeniaVoxelField::Get(W);
+			const FVector At = ProbeStart;
+			FHitResult DH; FCollisionQueryParams DQ(TEXT("V23Floor"), true, P);
+			const bool bHit = W->LineTraceSingleByChannel(DH, FVector(At.X, At.Y, 3000.f), FVector(At.X, At.Y, -8000.f), ECC_WorldStatic, DQ);
+			XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaWorldTest DIAG lagoon vox_surface=%.0f land=%.0f sea=%.0f water=%.0f trace=%d z=%.0f comp=%s cell_below=%d"),
+				VF ? VF->SurfaceZ(At.X, At.Y) : -1.f, Pl ? Pl->LandZ(At.X, At.Y) : -1.f, Pl ? Pl->SeaZ(At.X, At.Y) : -1.f, Pl ? Pl->WaterDepthAt(At) : -1.f,
+				bHit ? 1 : 0, bHit ? DH.ImpactPoint.Z : 0.f, bHit ? *GetNameSafe(DH.GetComponent()) : TEXT("-"),
+				VF ? (int32)VF->AtWorld(FVector(At.X, At.Y, (VF ? VF->SurfaceZ(At.X, At.Y) : 0.f) - 100.f)) : -1);
+		}
 		// into the sunken ruin itself
 		if (Pl) P->TeleportTo(Pl->RuinLootAt() + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		Step = 5; Wait = 0.5f; return;

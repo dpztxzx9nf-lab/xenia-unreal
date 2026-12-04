@@ -66,7 +66,7 @@ void AXeniaMatterTest::Tick(float Dt)
 		if (!V) { Step = 90; return; }
 		// a cell just under the surface near the landing, away from 0,0 in case a pad sits there
 		const FVector Probe(600.f, 600.f, 4000.f);
-		int32 I = -1; FVector Hit, N; float Dist;
+		int64 I = -1; FVector Hit, N; float Dist;
 		if (!V->TraceBeam(Probe, FVector(0, 0, -1), 8000.f, I, Hit, N, Dist) || I < 0)
 		{
 			Check(TEXT("surface_to_dig"), false, TEXT("no surface"));
@@ -82,24 +82,24 @@ void AXeniaMatterTest::Tick(float Dt)
 		if (!V || HoleI < 0) { Step = 90; return; }
 		FXeniaVoxelSave S;
 		V->WriteSave(S);
-		Check(TEXT("area_saves"), S.Areas.Num() > 0 && S.SX == AXeniaVoxelField::SX, FString::Printf(TEXT("areas=%d edits=%d sx=%d"), S.Areas.Num(), S.Edits.Num(), S.SX));
+		Check(TEXT("area_saves"), (S.Areas.Num() > 0 || S.Edits.Num() > 0) && S.SX == AXeniaVoxelField::SX, FString::Printf(TEXT("areas=%d edits=%d sx=%d"), S.Areas.Num(), S.Edits.Num(), S.SX));
 		// fill the hole back, then reload — this is a server restart
 		V->SetCellPublic(HoleI, HoleWas ? HoleWas : (uint8)AXeniaVoxelField::Stone);
 		V->LoadSave(S);
-		Check(TEXT("hole_persists_after_restart"), V->At(HoleI) == AXeniaVoxelField::Air, FString::Printf(TEXT("i=%d now=%d edits=%d"), HoleI, (int32)V->At(HoleI), V->NumEdits()));
+		Check(TEXT("hole_persists_after_restart"), V->At(HoleI) == AXeniaVoxelField::Air, FString::Printf(TEXT("i=%lld now=%d edits=%d"), (long long)HoleI, (int32)V->At(HoleI), V->NumEdits()));
 		Wait = 0.2f; Step = 3; return;
 	}
 	case 3:
 	{
 		if (!V) { Step = 90; return; }
-		int32 Ground = -1; FVector Hit, N; float Dist;
+		int64 Ground = -1; FVector Hit, N; float Dist;
 		V->TraceBeam(FVector(-800.f, 800.f, 4000.f), FVector(0, 0, -1), 8000.f, Ground, Hit, N, Dist);
 		const FVector Base = Ground >= 0 ? (V->CellCenter(Ground) + FVector(0, 0, AXeniaVoxelField::CellCm)) : FVector(-800.f, 800.f, 400.f);
 		WallBase = V->PlaceColumn(Base, 6, AXeniaVoxelField::Stone);
 		if (WallBase < 0) { Check(TEXT("ruin_wall_placed"), false, TEXT("")); Step = 90; return; }
-		WallTop = WallBase + AXeniaVoxelField::SX * AXeniaVoxelField::SY * 5;
+		WallTop = WallBase + (int64)AXeniaVoxelField::SX * AXeniaVoxelField::SY * 5;
 		Check(TEXT("ruin_wall_placed"), V->At(WallBase) == AXeniaVoxelField::Stone && V->At(WallTop) == AXeniaVoxelField::Stone,
-			FString::Printf(TEXT("base=%d top=%d"), WallBase, WallTop));
+			FString::Printf(TEXT("base=%lld top=%lld"), (long long)WallBase, (long long)WallTop));
 		V->DigIndex(WallBase, nullptr, 9999.f, true);
 		const int32 Fell = V->CollapseUnsupported();
 		Check(TEXT("wall_base_drops_top"), V->At(WallTop) != AXeniaVoxelField::Stone, FString::Printf(TEXT("top=%d fell=%d"), (int32)V->At(WallTop), Fell));
@@ -108,13 +108,13 @@ void AXeniaMatterTest::Tick(float Dt)
 	case 4:
 	{
 		if (!V) { Step = 90; return; }
-		int32 Ground = -1; FVector Hit, N; float Dist;
+		int64 Ground = -1; FVector Hit, N; float Dist;
 		V->TraceBeam(FVector(900.f, -700.f, 4000.f), FVector(0, 0, -1), 8000.f, Ground, Hit, N, Dist);
 		const FVector G = Ground >= 0 ? V->CellCenter(Ground) : FVector(900.f, -700.f, 200.f);
 		BrushI = V->PlaceColumn(G + FVector(0, 0, AXeniaVoxelField::CellCm), 1, AXeniaVoxelField::Brush);
 		WoodI = V->PlaceColumn(G + FVector((float)AXeniaVoxelField::CellCm, 0, AXeniaVoxelField::CellCm), 3, AXeniaVoxelField::Wood);
 		Check(TEXT("brush_and_wood"), BrushI >= 0 && WoodI >= 0 && V->At(BrushI) == AXeniaVoxelField::Brush && V->At(WoodI) == AXeniaVoxelField::Wood,
-			FString::Printf(TEXT("brush=%d wood=%d"), BrushI, WoodI));
+			FString::Printf(TEXT("brush=%lld wood=%lld"), (long long)BrushI, (long long)WoodI));
 		const int32 Lit = V->IgniteAt(V->CellCenter(BrushI), 90.f);
 		Check(TEXT("fire_on_brush"), Lit > 0 && V->IsBurning(BrushI), FString::Printf(TEXT("lit=%d burning=%d"), Lit, V->BurningCount()));
 		V->AdvanceFire(3.5f);
@@ -276,7 +276,7 @@ void AXeniaMatterShots::Tick(float Dt)
 			const FVector P = A + FVector(dx * C, dy * C, dz * C);
 			const float Rr = FVector(dx, dy, FMath::Min(dz, 0) * 0.8f).Size();
 			if (Rr > R + 0.3f) continue;
-			const int32 I = V->IndexAtWorld(P);
+			const int64 I = V->IndexAtWorld(P);
 			if (I >= 0) V->DigIndex(I, nullptr, 1e6f, true);
 		}
 		View(A + FVector(-900, -500, 520), A + FVector(0, 0, -150), 70.f);
@@ -289,7 +289,7 @@ void AXeniaMatterShots::Tick(float Dt)
 		Cells.Reset();
 		for (int32 x = 0; x < 7; ++x)
 		{
-			const int32 I = V->PlaceColumn(B + FVector(x * C, 0, C * 0.5f), 7, AXeniaVoxelField::Stone);
+			const int64 I = V->PlaceColumn(B + FVector(x * C, 0, C * 0.5f), 7, AXeniaVoxelField::Stone);
 			if (I >= 0) Cells.Add(I);
 		}
 		View(B + FVector(3 * C, -1100, 380), B + FVector(3 * C, 0, 260), 70.f);
@@ -297,7 +297,7 @@ void AXeniaMatterShots::Tick(float Dt)
 	}
 	case 5: Shot(TEXT("v22_wall_standing")); Wait = 0.5f; Step = 6; return;
 	case 6:   // mine out its base: the top comes down
-		for (int32 I : Cells) V->DigIndex(I, nullptr, 1e6f, true);
+		for (int64 I : Cells) V->DigIndex(I, nullptr, 1e6f, true);
 		Wait = 0.35f; Step = 7; return;
 	case 7: Shot(TEXT("v22_wall_falling")); Wait = 3.5f; Step = 8; return;
 	case 8: Shot(TEXT("v22_wall_rubble")); Wait = 0.5f; Step = 10; return;

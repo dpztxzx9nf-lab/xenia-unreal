@@ -57,7 +57,18 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-The current playable build is **v0.22: the ground is real**. Highlights:
+The current playable build is **v0.23: the whole world is real ground**. Highlights:
+
+- **All 10 km is diggable.** Every bit of ground you can walk on is real matter now, not just the landing: hills, dunes, the old pass and the shore. The painted hills and the separate glowing ore crystals are gone; ore sits in the rock as veins.
+- **Fire looks like fire:** licking flames, rising smoke and embers.
+- **Readable nights.** Dark, but you can see where you're going, and your suit lamp lights the way.
+- **A camera that stays out of the rocks.** It no longer ends up inside walls and boulders.
+- **A safer landing.** The safe zone is 50 m now, so you reach the buggies before anything bites, and new players start with a rifle.
+- **One map key.** M opens the map and M closes it; Esc closes the map first.
+
+### Before that: v0.22, the ground is real
+
+
 
 - **Dig anywhere around the landing.** The ground for 150 m around the landing is real matter: sand, dirt, stone, ore veins and the caves under it. Hold the beam (E) to dig. What you dig out goes in your pack, and the hole stays, for everybody, even after a server restart.
 - **Things fall when you take away what holds them.** Mine the base of a ruin wall and the top comes down.

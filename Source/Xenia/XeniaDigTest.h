@@ -18,5 +18,5 @@ private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
 	int32 Step = 0, Pass = 0, Fail = 0;
 	float T = 0.f, Wait = 0.f;
-	int32 Hole = -1, BeforeOre = 0, NoiseBefore = 0;
+	int64 Hole = -1, BeforeOre = 0, NoiseBefore = 0;
 };

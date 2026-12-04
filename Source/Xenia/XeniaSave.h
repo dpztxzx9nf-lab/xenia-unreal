@@ -10,8 +10,9 @@ USTRUCT()
 struct FXeniaVoxelEdit
 {
 	GENERATED_BODY()
-	UPROPERTY() int32 I = 0;
+	UPROPERTY() int32 I = 0;      // v0.22 saves: index into the old 300 m landing field
 	UPROPERTY() uint8 M = 0;
+	UPROPERTY() int64 L = -1;     // v0.23: index into the whole real world
 };
 
 USTRUCT()

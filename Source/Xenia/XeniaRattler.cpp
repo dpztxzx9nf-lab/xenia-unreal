@@ -190,8 +190,11 @@ void AXeniaRattler::ApplyKind()
 		if (Hub)
 		{
 			UStaticMesh* Spike = Hub->Crystal ? Hub->Crystal.Get() : Hub->Cone.Get();
+			// v0.23: a lit bone-and-amber crown (the old unlit glowing fan read as flat yellow triangles up close)
+			UMaterialInstanceDynamic* CrownMat = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
+			CrownMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.32f, 0.12f));
 			for (int32 i = 0; i < 5; ++i)
-				Part(*FString::Printf(TEXT("Crown%d"), i), Visual, Spike, FVector(40 - i * 6, (i - 2) * 11.f, 44), FVector(0.3f, 0.3f, 0.7f), FRotator(-15, 0, (i - 2) * 16.f), GlowMat);
+				Part(*FString::Printf(TEXT("Crown%d"), i), Visual, Spike, FVector(40 - i * 6, (i - 2) * 11.f, 40), FVector(0.22f, 0.22f, 0.5f), FRotator(-15, 0, (i - 2) * 16.f), CrownMat);
 			if (Hub->Cylinder)
 			{
 				SlamRing = Part(TEXT("SlamRing"), RootComponent, Hub->Cylinder, FVector(0, 0, -68), FVector(10.4f, 10.4f, 0.02f), FRotator::ZeroRotator, nullptr);

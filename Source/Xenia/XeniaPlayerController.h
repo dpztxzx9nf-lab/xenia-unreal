@@ -19,6 +19,14 @@ public:
 	virtual void AcknowledgePossession(APawn* P) override;
 	void InjectW(bool bDown);
 
+	// v0.23 playtest helpers (Development builds only; the console is off in Shipping).
+	// XWarp landing | marigold | gilder | spire | vault | burrows | shelf | canyon | hive | buggy | skiff | <x_m> <y_m>
+	UFUNCTION(Exec) void XWarp(const FString& Where);
+	UFUNCTION(Exec) void XDark(float V);        // 0 day .. 1 night, -1 back to the clock
+	UFUNCTION(Exec) void XGod(int32 On);
+	UFUNCTION(Exec) void XKill();
+	bool bXGod = false;
+
 	// menu actions
 	void JoinServer();                // the always-on Xenia world (Xenia::ServerAddress): needs a signed-in account
 	// server: who this connection is (from the checked game ticket); empty on the menu or the test range

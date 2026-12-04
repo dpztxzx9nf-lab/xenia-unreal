@@ -107,21 +107,20 @@ void ApplyWorldLook(UWorld* W)
 		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.85f, 0.9f, 1.f)); break; }
 	for (TObjectIterator<USkyAtmosphereComponent> It; It; ++It)
 		if (It->GetWorld() == W) { It->SetSkyLuminanceFactor(FLinearColor(1.05f, 1.15f, 1.35f)); It->SetMieScatteringScale(0.003f); It->SetRayleighScatteringScale(0.045f); }
-	UMaterialInterface* Ink = LookMat(TEXT("M_XInk"));
-	if (!Ink) Ink = LookMat(TEXT("M_XOutline"));
+	// v0.23 playtest: the comic ink outlines and sphere clouds read as fake. Natural grading, no ink, no blob clouds.
+	UMaterialInterface* Ink = nullptr;
 	for (TActorIterator<APostProcessVolume> It(W); It; ++It)
 	{
 		FPostProcessSettings& S = It->Settings;
-		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.18f, 1.15f, 1.18f, 1.f);
-		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.1f, 1.1f, 1.1f, 1.f);
+		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.04f, 1.03f, 1.04f, 1.f);
+		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.04f, 1.04f, 1.04f, 1.f);
 		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(0.95f, 0.93f, 1.05f, 1.f);
-		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(1.15f, 1.15f, 1.15f, 1.f);
+		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(1.f, 1.f, 1.f, 1.f);
 		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f);
 		S.WeightedBlendables.Array.Reset();
 		if (Ink) S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Ink));
 	}
-	SpawnClouds(W);
-	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.14 comic) ink=%s"), *GetNameSafe(Ink));
+	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.23 natural) ink=%s"), *GetNameSafe(Ink));
 }
 
 void SpawnClouds(UWorld* W)

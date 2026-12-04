@@ -1,4 +1,5 @@
 #include "XeniaPlacesTest.h"
+#include "XeniaLoot.h"
 #include "XeniaCharacter.h"
 #include "XeniaPlayerController.h"
 #include "XeniaGameMode.h"
@@ -194,6 +195,14 @@ void AXeniaPlacesTest::Tick(float Dt)
 		const FLeg& G = Legs()[Leg];
 		AXeniaSite* S = AXeniaSite::Find(W, G.Kind);
 		if (G.LootCheck) Check(G.LootCheck, S && S->LootCount() < LootBefore, FString::Printf(TEXT("before=%d after=%d"), LootBefore, S ? S->LootCount() : -1));
+		if (G.LootCheck && S && S->LootCount() >= LootBefore)
+		{   // v0.23 diagnostics: where is the loot the walk should have crossed
+			FString Where; int32 Nn = 0;
+			for (TActorIterator<AXeniaLootDrop> It(W); It && Nn < 6; ++It)
+				if (FVector::Dist2D(It->GetActorLocation(), S->GetActorLocation()) < 3000.f)
+				{ Where += FString::Printf(TEXT("[%s] "), *S->GetActorTransform().InverseTransformPosition(It->GetActorLocation()).ToCompactString()); ++Nn; }
+			XENIA_TLOG(LogXeniaTest18, Log, TEXT("XeniaPlacesTest DIAG %s player_local=%s loot_local=%s"), G.LootCheck, *S->GetActorTransform().InverseTransformPosition(P->GetActorLocation()).ToCompactString(), *Where);
+		}
 		if (G.Kind == 0 && G.LootCheck && FCString::Strstr(G.LootCheck, TEXT("pier"))) Check(TEXT("marigold_discovered_on_arrival"), S && S->HasFound(P), TEXT(""));
 		if (G.Kind == 1 && G.LootCheck && FCString::Strstr(G.LootCheck, TEXT("tower"))) Check(TEXT("town_discovered_on_arrival"), S && S->HasFound(P), TEXT(""));
 		if (G.Kind == 2) Check(TEXT("spire_discovered_on_arrival"), S && S->HasFound(P), TEXT(""));

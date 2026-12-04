@@ -5,6 +5,8 @@
 #include "XeniaTypes.h"
 #include "XeniaFeel.h"
 #include "XeniaWorld.h"
+#include "XeniaVoxels.h"
+#include "TimerManager.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "XeniaObjects.h"
 #include "Misc/CommandLine.h"
@@ -57,7 +59,15 @@ AXeniaPlanet::AXeniaPlanet()
 AXeniaPlanet* AXeniaPlanet::Get(const UWorld* W)
 {
 	if (!W) return nullptr;
-	if (TActorIterator<AXeniaPlanet> It(W); It) return *It;
+	// v0.23 perf: remember the planet instead of walking every actor on each call (the voxel mesher asks thousands of times)
+	static TWeakObjectPtr<const UWorld> CachedWorld;
+	static TWeakObjectPtr<AXeniaPlanet> Cached;
+	if (Cached.IsValid() && CachedWorld.Get() == W && Cached->GetWorld() == W) return Cached.Get();
+	if (TActorIterator<AXeniaPlanet> It(W); It)
+	{
+		CachedWorld = W; Cached = *It;
+		return *It;
+	}
 	return nullptr;
 }
 
@@ -147,6 +157,9 @@ float AXeniaPlanet::WaterDepthAt(const FVector& P) const
 	if (R < 23000.f && P.Y > CoastY + BeachWidth) return 0.f;
 	const float Surface = SeaZ(P.X, P.Y);
 	if (R >= 23000.f && LandZ(P.X, P.Y) >= Surface) return 0.f;   // v0.13: dry land in the new regions
+	// v0.23 playtest: "SWIMMING" on dry sand. Water only where the real ground under you is actually below the sea.
+	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
+		if (V->IsReady() && FMath::Max(FMath::Abs(P.X), FMath::Abs(P.Y)) < 17500.f && V->SurfaceZ(P.X, P.Y) >= Surface - 20.f) return 0.f;   // only the baked landing square differs from LandZ
 	return FMath::Max(0.f, Surface - P.Z);
 }
 
@@ -198,16 +211,14 @@ void AXeniaPlanet::ApplyMat(UProceduralMeshComponent* Mesh, const FLinearColor& 
 void AXeniaPlanet::BuildAll()
 {
 	OpenSliceWalls();
-	BuildBasin();
-	BuildWorld();
-	// v0.22: the painted horizon ring is cut. The real area is diggable matter around the landing.
+	// v0.23: the whole walkable world is real matter (AXeniaVoxelField). The old heightmap land, the baked basin,
+	// the box-built pass, shaft and sunken ruin are gone; what you walk on everywhere is cells you can dig.
 	BuildLandmarks();
 	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();   // perf diagnostics only
 	BuildWater();
-	BuildPass();
-	BuildShaft();
-	BuildRuin();
-	if (HasAuthority()) SpawnRuinLoot();
+	// v0.23: the ruin's box mesh is gone but its spot stays the deep dive point of the lagoon (tests, map, loot)
+	{ const FVector2D C = RuinXY(); RuinLoot = FVector(C.X, C.Y, LandZ(C.X, C.Y) + 60.f); }
+	if (HasAuthority()) SpawnRuinLoot();   // v0.23: still a prize at the bottom of the lagoon
 	Tags.AddUnique(TEXT("Terrain"));
 	if (ShaftMesh) ShaftMesh->ComponentTags.AddUnique(TEXT("XeniaCave"));
 	Tags.AddUnique(TEXT("XeniaCave")); // so a ceiling trace inside the shaft counts as a cave
@@ -488,8 +499,8 @@ void AXeniaPlanet::BuildFlora()
 		return H;
 	};
 	UHierarchicalInstancedStaticMeshComponent* Brush = Make(TEXT("Emberbrush"), Hub->Sphere, FLinearColor(0.86f, 0.32f, 0.1f), false, false, XeniaObj::K_Plant);
-	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Cone, FLinearColor(0.16f, 0.36f, 0.34f), false, true, XeniaObj::K_Tree, 40000.f, true);
-	UHierarchicalInstancedStaticMeshComponent* Reed = Make(TEXT("GlassReed"), Hub->Cone, FLinearColor(0.25f, 0.85f, 1.f), true, false, XeniaObj::K_Crystal);
+	UHierarchicalInstancedStaticMeshComponent* Tree = Make(TEXT("SpindleTree"), Hub->Sphere, FLinearColor(0.2f, 0.36f, 0.22f), false, true, XeniaObj::K_Tree, 40000.f, true);   // v0.23: rounded spindle trees, not black spikes
+	UHierarchicalInstancedStaticMeshComponent* Reed = Make(TEXT("GlassReed"), Hub->Cone, FLinearColor(0.42f, 0.62f, 0.6f), false, false, XeniaObj::K_Crystal);   // v0.23: muted, not neon
 	UHierarchicalInstancedStaticMeshComponent* Stones = Hub->Rocks.Num() ? Make(TEXT("LooseRock"), Hub->Rocks[0].Get(), FLinearColor(0.5f, 0.38f, 0.3f), false, true, XeniaObj::K_Rock, 30000.f) : nullptr;
 	struct FD { float Brush, Tree, Reed, Rock; };
 	auto Dens = [](EXeniaBiome K) -> FD
@@ -521,7 +532,7 @@ void AXeniaPlanet::BuildFlora()
 		float Acc = D.Brush;
 		if (Roll < Acc) { const float S = FMath::Lerp(1.1f, 2.4f, S1); Brush->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 20.f * S), FVector(S, S * FMath::Lerp(0.8f, 1.2f, S2), S * 0.6f)), true); ++N[0]; return; }
 		Acc += D.Tree;
-		if (Roll < Acc) { const float S = FMath::Lerp(0.9f, 1.6f, S1), Hh = FMath::Lerp(3.5f, 7.f, S2); Tree->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 20.f), FVector(S, S, Hh)), true); ++N[1]; return; }
+		if (Roll < Acc) { const float S = FMath::Lerp(0.9f, 1.6f, S1), Hh = FMath::Lerp(3.5f, 7.f, S2); Tree->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 40.f), FVector(S * 1.15f, S * 1.15f, Hh)), true); ++N[1]; return; }
 		Acc += D.Reed;
 		if (Roll < Acc) { const float Hh = FMath::Lerp(1.4f, 3.2f, S1); Reed->AddInstance(FTransform(FRotator(S2 * 12.f - 6.f, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 10.f), FVector(0.22f, 0.22f, Hh)), true); ++N[2]; return; }
 		Acc += D.Rock;
@@ -776,6 +787,14 @@ void AXeniaPlanet::SpawnRuinLoot()
 	if (!GetWorld()) return;
 	// unowned drop so anyone can pick it up (DropFor only rolls when a human is already in the world)
 	FRandomStream R(91010);
+	// v0.23: sit it on the real (voxel) lagoon floor; wait until that ground exists or the drop falls through the world
+	const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());
+	if (!VF || !VF->IsReady())
+	{
+		FTimerHandle Th; GetWorldTimerManager().SetTimer(Th, this, &AXeniaPlanet::SpawnRuinLoot, 1.f, false);
+		return;
+	}
+	RuinLoot.Z = VF->SurfaceZ(RuinLoot.X, RuinLoot.Y) + 60.f;
 	const FXeniaGun G = Xenia::RollGun(R, 2, 1);
 	const FTransform T(RuinLoot);
 	if (AXeniaLootDrop* D = GetWorld()->SpawnActorDeferred<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), T))

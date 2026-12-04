@@ -1,4 +1,6 @@
 #include "XeniaPlayerController.h"
+#include "XeniaVoxels.h"
+#include "XeniaSites.h"
 #include "XeniaTelemetry.h"
 #include "XeniaUpdate.h"
 #include "XeniaPvPTest.h"
@@ -258,6 +260,7 @@ void AXeniaPlayerController::TogglePause()
 		return;
 	}
 	if (Menu.IsValid()) { ClosePause(); return; }
+	if (bMapOpen) { bMapOpen = false; bWorldMap = false; return; }   // v0.23: Esc closes the map first
 	OpenMenu(true);
 	if (GetNetMode() == NM_Standalone) SetPause(true);
 }
@@ -347,12 +350,9 @@ void AXeniaPlayerController::TickShowcase(float Dt)
 
 void AXeniaPlayerController::ToggleMap()
 {
-	// v0.14: M cycles the map: closed -> (local basin, or the world map when you're out past the rim) -> world -> closed
-	const APawn* Pw = GetPawn();
-	const bool bOut = Pw && (FMath::Abs(Pw->GetActorLocation().X) > 15000.f || FMath::Abs(Pw->GetActorLocation().Y) > 15000.f);
-	if (!bMapOpen) { bMapOpen = true; bWorldMap = bOut; }
-	else if (!bWorldMap) bWorldMap = true;
-	else { bMapOpen = false; bWorldMap = false; }
+	// v0.23 playtest: M opens and closes one map (the world map; the old basin map belonged to the baked landing).
+	bMapOpen = !bMapOpen;
+	bWorldMap = bMapOpen;
 	if (bMapOpen && bWorldMap) GetWorldMapTexture();
 }
 
@@ -623,4 +623,69 @@ void AXeniaPlayerController::TickAutopilot(float Dt)
 	const float Dist = FMath::Sqrt(BD);
 	if (Dist > (bEnemy ? 1200.f : 700.f)) P->AddMovementInput((T - P->GetActorLocation()).GetSafeNormal2D(), 1.f);
 	if (bEnemy) P->SetFiring(Dist < 3500.f); else if (Dist < 1500.f) P->SetBeam(true);
+}
+
+// ---------------------------------------------------------------- v0.23 playtest helpers (Development only)
+void AXeniaPlayerController::XWarp(const FString& Where)
+{
+#if !UE_BUILD_SHIPPING
+	APawn* Pw = GetPawn();
+	UWorld* W = GetWorld();
+	if (!Pw || !W || GetNetMode() == NM_Client) { ClientMessage(TEXT("XWarp: solo or listen only")); return; }
+	FVector To = FVector::ZeroVector; bool bOk = false;
+	const FString K = Where.ToLower();
+	TArray<FString> Parts; K.ParseIntoArrayWS(Parts);
+	if (Parts.Num() == 2 && Parts[0].IsNumeric() && Parts[1].IsNumeric()) { To = FVector(FCString::Atof(*Parts[0]) * 100.f, FCString::Atof(*Parts[1]) * 100.f, 0.f); bOk = true; }
+	else if (K == TEXT("landing")) bOk = true;
+	if (!bOk)
+		for (TActorIterator<AXeniaSite> It(W); It; ++It)
+			if (FString(AXeniaSite::KindName(It->Kind)).ToLower().Contains(K)) { To = It->GetActorLocation(); bOk = true; break; }
+	if (!bOk)
+		for (int32 i = 0; i < Xenia::NumRegions; ++i)
+			if (FString(Xenia::Region(i).Name).ToLower().Contains(K)) { To = FVector(Xenia::Region(i).Center.X, Xenia::Region(i).Center.Y, 0.f); bOk = true; break; }
+	if (!bOk)
+	{
+		float Best = 1e18f;
+		for (TActorIterator<AActor> It(W); It; ++It)
+			if (*It != Pw && It->GetClass()->GetName().ToLower().Contains(K))
+			{
+				const float D = FVector::DistSquared(It->GetActorLocation(), Pw->GetActorLocation());
+				if (D < Best) { Best = D; To = It->GetActorLocation() + FVector(300.f, 0.f, 0.f); bOk = true; }
+			}
+	}
+	if (!bOk) { ClientMessage(FString::Printf(TEXT("XWarp: nothing called %s"), *Where)); return; }
+	float Z = To.Z;
+	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) if (V->IsReady()) Z = FMath::Max(Z, V->SurfaceZ(To.X, To.Y));
+	FHitResult H;
+	if (W->LineTraceSingleByChannel(H, FVector(To.X, To.Y, Z + 60000.f), FVector(To.X, To.Y, Z - 60000.f), ECC_Visibility, FCollisionQueryParams(NAME_None, false, Pw)))
+		Z = H.ImpactPoint.Z;
+	const FVector Dest(To.X, To.Y, Z + 150.f);
+	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) V->EnsureLoadedAround(Dest, 4000.f);
+	Pw->TeleportTo(Dest, Pw->GetActorRotation());
+	SetControlRotation(FRotator(-8.f, GetControlRotation().Yaw, 0.f));   // level the view after a warp
+	UE_LOG(LogTemp, Log, TEXT("XeniaWarp %s -> %s"), *Where, *Dest.ToCompactString());
+	ClientMessage(FString::Printf(TEXT("Warped to %s (%.0f, %.0f m)"), *Where, Dest.X / 100.f, Dest.Y / 100.f));
+#endif
+}
+
+void AXeniaPlayerController::XDark(float V)
+{
+#if !UE_BUILD_SHIPPING
+	XeniaCaves::ForceDark = V;
+#endif
+}
+
+void AXeniaPlayerController::XGod(int32 On)
+{
+#if !UE_BUILD_SHIPPING
+	bXGod = On != 0;
+	if (APawn* Pw = GetPawn()) Pw->SetCanBeDamaged(!bXGod);
+#endif
+}
+
+void AXeniaPlayerController::XKill()
+{
+#if !UE_BUILD_SHIPPING
+	if (APawn* Pw = GetPawn()) { Pw->SetCanBeDamaged(true); UGameplayStatics::ApplyDamage(Pw, 100000.f, this, Pw, nullptr); }
+#endif
 }

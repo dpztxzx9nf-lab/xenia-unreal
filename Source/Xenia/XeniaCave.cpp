@@ -135,17 +135,17 @@ void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night, float Dark)
 	// caves have no sky: without Lumen the sky light would light them evenly, so fade it out.
 	// Rattler night (raids): the sun sinks low and red, the fog turns violet.
 	// v0.11: caves are truly dark (your lamp is the light) and real night is a thin cold moonlight.
-	if (Sky.IsValid()) Sky->SetIntensity(SkyBase * (1.f - 0.97f * B) * (1.f - 0.55f * Night) * (1.f - 0.9f * Dark));
+	if (Sky.IsValid()) Sky->SetIntensity(SkyBase * (1.f - 0.97f * B) * (1.f - 0.55f * Night) * (1.f - 0.55f * Dark));
 	if (Sun.IsValid())
 	{
-		Sun->SetIntensity(SunBase * (1.f - 0.7f * Night) * (1.f - 0.96f * Dark));
+		Sun->SetIntensity(SunBase * (1.f - 0.7f * Night) * (1.f - 0.85f * Dark));   // v0.23 playtest: a readable moonlit night, not black
 		const FLinearColor C = FLinearColor::LerpUsingHSV(SunCol, FLinearColor(1.f, 0.45f, 0.35f), Night);
 		Sun->SetLightColor(FLinearColor::LerpUsingHSV(C, FLinearColor(0.55f, 0.65f, 1.f), Dark));
 	}
 	if (Fog.IsValid())
 	{
 		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B) * (1.f + 1.5f * Night) * (1.f + 0.6f * Dark));
-		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.2f, 0.1f, 0.17f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.88f * Dark));
+		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.2f, 0.1f, 0.17f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.6f * Dark));
 	}
 }
 

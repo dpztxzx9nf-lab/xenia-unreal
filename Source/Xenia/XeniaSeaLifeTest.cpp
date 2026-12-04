@@ -37,6 +37,15 @@ void AXeniaSeaLifeTest::Check(const TCHAR* Name, bool bOk, const FString& Detail
 static float WaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, float Yaw, float Max)
 {
 	const FVector Dir = FRotator(0, Yaw, 0).Vector();
+	// v0.23: a clear lane for the dart too: nothing at hull height (wreck, pier post, new ground)
+	{
+		const float Sea0 = Pl->SeaZ(From.X, From.Y);
+		const FVector A(From.X, From.Y, Sea0 + 40.f);
+		FHitResult OH; FCollisionQueryParams OQ(TEXT("V17Obst"), false);
+		FCollisionObjectQueryParams OO; OO.AddObjectTypesToQuery(ECC_WorldStatic); OO.AddObjectTypesToQuery(ECC_WorldDynamic);
+		if (W->SweepSingleByObjectType(OH, A + Dir * 300.f, A + Dir * Max, FQuat::Identity, OO, FCollisionShape::MakeSphere(110.f), OQ) && !OH.bStartPenetrating)
+			Max = FMath::Min(Max, 300.f + OH.Distance - 200.f);
+	}
 	for (float D = 200.f; D <= Max; D += 200.f)
 	{
 		const FVector P = From + Dir * D;
@@ -344,7 +353,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 			P->TeleportTo(D->GetActorLocation() - D->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 			P->ServerBuggyUse_Implementation(D);
 			Check(TEXT("board_dart"), P->Vehicle == D && D->Driver == P && D->IsDart() && D->IsBoat(), FString::Printf(TEXT("vehicle=%d dart=%d"), P->Vehicle == D, D->IsDart()));
-			D->TestDrive(0.f, 0.f, true, 1.f); return 1.f;
+			D->TestDrive(0.f, 0.f, true, 3.f); return 3.f;   // v0.23: let the new ground stream in first, so both boats run on a settled world
 		});
 		Seq.Add([D, R, T3]() { R->D0 = D->GetActorLocation(); D->TestDrive(1.f, 0.f, false, T3); return T3; });
 		Seq.Add([D, S, R, Spot, By]()
