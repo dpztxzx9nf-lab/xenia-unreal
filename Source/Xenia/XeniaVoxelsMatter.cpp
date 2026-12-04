@@ -9,6 +9,7 @@
 #include "XeniaPhysics.h"
 #include "XeniaFX.h"
 #include "XeniaAssetHub.h"
+#include "XeniaWeather.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -121,20 +122,38 @@ void AXeniaVoxelField::TickFire(float Dt)
 		if (!IsCell(I) || !XeniaMatter::IsFlammable(CellAt(I))) { Dead.Add(I); continue; }
 		const FVector At = CellCenter(I);
 		if (Pl && Pl->WaterDepthAt(At) > 20.f) { Dead.Add(I); continue; }
+		const float Rain = XeniaWeather::Rain(GetWorld());
+		const float Temp = XeniaWeather::TempC(GetWorld());
 		float& T = Burning[I];
-		T += Dt;
+		// rain soaks the fuel (it burns slower and dies sooner); heat fans it, cold smothers it
+		float Rate = 1.f;
+		if (Rain > 0.05f) Rate += 0.9f * Rain;             // consumed faster because it is being put out
+		if (Temp < 8.f) Rate *= 0.7f;
+		else if (Temp > 32.f) Rate *= 1.25f;
+		T += Dt * Rate;
+		if (Rain > 0.2f && T > 1.5f && FMath::FRand() < Rain * 0.08f * Dt * 10.f) { Dead.Add(I); continue; }
 		if (bStep)
 		{
 			int32 X, Y, Z;
 			if (Coords(I, X, Y, Z))
 			{
 				// fire reaches every touching cell, edges and corners too (brush on a slope still carries it)
+				// v0.24: wind carries it downwind and rarely upwind
+				const FVector Wd = XeniaWeather::Wind(GetWorld()).GetSafeNormal2D();
 				for (int32 k = 0; k < 27; ++k)
 				{
 					if (k == 13) continue;
 					const int32 NX = X + (k % 3) - 1, NY = Y + ((k / 3) % 3) - 1, NZ = Z + (k / 9) - 1;
 					if (NX < 0 || NY < 0 || NZ < 0 || NX >= SX || NY >= SY || NZ >= SZ) continue;
+					const FVector2D Step((float)((k % 3) - 1), (float)(((k / 3) % 3) - 1));
+					const float Down = Wd.IsNearlyZero() ? 0.f : FVector::DotProduct(FVector(Step.X, Step.Y, 0.f).GetSafeNormal(), Wd);
+					if (Down < -0.25f && FMath::FRand() > 0.18f) continue;   // upwind almost never
 					Spread.Add(IXYZ(NX, NY, NZ));
+					if (Down > 0.45f && Rain < 0.5f)
+					{
+						const int32 FX = NX + (k % 3) - 1, FY = NY + ((k / 3) % 3) - 1;
+						if (FX >= 0 && FY >= 0 && FX < SX && FY < SY) Spread.Add(IXYZ(FX, FY, NZ));
+					}
 				}
 			}
 			if (UXeniaObjects* O = UXeniaObjects::Get(this)) O->IgniteAt(At, CellCm * 1.4f);

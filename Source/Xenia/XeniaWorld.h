@@ -32,6 +32,8 @@ namespace XeniaWorld
 	XENIA_API float CoastYAt(float X);
 	XENIA_API int32 NearestSite(float X, float Y);
 	XENIA_API FLinearColor Palette(float X, float Y);
+	// v0.24: the surface material for this region (XeniaMatter::EMat)
+	XENIA_API uint8 GroundMat(float X, float Y);
 	// player-facing area name ("Landing Basin" inside the slice)
 	XENIA_API FString AreaName(const FVector& P);
 	XENIA_API float Fbm(float X, float Y, int32 Oct);

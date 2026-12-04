@@ -1,5 +1,6 @@
 #include "XeniaWorld.h"
 #include "XeniaPlanet.h"
+#include "XeniaMatter.h"
 
 namespace XeniaWorld
 {
@@ -120,5 +121,21 @@ FString AreaName(const FVector& P)
 		return Sites[I].Kind == EXeniaBiome::BoneIsles ? FString(Sites[I].Name) : FString(TEXT("The Southern Sea"));
 	}
 	return Sites[NearestSite(P.X, P.Y)].Name;
+}
+
+uint8 GroundMat(float X, float Y)
+{
+	// v0.24: each region has its own ground you can dig. Shore is always sand (handled by the voxel field).
+	switch (Sites[NearestSite(X, Y)].Kind)
+	{
+	case EXeniaBiome::AshDunes:
+	case EXeniaBiome::SaltFlats:
+	case EXeniaBiome::BoneIsles:      return XeniaMatter::Sand;
+	case EXeniaBiome::BasaltHighlands:
+	case EXeniaBiome::GlassBarrens:   return XeniaMatter::Stone;
+	case EXeniaBiome::ShaleFen:       return XeniaMatter::Brush;
+	case EXeniaBiome::RustBadlands:   return XeniaMatter::Dirt;
+	default:                          return XeniaMatter::Dirt;
+	}
 }
 }

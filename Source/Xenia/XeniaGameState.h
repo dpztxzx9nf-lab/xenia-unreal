@@ -22,6 +22,12 @@ public:
 	UPROPERTY(Replicated) TArray<FString> Feed;
 	UPROPERTY(Replicated) TArray<float> FeedTime;
 	UPROPERTY(Replicated) FXeniaObjDeltas ObjDeltas;   // v0.21: world objects that are damaged or gone (XeniaObjects.h)
+	// v0.24 weather (copied from AXeniaWeather so the HUD can read it on clients)
+	UPROPERTY(Replicated) uint8 WeatherKind = 0;
+	UPROPERTY(Replicated) uint8 RainPct = 0;
+	UPROPERTY(Replicated) uint8 WindYaw = 0;
+	UPROPERTY(Replicated) uint8 WindKph = 4;
+	UPROPERTY(Replicated) int8 TempC = 22;
 
 	void AddFeed(const FString& S);
 	void ShowBanner(const FString& S, float Seconds);

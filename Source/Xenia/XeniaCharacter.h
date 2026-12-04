@@ -5,7 +5,7 @@
 #include "XeniaSettings.h"
 #include "XeniaCharacter.generated.h"
 
-class USpringArmComponent; class UCameraComponent; class UStaticMeshComponent; class UPointLightComponent; class UAudioComponent; class USpotLightComponent;
+class USpringArmComponent; class UCameraComponent; class UStaticMeshComponent; class UPointLightComponent; class UAudioComponent; class USpotLightComponent; class USceneComponent;
 
 // The player. Networked: the owning client predicts its own shots and
 // recoil, the server applies damage, ore and deaths and tells everyone else what happened.
@@ -34,6 +34,8 @@ public:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> MuzzleLight;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UAudioComponent> BeamAudio;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpotLightComponent> Lamp;   // helmet lamp, comes on underground
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> SuitRoot;  // v0.24: real suit parts, not the mannequin
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> SuitHand;
 
 	// --- replicated state
 	UPROPERTY(Replicated) float Health = 100.f;
@@ -293,6 +295,7 @@ public:
 	float HurtFlash = 0.f, OrePop = 0.f, HitMarker = 0.f, CritMarker = 0.f, KillMarker = 0.f;
 	int32 LastOreGain = 0, LastOreTier = 0;
 	float CaveT = 0.f;   // 0 outside .. 1 deep in a cave (local estimate, drives lamp/ambience)
+	float UnderT = 0.f;  // v0.24: 0 above water .. 1 underwater (local camera tint)
 	FVector LastHurtFrom = FVector::ZeroVector; float HurtDirT = 0.f;
 
 	bool bAiming() const { return bFiring || bBeam || bAds || AimHold > 0.f; }
@@ -322,6 +325,7 @@ public:
 
 	// local cosmetic preview (menu)
 	void ApplyLook();
+	void BuildSuitVisual();   // v0.24: a built suit of real lit parts
 
 	UFUNCTION(Client, Unreliable) void ClientHitConfirmed(bool bCrit, bool bKill, FVector_NetQuantize At, AActor* Victim, float Dmg, uint8 Flags);   // Flags: 1 shield hit, 2 shield broke
 	UFUNCTION(Client, Unreliable) void ClientHurt(float Amount, FVector_NetQuantize From);

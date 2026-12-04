@@ -14,6 +14,11 @@ void AXeniaGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(AXeniaGameState, Feed);
 	DOREPLIFETIME(AXeniaGameState, FeedTime);
 	DOREPLIFETIME(AXeniaGameState, ObjDeltas);
+	DOREPLIFETIME(AXeniaGameState, WeatherKind);
+	DOREPLIFETIME(AXeniaGameState, RainPct);
+	DOREPLIFETIME(AXeniaGameState, WindYaw);
+	DOREPLIFETIME(AXeniaGameState, WindKph);
+	DOREPLIFETIME(AXeniaGameState, TempC);
 }
 
 void AXeniaGameState::AddFeed(const FString& S)

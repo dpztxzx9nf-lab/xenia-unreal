@@ -150,17 +150,36 @@ FVector AXeniaPlanet::DryLandNear(const FVector2D& XY, float MinAboveSea) const
 	return FVector(XY.X, XY.Y, FMath::Max(LandZ(XY.X, XY.Y), SeaZ(XY.X, XY.Y) + MinAboveSea));
 }
 
+float AXeniaPlanet::GroundZ(float X, float Y) const
+{
+	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
+		if (V->IsReady() && V->ContainsXY(X, Y)) return V->SurfaceZ(X, Y);
+	return LandZ(X, Y);
+}
+
+bool AXeniaPlanet::ColumnHasWater(float X, float Y) const
+{
+	const float Surface = SeaZ(X, Y);
+	const float Ground = GroundZ(X, Y);
+	if (Ground >= Surface - 8.f) return false;
+	// the baked landing pad can sit a few tens of cm below sea and still be dry sand.
+	// a dug pit or the real lagoon (deeper than that) fills with water.
+	const float R = FMath::Sqrt(X * X + Y * Y);
+	if (R < 23000.f && Y > CoastY + BeachWidth && Ground >= Surface - 60.f) return false;
+	return true;
+}
+
 float AXeniaPlanet::WaterDepthAt(const FVector& P) const
 {
-	const float R = FMath::Sqrt(P.X * P.X + P.Y * P.Y);
-	// the landing slice: only the coastal basin south of the beach is swimmable (unchanged)
-	if (R < 23000.f && P.Y > CoastY + BeachWidth) return 0.f;
-	const float Surface = SeaZ(P.X, P.Y);
-	if (R >= 23000.f && LandZ(P.X, P.Y) >= Surface) return 0.f;   // v0.13: dry land in the new regions
-	// v0.23 playtest: "SWIMMING" on dry sand. Water only where the real ground under you is actually below the sea.
-	if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
-		if (V->IsReady() && FMath::Max(FMath::Abs(P.X), FMath::Abs(P.Y)) < 17500.f && V->SurfaceZ(P.X, P.Y) >= Surface - 20.f) return 0.f;   // only the baked landing square differs from LandZ
-	return FMath::Max(0.f, Surface - P.Z);
+	if (!ColumnHasWater(P.X, P.Y)) return 0.f;
+	const float Ground = GroundZ(P.X, P.Y);
+	if (P.Z < Ground - 40.f) return 0.f;   // under the bed: a cave or tunnel, not the sea
+	return FMath::Max(0.f, SeaZ(P.X, P.Y) - P.Z);
+}
+
+void AXeniaPlanet::RefreshWater()
+{
+	BuildWater();
 }
 
 bool AXeniaPlanet::IsInShaft(const FVector& P) const
@@ -327,35 +346,16 @@ void AXeniaPlanet::BuildWorld()
 // the horizon: coarse rings from 5 km out to 40 km (no collision; clients only)
 void AXeniaPlanet::BuildFar()
 {
-	using namespace XeniaWorld;
-	FBld B;
-	const int32 Rings = 34, Segs = 192;
-	for (int32 r = 0; r <= Rings; ++r)
+	// v0.24: no fake horizon ring. Distant scenery must be real walkable terrain.
+	if (FarMesh)
 	{
-		const float U = (float)r / Rings;
-		const float Rad = FMath::Lerp(WorldHalf - 2500.f, FarRange, FMath::Pow(U, 1.7f));
-		const float E = FMath::Max(2000.f, Rad * 0.01f);
-		for (int32 s = 0; s <= Segs; ++s)
-		{
-			const float A = (2.f * PI * s) / Segs;
-			const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad;
-			const float Z = LandZ(X, Y) - 40.f;
-			const FVector Nn = (FVector(-(LandZ(X + E, Y) - LandZ(X - E, Y)) / (2.f * E), -(LandZ(X, Y + E) - LandZ(X, Y - E)) / (2.f * E), 1.f).GetSafeNormal() + (FVector(X, Y, Z) - PlanetCenter()).GetSafeNormal() - FVector::UpVector).GetSafeNormal();
-			FLinearColor Col = Palette(X, Y);
-			if (Z < SeaZ(X, Y) - 30.f) { Col = Col * 0.5f; Col.A = 0.3f; }
-			B.Add(FVector(X, Y, Z), Nn, FVector2D(s / (float)Segs, U), Col);
-		}
+		FarMesh->ClearAllMeshSections();
+		FarMesh->SetVisibility(false);
+		FarMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FarMesh->SetCastShadow(false);
 	}
-	const int32 Stride = Segs + 1;
-	for (int32 r = 0; r < Rings; ++r)
-		for (int32 s = 0; s < Segs; ++s)
-			B.Quad(r * Stride + s, r * Stride + s + 1, (r + 1) * Stride + s + 1, (r + 1) * Stride + s);
-	B.Commit(FarMesh, false, VertCount);
-	ApplyMat(FarMesh, FLinearColor(0.48f, 0.24f, 0.15f, 0.f), false);
-	FarMesh->SetCastShadow(false);
 }
 
-// rocks, mesas and spires in every region (same seed on server and clients; near ones collide)
 void AXeniaPlanet::BuildLandmarks()
 {
 	using namespace XeniaWorld;
@@ -443,12 +443,7 @@ void AXeniaPlanet::BuildLandmarks()
 		if (R < 30000.f) { Rs.FRand(); Rs.FRand(); Rs.FRand(); Rs.FRand(); continue; }
 		Place(FMath::Cos(A) * R, FMath::Sin(A) * R, true);
 	}
-	if (bClient)
-		for (int32 k = 0; k < 2400; ++k)
-		{
-			const float A = Rs.FRandRange(0.f, 2.f * PI), R = FMath::Lerp(WorldHalf, 2400000.f, FMath::Pow(Rs.FRand(), 1.5f));
-			Place(FMath::Cos(A) * R, FMath::Sin(A) * R, false);
-		}
+	// v0.24: no backdrop-only far landmarks. Those sat past WorldHalf with no collision, so they were fake scenery.
 	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld landmarks=%d comps=%d"), LandmarkCount, Landmarks.Num());
 }
 
@@ -568,23 +563,23 @@ void AXeniaPlanet::OpenSliceWalls()
 			++WallsOpened;
 		}
 	}
-	// the sky planet and moon sat 3-6 km out: fine when the world was 300 m, inside the new one. Push them 60x farther
-	// and 60x bigger (same size in the sky) and keep them out of the fog.
+	// v0.24: the sky planet and moon were painted backdrop meshes (see-through planet arc). Hide them.
+	// The engine SkyAtmosphere is the sky now; distant scenery must be real terrain you can reach.
 	int32 Sky = 0;
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
 	{
 		UStaticMeshComponent* C = It->GetStaticMeshComponent();
 		const UMaterialInterface* Mt = C ? C->GetMaterial(0) : nullptr;
-		if (!Mt || It->GetActorLocation().Size() < 100000.f) continue;
+		if (!Mt) continue;
 		const FString N = Mt->GetName();
 		if (!N.StartsWith(TEXT("MI_Planet")) && !N.StartsWith(TEXT("MI_Moon"))) continue;
-		C->SetMobility(EComponentMobility::Movable);
+		C->SetVisibility(false);
+		C->SetCastShadow(false);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		It->SetActorLocation(It->GetActorLocation() * 60.f);
-		It->SetActorScale3D(It->GetActorScale3D() * 60.f);
+		It->SetActorHiddenInGame(true);
 		++Sky;
 	}
-	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld slice walls opened=%d sky_bodies_moved=%d"), WallsOpened, Sky);
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld slice walls opened=%d painted_sky_hidden=%d"), WallsOpened, Sky);
 }
 
 void AXeniaPlanet::BuildBasin()
@@ -621,41 +616,128 @@ void AXeniaPlanet::BuildBasin()
 
 void AXeniaPlanet::BuildWater()
 {
+	// v0.24: the sea is no longer a painted disc floating above the sand. It fills real low
+	// ground, meets the shoreline flush (no side wall), and is darker in the deep. The underside
+	// is a real surface so diving does not look through a one-sided sheet. Swimming uses the
+	// same ColumnHasWater / WaterDepthAt test.
+	if (IsNetMode(NM_DedicatedServer)) return;   // the server swims by WaterDepthAt; the mesh is only for eyes
+	if (WaterMesh && WaterMesh->GetNumSections() > 0) WaterMesh->ClearMeshSection(0);
 	FBld B;
-	// v0.13: one sea at sea level for the whole globe out to the horizon. The southern half-disc reaches into the
-	// v0.10 lagoon; the northern half starts past the landing rim (the land there sits well above it).
-	// rings every 100 m out to 6 km (so the flat triangles follow the curve: the sea meets the coast at the right height),
-	// then growing 12% a ring out to the horizon
-	TArray<float> Radii;
-	auto Disc = [&](float R0, float A0, int32 Segs, bool bClampCoast)
+	const float Lift = 1.f;   // 1 cm above the sea plane so it does not z-fight the beach
+	auto DepthCol = [](float Depth) -> FLinearColor
 	{
-		Radii.Reset();
-		for (float R = R0; R < XeniaWorld::FarRange; R = R < 600000.f ? R + 10000.f : R * 1.12f) Radii.Add(R);
-		Radii.Add(XeniaWorld::FarRange);
+		const float T = FMath::Clamp(Depth / 900.f, 0.f, 1.f);
+		return FLinearColor(
+			FMath::Lerp(0.18f, 0.02f, T),
+			FMath::Lerp(0.52f, 0.06f, T),
+			FMath::Lerp(0.62f, 0.16f, T),
+			FMath::Lerp(0.50f, 0.92f, T));
+	};
+	auto EmitPoly = [&](const TArray<FVector>& Poly, const TArray<FLinearColor>& Cols, bool bUnder)
+	{
+		const int32 N = Poly.Num();
+		if (N < 3) return;
 		const int32 Base = B.V.Num();
-		for (int32 r = 0; r < Radii.Num(); ++r)
+		for (int32 i = 0; i < N; ++i)
 		{
-			const float Rad = Radii[r];
-			for (int32 s = 0; s <= Segs; ++s)
+			const FVector P = Poly[i] + FVector(0, 0, bUnder ? -0.6f : 0.f);
+			const FVector Nn = (P - PlanetCenter()).GetSafeNormal() * (bUnder ? -1.f : 1.f);
+			B.Add(P, Nn, FVector2D(P.X / 2000.f, P.Y / 2000.f), Cols[i]);
+		}
+		for (int32 i = 1; i + 1 < N; ++i)
+		{
+			if (bUnder) { B.T.Add(Base); B.T.Add(Base + i + 1); B.T.Add(Base + i); }
+			else { B.T.Add(Base); B.T.Add(Base + i); B.T.Add(Base + i + 1); }
+		}
+	};
+	auto Cross = [](float X0, float Y0, float G0, float S0, float X1, float Y1, float G1, float S1, float& X, float& Y, float& S)
+	{
+		const float D0 = G0 - S0, D1 = G1 - S1;
+		const float T = FMath::Clamp(D0 / (D0 - D1 + (D0 == D1 ? 1.f : 0.f)), 0.f, 1.f);
+		X = FMath::Lerp(X0, X1, T);
+		Y = FMath::Lerp(Y0, Y1, T);
+		S = FMath::Lerp(S0, S1, T);
+	};
+	auto CellPoly = [&](float X0, float Y0, float G0, float S0, bool W0,
+		float X1, float Y1, float G1, float S1, bool W1,
+		float X2, float Y2, float G2, float S2, bool W2,
+		float X3, float Y3, float G3, float S3, bool W3)
+	{
+		const bool W[4] = { W0, W1, W2, W3 };
+		const float Xs[4] = { X0, X1, X2, X3 }, Ys[4] = { Y0, Y1, Y2, Y3 };
+		const float Gs[4] = { G0, G1, G2, G3 }, Ss[4] = { S0, S1, S2, S3 };
+		int32 NWet = (int32)W0 + (int32)W1 + (int32)W2 + (int32)W3;
+		if (NWet == 0) return;
+		TArray<FVector> Poly; TArray<FLinearColor> Cols;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const int32 j = (i + 1) & 3;
+			if (W[i])
 			{
-				const float A = A0 + (PI * s) / Segs;
-				const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad;
-				const float YUse = (bClampCoast && r == 0) ? FMath::Min(Y, CoastY) : Y;
-				const float Z = SeaZ(X, YUse) + 4.f;
-				B.Add(FVector(X, YUse, Z), (FVector(X, YUse, Z) - PlanetCenter()).GetSafeNormal(), FVector2D(X / 2000.f, YUse / 2000.f), FLinearColor(0.08f, 0.28f, 0.42f, 0.65f));
+				Poly.Add(FVector(Xs[i], Ys[i], Ss[i] + Lift));
+				Cols.Add(DepthCol(Ss[i] - Gs[i]));
+			}
+			if (W[i] != W[j])
+			{
+				float X, Y, S;
+				Cross(Xs[i], Ys[i], Gs[i], Ss[i], Xs[j], Ys[j], Gs[j], Ss[j], X, Y, S);
+				Poly.Add(FVector(X, Y, S + Lift));
+				Cols.Add(DepthCol(0.f));
 			}
 		}
-		const int32 Stride = Segs + 1;
-		for (int32 r = 0; r + 1 < Radii.Num(); ++r)
-			for (int32 s = 0; s < Segs; ++s)
-				B.Quad(Base + r * Stride + s, Base + r * Stride + s + 1, Base + (r + 1) * Stride + s + 1, Base + (r + 1) * Stride + s);
+		EmitPoly(Poly, Cols, false);
+		EmitPoly(Poly, Cols, true);
 	};
-	if (IsNetMode(NM_DedicatedServer)) return;   // the server swims by WaterDepthAt; the mesh is only for eyes
-	Disc(200.f, PI, 200, true);
-	Disc(23000.f, 0.f, 200, false);
+	auto AddGrid = [&](float Xa, float Ya, float Xb, float Yb, float Step, float SkipInside)
+	{
+		const int32 NX = FMath::Max(1, FMath::RoundToInt((Xb - Xa) / Step));
+		const int32 NY = FMath::Max(1, FMath::RoundToInt((Yb - Ya) / Step));
+		const int32 VX = NX + 1, VY = NY + 1;
+		TArray<float> Gnd; Gnd.SetNumUninitialized(VX * VY);
+		TArray<float> Sea; Sea.SetNumUninitialized(VX * VY);
+		TArray<uint8> Wet; Wet.SetNumUninitialized(VX * VY);
+		for (int32 j = 0; j < VY; ++j)
+			for (int32 i = 0; i < VX; ++i)
+			{
+				const float X = Xa + (Xb - Xa) * (float)i / (float)NX;
+				const float Y = Ya + (Yb - Ya) * (float)j / (float)NY;
+				const int32 I = i + VX * j;
+				Sea[I] = SeaZ(X, Y);
+				Gnd[I] = GroundZ(X, Y);
+				Wet[I] = ColumnHasWater(X, Y) ? 1 : 0;
+			}
+		for (int32 j = 0; j < NY; ++j)
+			for (int32 i = 0; i < NX; ++i)
+			{
+				const float CX = Xa + (Xb - Xa) * (i + 0.5f) / (float)NX;
+				const float CY = Ya + (Yb - Ya) * (j + 0.5f) / (float)NY;
+				if (SkipInside > 0.f && FMath::Max(FMath::Abs(CX), FMath::Abs(CY)) < SkipInside) continue;
+				const int32 I00 = i + VX * j, I10 = i + 1 + VX * j, I11 = i + 1 + VX * (j + 1), I01 = i + VX * (j + 1);
+				if (!(Wet[I00] | Wet[I10] | Wet[I11] | Wet[I01])) continue;
+				const float X00 = Xa + (Xb - Xa) * (float)i / (float)NX;
+				const float X10 = Xa + (Xb - Xa) * (float)(i + 1) / (float)NX;
+				const float Y00 = Ya + (Yb - Ya) * (float)j / (float)NY;
+				const float Y01 = Ya + (Yb - Ya) * (float)(j + 1) / (float)NY;
+				CellPoly(
+					X00, Y00, Gnd[I00], Sea[I00], Wet[I00] != 0,
+					X10, Y00, Gnd[I10], Sea[I10], Wet[I10] != 0,
+					X10, Y01, Gnd[I11], Sea[I11], Wet[I11] != 0,
+					X00, Y01, Gnd[I01], Sea[I01], Wet[I01] != 0);
+			}
+	};
+	// tight grid over the landing lagoon, then coarser rings for the rest of the walkable sea
+	AddGrid(-30000.f, -30000.f, 30000.f, 30000.f, 200.f, 0.f);
+	AddGrid(-200000.f, -200000.f, 200000.f, 200000.f, 1500.f, 29000.f);
+	AddGrid(-XeniaWorld::WorldHalf, -XeniaWorld::WorldHalf, XeniaWorld::WorldHalf, XeniaWorld::WorldHalf, 8000.f, 190000.f);
+	// v0.24: no far-horizon sea past the walkable 5 km world. That ring was scenery you could never reach.
 	B.Commit(WaterMesh, false, VertCount);
 	ApplyMat(WaterMesh, FLinearColor(0.07f, 0.32f, 0.5f), true);
-	WaterMesh->SetCastShadow(false);
+	if (WaterMesh)
+	{
+		WaterMesh->SetCastShadow(false);
+		WaterMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWater real verts=%d"), B.V.Num());
 }
 
 void AXeniaPlanet::BuildPass()

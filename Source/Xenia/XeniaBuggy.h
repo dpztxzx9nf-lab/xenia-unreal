@@ -87,6 +87,6 @@ private:
 	UPROPERTY() TObjectPtr<class UAudioComponent> Hum;
 	float InThrottle = 0.f, InSteer = 0.f; bool bInBrake = false;
 	bool bFloating = false, bGrounded = false;
-	float WakeT = 0.f, SyncT = 0.f, WheelSpin = 0.f, LastSyncAt = -1.f, RamCd = 0.f, IdleT = 0.f;
+	float WakeT = 0.f, SyncT = 0.f, WheelSpin = 0.f, LastSyncAt = -1.f, RamCd = 0.f, IdleT = 0.f, NoiseT = 0.f;
 	FVector LastServerLoc = FVector::ZeroVector;
 };

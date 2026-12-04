@@ -25,6 +25,7 @@ public:
 	UFUNCTION(Exec) void XDark(float V);        // 0 day .. 1 night, -1 back to the clock
 	UFUNCTION(Exec) void XGod(int32 On);
 	UFUNCTION(Exec) void XKill();
+	UFUNCTION(Exec) void XWeather(const FString& What);   // v0.24: clear | rain | storm | auto
 	bool bXGod = false;
 
 	// menu actions

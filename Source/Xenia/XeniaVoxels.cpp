@@ -412,7 +412,7 @@ bool AXeniaVoxelField::DigIndex(FCell Index, AXeniaCharacter* Who, float Damage,
 void AXeniaVoxelField::NotifyNoise(const FVector& At, AXeniaCharacter* Who, uint8 Mat)
 {
 	++NoiseEvents;
-	const float Radius = 1400.f + 200.f * FMath::Max(0, OreTierOfVoxel(Mat) + 1);
+	const float Radius = 2200.f + 200.f * FMath::Max(0, OreTierOfVoxel(Mat) + 1);   // v0.24: a loud dig draws a hunt
 	UE_LOG(LogXeniaVox, Log, TEXT("XeniaDigNoise at=%s mat=%d radius=%.0f"), *At.ToCompactString(), (int32)Mat, Radius);
 	if (AXeniaGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AXeniaGameMode>() : nullptr)
 		GM->ReportNoise(At, Radius, Who);

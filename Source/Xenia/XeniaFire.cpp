@@ -5,6 +5,7 @@
 #include "XeniaBase.h"
 #include "XeniaFX.h"
 #include "XeniaAssetHub.h"
+#include "XeniaWeather.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -119,7 +120,8 @@ void AXeniaVoxelField::TickFireVisual(float Dt)
 			{
 				const float U = FMath::Frac(FlickT * 0.32f + Ph * 0.21f + (k - 3) * 0.5f);
 				const float Sz = 0.7f + 2.2f * U;
-				const FVector Off(FMath::Sin(Ph + U * 2.f) * 40.f * U, FMath::Cos(Ph * 1.3f) * 40.f * U, 150.f + U * 420.f);
+				const FVector Wd = XeniaWeather::Wind(GetWorld()) * (U * 0.35f);
+				const FVector Off(FMath::Sin(Ph + U * 2.f) * 40.f * U + Wd.X, FMath::Cos(Ph * 1.3f) * 40.f * U + Wd.Y, 150.f + U * 420.f);
 				T = FTransform(FRotator::ZeroRotator, P + Off, FVector(Sz, Sz, Sz * 0.8f));
 				if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(0)))
 					M->SetScalarParameterValue(TEXT("Opacity"), 0.45f * FMath::Sin(U * PI) * (1.f - 0.5f * U));

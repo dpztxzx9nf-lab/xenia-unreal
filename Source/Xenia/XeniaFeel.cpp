@@ -11,6 +11,7 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialInterface.h"
 #include "EngineUtils.h"
@@ -80,116 +81,133 @@ void ApplyWorldLook(UWorld* W)
 	static TWeakObjectPtr<UWorld> Done;
 	if (!W || Done.Get() == W) return;
 	Done = W;
-	// v0.14 look (Brock's pick): the simple, flat-shaded, bold-coloured world from before v0.13, plus thick black ink
-	// outlines, a saturated warm desert, a bright teal sea and a bright blue comic sky with big puffy clouds.
-	for (TActorIterator<ADirectionalLight> It(W); It; ++It)
+	// v0.24: one engine visual stack. No comic ink, no sphere-puff clouds, no camera-grade layering.
+	if (TActorIterator<ADirectionalLight> It(W); It)
 		if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
-			Sun->SetLightColor(FLinearColor(1.f, 0.9f, 0.76f));
-			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.1f); Sun->SetBloomThreshold(4.f);
-			break;
+			Sun->SetLightColor(FLinearColor(1.f, 0.94f, 0.84f));
+			Sun->SetEnableLightShaftBloom(true); Sun->SetBloomScale(0.06f); Sun->SetBloomThreshold(6.f);
+			Sun->SetIndirectLightingIntensity(1.2f);
+			Sun->SetSpecularScale(0.7f);
+			Sun->SetAtmosphereSunLight(true);
 		}
-	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
+	bool bFog = false;
+	if (TActorIterator<AExponentialHeightFog> It(W); It)
 		if (UExponentialHeightFogComponent* Fog = It->GetComponent())
 		{
-			// thin blue air: far ridges go a little blue, the sky stays clear
-			Fog->SetFogDensity(0.0028f);
-			Fog->SetFogHeightFalloff(0.2f);
-			Fog->SetFogMaxOpacity(0.8f);
-			Fog->SetFogInscatteringColor(FLinearColor(0.32f, 0.5f, 0.78f));
-			Fog->SetDirectionalInscatteringExponent(8.f);
-			Fog->SetDirectionalInscatteringColor(FLinearColor(0.85f, 0.62f, 0.38f));
-			Fog->SetStartDistance(3000.f);
+			Fog->SetFogDensity(0.0022f);
+			Fog->SetFogHeightFalloff(0.18f);
+			Fog->SetFogMaxOpacity(0.75f);
+			Fog->SetFogInscatteringColor(FLinearColor(0.45f, 0.58f, 0.78f));
+			Fog->SetDirectionalInscatteringExponent(12.f);
+			Fog->SetDirectionalInscatteringColor(FLinearColor(1.f, 0.82f, 0.55f));
+			Fog->SetStartDistance(4000.f);
 			Fog->SetVolumetricFog(false);
-			break;
+			bFog = true;
 		}
-	for (TActorIterator<ASkyLight> It(W); It; ++It)
-		if (USkyLightComponent* Sky = It->GetLightComponent()) { Sky->SetLightColor(FLinearColor(0.85f, 0.9f, 1.f)); break; }
-	for (TObjectIterator<USkyAtmosphereComponent> It; It; ++It)
-		if (It->GetWorld() == W) { It->SetSkyLuminanceFactor(FLinearColor(1.05f, 1.15f, 1.35f)); It->SetMieScatteringScale(0.003f); It->SetRayleighScatteringScale(0.045f); }
-	// v0.23 playtest: the comic ink outlines and sphere clouds read as fake. Natural grading, no ink, no blob clouds.
-	UMaterialInterface* Ink = nullptr;
-	for (TActorIterator<APostProcessVolume> It(W); It; ++It)
+	if (!bFog)
 	{
-		FPostProcessSettings& S = It->Settings;
-		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.04f, 1.03f, 1.04f, 1.f);
-		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.04f, 1.04f, 1.04f, 1.f);
-		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(0.95f, 0.93f, 1.05f, 1.f);
-		S.bOverride_ColorSaturationShadows = true; S.ColorSaturationShadows = FVector4(1.f, 1.f, 1.f, 1.f);
-		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f);
-		S.WeightedBlendables.Array.Reset();
-		if (Ink) S.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, Ink));
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AExponentialHeightFog* FogActor = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator, SP))
+			if (UExponentialHeightFogComponent* Fog = FogActor->GetComponent())
+			{
+				Fog->SetFogDensity(0.0022f);
+				Fog->SetFogInscatteringColor(FLinearColor(0.45f, 0.58f, 0.78f));
+				Fog->SetVolumetricFog(false);
+			}
 	}
-	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.23 natural) ink=%s"), *GetNameSafe(Ink));
+	if (TActorIterator<ASkyLight> It(W); It)
+		if (USkyLightComponent* Sky = It->GetLightComponent())
+		{
+			Sky->SetLightColor(FLinearColor(0.92f, 0.95f, 1.f));
+			Sky->SetIndirectLightingIntensity(1.15f);
+			Sky->RecaptureSky();
+		}
+	const bool bAtmo = (bool)TActorIterator<ASkyAtmosphere>(W);
+	if (!bAtmo)
+	{
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		W->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+	}
+	for (TObjectIterator<USkyAtmosphereComponent> It; It; ++It)
+		if (It->GetWorld() == W)
+		{
+			It->SetSkyLuminanceFactor(FLinearColor(1.f, 1.04f, 1.12f));
+			It->SetMieScatteringScale(0.0036f);
+			It->SetRayleighScatteringScale(0.0331f);
+		}
+	APostProcessVolume* Vol = nullptr;
+	if (TActorIterator<APostProcessVolume> It(W); It) Vol = *It;
+	if (!Vol)
+	{
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Vol = W->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+	}
+	if (Vol)
+	{
+		Vol->bUnbound = true;
+		Vol->BlendWeight = 1.f;
+		FPostProcessSettings& S = Vol->Settings;
+		S.WeightedBlendables.Array.Reset();
+		S.bOverride_BloomIntensity = true; S.BloomIntensity = 0.4f;
+		S.bOverride_VignetteIntensity = true; S.VignetteIntensity = 0.08f;
+		S.bOverride_ColorContrast = true; S.ColorContrast = FVector4(1.04f, 1.04f, 1.04f, 1.f);
+		S.bOverride_ColorSaturation = true; S.ColorSaturation = FVector4(1.04f, 1.03f, 1.02f, 1.f);
+		S.bOverride_ColorGainShadows = true; S.ColorGainShadows = FVector4(1.04f, 1.03f, 1.06f, 1.f);
+		S.bOverride_ColorGainHighlights = true; S.ColorGainHighlights = FVector4(1.02f, 1.f, 0.98f, 1.f);
+		S.bOverride_WhiteTemp = true; S.WhiteTemp = 6500.f;
+		S.bOverride_SceneFringeIntensity = true; S.SceneFringeIntensity = 0.f;
+		S.bOverride_FilmGrainIntensity = true; S.FilmGrainIntensity = 0.f;
+		S.bOverride_DepthOfFieldFocalDistance = true; S.DepthOfFieldFocalDistance = 0.f;
+		S.bOverride_MotionBlurAmount = true; S.MotionBlurAmount = 0.f;
+	}
+	SpawnClouds(W);
+	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel world look applied (v0.24 engine stack)"));
 }
 
 void SpawnClouds(UWorld* W)
 {
-	// big, puffy, flat-lit comic clouds: clusters of squashed spheres a few km up, out to 35 km. The ink pass outlines them.
+	// v0.24: delete leftover sphere-puff clouds and use the engine volumetric cloud.
 	if (!W || W->GetNetMode() == NM_DedicatedServer) return;
-	for (TActorIterator<AActor> It(W); It; ++It) if (It->Tags.Contains(TEXT("XeniaClouds"))) return;
-	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(W);
-	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
-	if (!Hub || !Hub->Sphere || !Hub->ColorMat) return;
-	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AActor* A = W->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SP);
-	if (!A) return;
-	A->Tags.Add(TEXT("XeniaClouds"));
-	USceneComponent* Root = NewObject<USceneComponent>(A); A->SetRootComponent(Root); Root->RegisterComponent();
-	UMaterialInstanceDynamic* White = UMaterialInstanceDynamic::Create(Hub->ColorMat, A);
-	White->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.97f, 0.97f, 1.f));
-	White->SetScalarParameterValue(TEXT("Glow"), 0.35f);
-	UMaterialInstanceDynamic* Belly = UMaterialInstanceDynamic::Create(Hub->ColorMat, A);
-	Belly->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.86f, 0.89f, 0.98f));
-	Belly->SetScalarParameterValue(TEXT("Glow"), 0.45f);
-	FRandomStream R(1407);
-	int32 Puffs = 0;
-	for (int32 c = 0; c < 56; ++c)
+	TArray<AActor*> KillPuffs;
+	for (TActorIterator<AActor> It(W); It; ++It)
 	{
-		const float Ang = R.FRandRange(0.f, 2.f * PI), Dist = FMath::Sqrt(R.FRandRange(0.06f, 1.f)) * 1600000.f;
-		const FVector2D XY(FMath::Cos(Ang) * Dist, FMath::Sin(Ang) * Dist);
-		const float Up = R.FRandRange(160000.f, 260000.f);
-		const FVector C(XY.X, XY.Y, (Pl ? Pl->SeaZ(XY.X, XY.Y) : 0.f) + Up);
-		const float Size = R.FRandRange(1.3f, 2.6f);
-		const float Yaw = R.FRandRange(0.f, 360.f);
-		const FQuat Q = FRotator(0, Yaw, 0).Quaternion();
-		// a wide flat belly, then a row of rounded heads on top
-		auto Puff = [&](const FVector& Off, const FVector& Scale, UMaterialInterface* M)
-		{
-			UStaticMeshComponent* P = NewObject<UStaticMeshComponent>(A);
-			P->SetupAttachment(Root); P->SetStaticMesh(Hub->Sphere); P->SetMaterial(0, M);
-			P->SetWorldLocation(C + Q.RotateVector(Off * Size)); P->SetWorldScale3D(Scale * Size);
-			P->SetCollisionEnabled(ECollisionEnabled::NoCollision); P->SetCastShadow(false); P->SetCanEverAffectNavigation(false);
-			P->RegisterComponent(); ++Puffs;
-		};
-		Puff(FVector(0, 0, 0), FVector(900.f, 420.f, 150.f), Belly);
-		const int32 Heads = R.RandRange(3, 6);
-		for (int32 h = 0; h < Heads; ++h)
-		{
-			const float X = (h - (Heads - 1) * 0.5f) * 26000.f + R.FRandRange(-6000.f, 6000.f);
-			const float S = R.FRandRange(260.f, 480.f) * (1.f - 0.35f * FMath::Abs(h - (Heads - 1) * 0.5f) / Heads);
-			Puff(FVector(X, R.FRandRange(-8000.f, 8000.f), S * 30.f), FVector(S, S * 0.9f, S * 0.75f), White);
-		}
+		if (!It->Tags.Contains(TEXT("XeniaClouds"))) continue;
+		if (!It->IsA(AVolumetricCloud::StaticClass())) KillPuffs.Add(*It);
 	}
-	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel clouds clusters=56 puffs=%d"), Puffs);
+	for (AActor* A : KillPuffs) if (A) A->Destroy();
+	if (TActorIterator<AVolumetricCloud> It(W); It) return;
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AVolumetricCloud* Cloud = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+	if (!Cloud) return;
+	Cloud->Tags.Add(TEXT("XeniaClouds"));
+	if (UVolumetricCloudComponent* C = Cloud->FindComponentByClass<UVolumetricCloudComponent>())
+	{
+		static const TCHAR* Paths[] = {
+			TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"),
+			TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud.m_SimpleVolumetricCloud"),
+			TEXT("/Engine/EngineMaterials/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")
+		};
+		for (const TCHAR* P : Paths)
+		{
+			if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, P, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{ C->SetMaterial(M); break; }
+		}
+		C->SetLayerBottomAltitude(4.f);
+		C->SetLayerHeight(8.f);
+	}
+	UE_LOG(LogXeniaFeel, Log, TEXT("XeniaFeel volumetric cloud spawned"));
 }
 
 void ApplyCameraPost(UCameraComponent* Cam)
 {
 	if (!Cam) return;
+	// v0.24: the world post-process volume owns the grade. The camera only applies the player's motion-blur setting.
 	FPostProcessSettings& P = Cam->PostProcessSettings;
-	P.bOverride_BloomIntensity = true; P.BloomIntensity = 0.85f;
-	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.38f;
-	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.07f, 1.07f, 1.07f, 1.f);
-	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(1.05f, 1.05f, 1.05f, 1.f);   // v0.14: bold comic colours
-	P.bOverride_ColorGainShadows = true; P.ColorGainShadows = FVector4(0.95f, 0.98f, 1.05f, 1.f);    // cool shadows
-	P.bOverride_ColorGainHighlights = true; P.ColorGainHighlights = FVector4(1.04f, 1.f, 0.95f, 1.f); // warm highlights
-	P.bOverride_WhiteTemp = true; P.WhiteTemp = 6200.f;
-	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.f;   // v0.11: clarity first: no chromatic aberration
-	P.bOverride_MotionBlurAmount = true; P.MotionBlurAmount = XeniaSettings::MotionAndShake() ? 0.4f : 0.f;
-	P.bOverride_FilmGrainIntensity = true; P.FilmGrainIntensity = 0.f;       // no film grain
-	P.bOverride_DepthOfFieldFocalDistance = true; P.DepthOfFieldFocalDistance = 0.f;   // no depth of field
-	P.bOverride_AmbientOcclusionIntensity = true; P.AmbientOcclusionIntensity = 0.65f;
+	P.bOverride_MotionBlurAmount = true; P.MotionBlurAmount = XeniaSettings::MotionAndShake() ? 0.35f : 0.f;
+	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.f;
+	P.bOverride_FilmGrainIntensity = true; P.FilmGrainIntensity = 0.f;
+	P.bOverride_DepthOfFieldFocalDistance = true; P.DepthOfFieldFocalDistance = 0.f;
 	Cam->PostProcessBlendWeight = 1.f;
 }
 

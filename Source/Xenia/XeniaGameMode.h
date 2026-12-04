@@ -30,6 +30,8 @@ public:
 	int32 HumanCount() const;
 	float RattlerScale() const;
 	bool GroundAt(const FVector2D& XY, FVector& Out) const;
+	bool FindSafeSpawn(FVector& OutLoc, float& OutYaw) const;   // v0.24: random safe land, not the landing
+	bool IsAutomatedTest() const;
 	bool bQuietTest = false;   // -XeniaGunTest runs without Rattlers
 	void ReportNoise(const FVector& Loc, float Radius, AActor* Source);
 	float TestArmor() const { return (bCampTest || bCaveTest || bBaseTest) ? 0.3f : 1.f; }   // -XeniaCampTest: the autopilot survives long enough to clear camps

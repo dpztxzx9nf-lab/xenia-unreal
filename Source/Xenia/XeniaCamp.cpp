@@ -169,10 +169,10 @@ void AXeniaCamp::Alert(AActor* Toward, const TCHAR* Why)
 
 void AXeniaCamp::HearNoise(const FVector& Loc, float Radius, AActor* Source)
 {
-	if (bCleared || bAlert) return;
+	if (bCleared) return;
 	if (XeniaCaves::Underground(GetWorld(), Loc) != Xenia::CampInCave(CampIndex)) return;   // rock between the layers swallows the sound
 	const float D = Xenia::CampInCave(CampIndex) ? FVector::Dist(Loc, GetActorLocation()) * 1.6f : FVector::Dist2D(Loc, GetActorLocation());   // rock muffles
-	if (D < Radius) Alert(Source, TEXT("gunfire"));
+	if (D < Radius) Alert(Source, TEXT("noise"));
 }
 
 void AXeniaCamp::OnMemberHurt(AXeniaRattler* R, AXeniaCharacter* By)

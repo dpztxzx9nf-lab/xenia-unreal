@@ -273,7 +273,11 @@ uint8 AXeniaVoxelField::GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z) 
 	uint8 M;
 	if (Z == 0) M = Bedrock;
 	else if (D.Shore[L] && Depth <= 2) M = Sand;
-	else if (Depth <= 1) M = Dirt;
+	else if (Depth <= 1)
+	{
+		const float WX = OX + (X + 0.5f) * CellCm, WY = OY + (Y + 0.5f) * CellCm;
+		M = XeniaWorld::GroundMat(WX, WY);
+	}
 	else M = Stone;
 	if (Z > 0 && Depth >= 2)
 	{
@@ -370,6 +374,8 @@ void AXeniaVoxelField::Generate()
 	SuperDirty.Init(1, NS * NS);
 	AppliedEdits = 0;
 	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox generated world cells=%dx%dx%d ore_cells=%d ms=%.0f"), SX, SY, SZ, OreCells.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
+	// v0.24: rebuild the sea against the real voxel ground now that SurfaceZ is ready
+	if (AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) Pl->RefreshWater();
 }
 
 bool AXeniaVoxelField::SolidC(int32 X, int32 Y, int32 Z) const
@@ -568,7 +574,7 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		}
 		const FVector Wp = P + GetActorLocation();
 		FLinearColor Col;
-		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.5f; C.G /= 1.5f; C.B /= 1.5f; return C; };
+		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.15f; C.G /= 1.18f; C.B /= 1.22f; return C; };   // v0.24: richer, less muddy ground
 		if (M == Dirt) { Col = XeniaWorld::Palette(Wp.X, Wp.Y); if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, MatCol(Stone) * 1.3f, 0.55f); }
 		else if (M == Sand) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Sand), 0.3f);
 		// v0.23 playtest: exposed ore read as neon cyan diamonds. Ore is a mineral vein in the rock: stone with a tint.
@@ -578,8 +584,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		if (Pl)
 		{
 			const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
-			if (Wp.Z < Sea - 30.f) { Col = Col * 0.55f; Col.A = 0.3f; }
-			else if (Wp.Z < Sea + 25.f) Col.A = 0.75f;   // only the real wet edge gets a sheen
+			if (Wp.Z < Sea - 30.f) { Col = Col * 0.78f; Col.A = 1.f; }   // v0.24: a visible seabed under real water, not a transparent hole
+			else if (Wp.Z < Sea + 25.f) { Col = FMath::Lerp(Col, FLinearColor(0.35f, 0.42f, 0.38f), 0.22f); Col.A = 0.85f; }   // wet shoreline
 		}
 		Slot = Verts.Add(P);
 		Norms.Add(Nn);
@@ -836,13 +842,13 @@ static void AddGroundPatch(const AXeniaVoxelField* F, FGroundBuild& B, int32 X0,
 			const float Dx = Hi(i + 1, j) - Hi(i - 1, j), Dy = Hi(i, j + 1) - Hi(i, j - 1);
 			const FVector Nn = FVector(-Dx / (2.f * Step * S), -Dy / (2.f * Step * S), 1.f).GetSafeNormal();
 			FLinearColor Col = XeniaWorld::Palette(Wp.X, Wp.Y);
-			if (Nn.Z < 0.55f) { FLinearColor St = XeniaMatter::Color(XeniaMatter::Stone); St.R /= 1.5f; St.G /= 1.5f; St.B /= 1.5f; Col = FMath::Lerp(Col, St * 1.3f, 0.55f); }
+			if (Nn.Z < 0.55f) { FLinearColor St = XeniaMatter::Color(XeniaMatter::Stone); St.R /= 1.15f; St.G /= 1.18f; St.B /= 1.22f; Col = FMath::Lerp(Col, St * 1.3f, 0.55f); }
 			Col.A = 1.f;
 			if (Pl)
 			{
 				const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
-				if (Wp.Z < Sea - 30.f) { Col = Col * 0.55f; Col.A = 0.3f; }
-				else if (Wp.Z < Sea + 25.f) Col.A = 0.75f;   // only the real wet edge gets a sheen
+				if (Wp.Z < Sea - 30.f) { Col = Col * 0.78f; Col.A = 1.f; }
+				else if (Wp.Z < Sea + 25.f) { Col = FMath::Lerp(Col, FLinearColor(0.35f, 0.42f, 0.38f), 0.22f); Col.A = 0.85f; }
 			}
 			B.V.Add(Wp - ActorLoc); B.N.Add(Nn); B.UV.Add(FVector2D(Wp.X / 400.f, Wp.Y / 400.f)); B.C.Add(Col);
 			B.Tn.Add(FProcMeshTangent(FVector::CrossProduct(Nn, FVector(0, 1, 0)).GetSafeNormal(), false));

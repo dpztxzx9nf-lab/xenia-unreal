@@ -147,6 +147,7 @@ void AXeniaPiece::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaPiece, Type);
 	DOREPLIFETIME(AXeniaPiece, bWorld);
+	DOREPLIFETIME(AXeniaPiece, bPlace);
 	DOREPLIFETIME(AXeniaPiece, CellX);
 	DOREPLIFETIME(AXeniaPiece, CellY);
 	DOREPLIFETIME(AXeniaPiece, Rot);
@@ -181,10 +182,28 @@ AXeniaPiece* AXeniaPiece::SpawnWorld(UWorld* W, uint8 Type, const FVector& At, f
 	return P;
 }
 
+AXeniaPiece* AXeniaPiece::SpawnPlace(UWorld* W, uint8 Type, const FVector& At, float Yaw)
+{
+	if (!W) return nullptr;
+	const FTransform Tr(FRotator(0, Yaw, 0), At);
+	AXeniaPiece* P = W->SpawnActorDeferred<AXeniaPiece>(AXeniaPiece::StaticClass(), Tr, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!P) return nullptr;
+	P->Type = Type;
+	P->bWorld = false;
+	P->bPlace = true;
+	P->bFree = true;
+	P->Level = 1;
+	P->bAlwaysRelevant = true;
+	P->SetCanBeDamaged(true);
+	UGameplayStatics::FinishSpawningActor(P, Tr);
+	return P;
+}
+
 float AXeniaPiece::TakeDamage(float Amount, FDamageEvent const& Ev, AController* Inst, AActor* Causer)
 {
 	if (!HasAuthority() || Amount <= 0.f || IsActorBeingDestroyed() || bWorld) return 0.f;
-	if ((Causer && (Causer->IsA<AXeniaCharacter>() || Causer->IsA<AXeniaPiece>())) || Cast<APlayerController>(Inst)) return 0.f;
+	// town pieces are real matter: players, fire and raids can break them. Plot pieces still ignore player guns.
+	if (!bPlace && ((Causer && (Causer->IsA<AXeniaCharacter>() || Causer->IsA<AXeniaPiece>())) || Cast<APlayerController>(Inst))) return 0.f;
 	if (HP < 0.f) HP = MaxHP();
 	// v0.22: how hard the material is (one matter table): wood chips faster than metal
 	Amount *= FMath::Clamp(FMath::Sqrt(160.f / FMath::Max(1.f, (float)XeniaMatter::HP(Mat()))), 0.6f, 1.4f);

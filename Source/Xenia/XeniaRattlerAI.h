@@ -141,10 +141,12 @@ public:
 	void Flee(float Seconds);
 	void SetFlanker(bool b);
 	void Alert(AActor* Toward);
+	void Investigate(const FVector& At);   // v0.24: walk to a heard noise, even with no one in sight
 	AActor* GetTargetActor() const;
 	FVector Home = FVector::ZeroVector;
 private:
 	TWeakObjectPtr<AActor> Forced;
-	float ForcedT = 0.f, FleeT = 0.f, ScanT = 0.f;
-	bool bFleeSet = false;
+	float ForcedT = 0.f, FleeT = 0.f, ScanT = 0.f, SearchT = 0.f;
+	FVector SearchAt = FVector::ZeroVector;
+	bool bFleeSet = false, bSearching = false;
 };
