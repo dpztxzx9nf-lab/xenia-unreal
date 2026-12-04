@@ -772,8 +772,26 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 	const int32 cx = C % NCX, cy = C / NCX;
 	const double LT0 = FPlatformTime::Seconds();
 	const int32 MeshedBefore = DbgMeshed; const int32 SkipBefore = DbgSkip, EmptyBefore = DbgEmpty; const double SkipMsBefore = DbgSkipMs, EmptyMsBefore = DbgEmptyMs;
+	// v0.23 perf: a column's mesh only exists around its surface (and its caves). Work out that cell-Z span once from this
+	// column and its neighbours, and only visit those vertical chunks (it used to test all 24, ~2 ms each).
+	int32 Lo = SZ, Hi = 0;
+	for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+	{
+		const int32 nx = cx + dx, ny = cy + dy;
+		if (nx < 0 || ny < 0 || nx >= NCX || ny >= NCY) continue;
+		const FColData& D = ColumnData(nx, ny);
+		Lo = FMath::Min(Lo, D.TopLo - 2); Hi = FMath::Max(Hi, D.TopHi + 2);
+		if (D.bCave) { Lo = FMath::Min(Lo, D.CaveLo - 3); Hi = FMath::Max(Hi, D.CaveHi + 3); }
+	}
+	const int32 CzA = FMath::Clamp(Lo / Chunk - 1, 0, NCZ - 1), CzB = FMath::Clamp(Hi / Chunk + 1, 0, NCZ - 1);
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
+		if (cz < CzA || cz > CzB)
+		{
+			const int32 Id = ChunkId(cx, cy, cz);
+			if (Id < 0 || (ChunkSlot.IsValidIndex(Id) && ChunkSlot[Id] >= 0) || ChunkMeshes.Contains(Id)) { /* edited or has a mesh: fall through */ }
+			else { DirtyChunks.Remove(Id); continue; }
+		}
 		RemeshChunk(cx, cy, cz);
 		DirtyChunks.Remove(ChunkId(cx, cy, cz));
 	}
