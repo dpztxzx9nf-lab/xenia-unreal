@@ -783,6 +783,7 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 		Lo = FMath::Min(Lo, D.TopLo - 2); Hi = FMath::Max(Hi, D.TopHi + 2);
 		if (D.bCave) { Lo = FMath::Min(Lo, D.CaveLo - 3); Hi = FMath::Max(Hi, D.CaveHi + 3); }
 	}
+	const double LT0b = FPlatformTime::Seconds();
 	const int32 CzA = FMath::Clamp(Lo / Chunk - 1, 0, NCZ - 1), CzB = FMath::Clamp(Hi / Chunk + 1, 0, NCZ - 1);
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
@@ -796,6 +797,7 @@ void AXeniaVoxelField::LoadColumn(int32 C)
 		DirtyChunks.Remove(ChunkId(cx, cy, cz));
 	}
 	const double LT1 = FPlatformTime::Seconds();
+	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoadSplit col=%d,%d span_ms=%.1f loop_ms=%.1f cz=%d..%d"), cx, cy, (LT0b - LT0) * 1000.0, (LT1 - LT0b) * 1000.0, CzA, CzB);
 	if (LT1 - LT0 > 0.008) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxLoad col=%d,%d ms=%.1f meshed=%d skipped=%d (%.1f ms) filled_empty=%d (%.1f ms)"), cx, cy, (LT1 - LT0) * 1000.0, DbgMeshed - MeshedBefore, DbgSkip - SkipBefore, DbgSkipMs - SkipMsBefore, DbgEmpty - EmptyBefore, DbgEmptyMs - EmptyMsBefore);
 	const int32 NT = (NCX + Tile - 1) / Tile;
 	const int32 T = (cx / Tile) + NT * (cy / Tile);
