@@ -57,9 +57,9 @@ void AXeniaWeather::BeginPlay()
 	if (HasAuthority()) Think(0.f);
 }
 
-void AXeniaWeather::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const
+void AXeniaWeather::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	Super::GetLifetimeReplicatedProps(Out);
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AXeniaWeather, Kind);
 	DOREPLIFETIME(AXeniaWeather, RainPct);
 	DOREPLIFETIME(AXeniaWeather, WindYaw);
@@ -84,7 +84,7 @@ void AXeniaWeather::Force(EXeniaSky K, float RainAmt)
 	else if (K == EXeniaSky::Rain) { WindKph = 22; }
 	else WindKph = 6;
 	SyncState();
-	UE_LOG(LogXeniaWeather, Log, TEXT("XeniaWeather force %s rain=%.2f wind=%d kph temp=%d"), XeniaWeather::Name(K), RainAmt(), (int32)WindKph, (int32)TempC);
+	UE_LOG(LogXeniaWeather, Log, TEXT("XeniaWeather force %s rain=%.2f wind=%d kph temp=%d"), XeniaWeather::Name(K), R, (int32)WindKph, (int32)TempC);
 }
 
 void AXeniaWeather::ClearForce() { bForced = false; FrontI = -1; Think(0.f); }

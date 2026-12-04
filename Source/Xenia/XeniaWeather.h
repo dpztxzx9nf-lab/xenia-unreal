@@ -28,7 +28,7 @@ public:
 	AXeniaWeather();
 	virtual void BeginPlay() override;
 	virtual void Tick(float Dt) override;
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out) const override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	UPROPERTY(Replicated) uint8 Kind = 0;
 	UPROPERTY(Replicated) uint8 RainPct = 0;
