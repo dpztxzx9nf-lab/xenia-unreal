@@ -1,4 +1,4 @@
-XENIA v0.24 - Unreal Engine 5.8 build
+XENIA v0.24.1 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -27,12 +27,16 @@ MAIN MENU
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
 
+NEW IN v0.24.1: YOUR CHARACTER IS BACK
+  Your character is back to the v0.23 look: the same body, colours,
+  animations, and the gun in your hand. The blocky v0.24 suit is gone.
+  Everything else from v0.24 stays.
+
 NEW IN v0.24: A REAL LOOK
   Lighting, sky, atmosphere, clouds and the grade are one Unreal stack now
   (Lumen, sky atmosphere, volumetric clouds), not a pile of old tricks.
   Water fills the real low ground, meets the shore flush, has depth, and
   has a proper view from underwater. The painted lagoon sheet is gone.
-  You look like a suit, not a black mannequin.
   The HUD is cleaner: mode and player count sit top-left, and the mid-screen
   coach banners are gone.
   Fake scenery is gone: the painted horizon ring, unreachable backdrop hills,
