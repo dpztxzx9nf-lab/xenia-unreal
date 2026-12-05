@@ -183,6 +183,7 @@ public:
 	UPROPERTY(Replicated) float Charge = 0.f;     // 0..1 while someone opens it
 	static constexpr float OpenTime = 6.f;
 	static constexpr float UseRange = 300.f;
+	static FVector HomeFor(const AXeniaCharacter* P);   // Step 2: your bedroll, else the town workshop (no landing any more)
 	TWeakObjectPtr<AXeniaCharacter> User;
 	float UserHealth = 0.f;
 	int32 Uses = 0;

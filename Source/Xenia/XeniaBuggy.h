@@ -38,6 +38,16 @@ public:
 	const TCHAR* CraftName() const { return IsDart() ? TEXT("Sea Dart") : (IsBoat() ? TEXT("Sea Skiff") : TEXT("Dune Buggy")); }
 	// a spot of open water (deeper than MinDepth) near XY, searching outward; false when there is none within 'Reach'
 	static bool WaterSpotNear(const UWorld* W, const FVector2D& XY, float MinDepth, float Reach, FVector& Out);
+	// Step 2: vehicles come from world rules (seeded): buggies on open, level, dry country; skiffs moored off real shores; darts out at sea
+	static void SpawnWorldVehicles(UWorld* W);
+	static int32 NumBuggies;
+	static int32 NumSkiffs;
+	static int32 NumDarts;
+	// a parked vehicle waits, frozen, until the ground under it has streamed in (else it would fall through the unbuilt world)
+	bool GroundReady() const;
+	bool bAwaitGround = false;
+	FTimerHandle GroundPoll;
+	void PollGround();
 
 	UPROPERTY(ReplicatedUsing = OnRep_Driver) TObjectPtr<class AXeniaCharacter> Driver;
 	UPROPERTY(Replicated) uint8 Paint = 0;

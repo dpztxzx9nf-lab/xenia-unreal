@@ -3,6 +3,10 @@
 #include "XeniaPlanet.h"
 #include "XeniaPhysics.h"
 #include "XeniaVoxels.h"
+#include "XeniaWorld.h"
+#include "XeniaPOI.h"
+#include "XeniaSites.h"
+#include "XeniaWorkshop.h"
 #include "ProceduralMeshComponent.h"
 #include "XeniaLoot.h"
 #include "XeniaTypes.h"
@@ -10,6 +14,7 @@
 #include "XeniaUpdate.h"
 #include "XeniaIcons.h"
 #include "XeniaBag.h"
+#include "XeniaGameMode.h"
 #include "Misc/Paths.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/StaticMeshComponent.h"
@@ -96,22 +101,52 @@ void AXeniaPlanetTest::Tick(float Dt)
 		const float Expect = (50000.f * 50000.f) / (2.f * AXeniaPlanet::RadiusCm);
 		Check(TEXT("curvature_sag"), Sag > 150.f && FMath::Abs(Sag - Expect) < 80.f,
 			FString::Printf(TEXT("sag=%.1f expect=%.1f z0=%.1f z500=%.1f"), Sag, Expect, Z0, Z1));
-		Check(TEXT("landing_dry"), Planet->WaterDepthAt(FVector(0, 0, 80)) < 1.f, FString::Printf(TEXT("depth=%.1f"), Planet->WaterDepthAt(FVector(0, 0, 80))));
-		const FVector Ruin = Planet->RuinLootAt();
-		// measured against the real floor (the baked slice terrain), not the planet basin under it
-		const float RuinDepth = Planet->SeaZ(Ruin.X, Ruin.Y) - Planet->FloorZ(Ruin.X, Ruin.Y);
-		Check(TEXT("ruin_offshore"), Ruin.Y < AXeniaPlanet::CoastY && RuinDepth > 150.f && Ruin.Z < Planet->SeaZ(Ruin.X, Ruin.Y),
-			FString::Printf(TEXT("at=%s water=%.0f cm"), *Ruin.ToCompactString(), RuinDepth));
-		Check(TEXT("coast_south"), AXeniaPlanet::CoastY < 0.f, FString::Printf(TEXT("coast_y=%.0f"), AXeniaPlanet::CoastY));
-		int32 LootN = 0;
-		for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It)
-			if (FVector::Dist2D(It->GetActorLocation(), Ruin) < 600.f) ++LootN;   // v0.23: a light case floats up over the ruin; still the ruin prize
-		Check(TEXT("ruin_loot"), LootN >= 1, FString::Printf(TEXT("drops=%d"), LootN));
-		// v0.23: the box-built pass and mesa shaft are gone; the pass is real, diggable ground now
+		const FVector Dry = Planet->DryLandNear(FVector2D::ZeroVector, 80.f);
+		Check(TEXT("landing_dry"), Planet->WaterDepthAt(Dry + FVector(0, 0, 80)) < 1.f, FString::Printf(TEXT("depth=%.1f"), Planet->WaterDepthAt(Dry + FVector(0, 0, 80))));
+		FVector DeepSpot = FVector::ZeroVector; float Deepest = 0.f;
+		for (float Yp = -200000.f; Yp <= 200000.f && Deepest < 250.f; Yp += 10000.f)
+			for (float Xp = -200000.f; Xp <= 200000.f && Deepest < 250.f; Xp += 10000.f)
+			{
+				const float Dp = Planet->SeaZ(Xp, Yp) - Planet->GroundZ(Xp, Yp);
+				if (Dp > Deepest) { Deepest = Dp; DeepSpot = FVector(Xp, Yp, Planet->GroundZ(Xp, Yp) + 60.f); }
+			}
+		Check(TEXT("procedural_water_exists"), Deepest > 150.f, FString::Printf(TEXT("at=%s depth=%.0f cm"), *DeepSpot.ToCompactString(), Deepest));
 		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());
-		const FVector2D PXY = AXeniaPlanet::PassXY();
-		Check(TEXT("pass_is_real_ground"), VF && VF->IsReady() && VF->SurfaceZ(PXY.X, PXY.Y) > -30000.f && (!Planet->PassMesh || Planet->PassMesh->GetNumSections() == 0),
-			FString::Printf(TEXT("z=%.0f"), VF ? VF->SurfaceZ(PXY.X, PXY.Y) : -1.f));
+		Check(TEXT("pass_is_real_ground"), VF && VF->IsReady() && VF->SurfaceZ(0.f, 0.f) > -30000.f,
+			FString::Printf(TEXT("z=%.0f"), VF ? VF->SurfaceZ(0.f, 0.f) : -1.f));
+		Check(TEXT("no_safe_zone"), !Xenia::SafeZoneOn() && !Xenia::InSafeZone(FVector::ZeroVector), TEXT(""));
+		{
+			// Step 2: places exist, but only where the world rules put them: never at the old fixed spots near the origin
+			int32 Places = 0, AtOldSpot = 0;
+			auto Note = [&](const AActor* A) { ++Places; if (FVector2D(A->GetActorLocation()).Size() < 12000.f) ++AtOldSpot; };
+			for (TActorIterator<AXeniaVault> It(GetWorld()); It; ++It) Note(*It);
+			for (TActorIterator<AXeniaSite> It(GetWorld()); It; ++It) Note(*It);
+			for (TActorIterator<AXeniaRuinKit> It(GetWorld()); It; ++It) Note(*It);
+			for (TActorIterator<AXeniaWorkshop> It(GetWorld()); It; ++It) Note(*It);
+			Check(TEXT("pois_from_world_rules"), Places >= 3 + 1 + 4 + 2 && AtOldSpot == 0, FString::Printf(TEXT("places=%d at_old_spots=%d"), Places, AtOldSpot));
+		}
+		if (VF && VF->IsReady())
+		{
+			TSet<uint8> Biomes;
+			for (float y = -400000.f; y <= 400000.f; y += 80000.f)
+				for (float x = -400000.f; x <= 400000.f; x += 80000.f)
+					Biomes.Add((uint8)XeniaWorld::BiomeAt(x, y));
+			Check(TEXT("procedural_biomes_diverse"), Biomes.Num() >= 4, FString::Printf(TEXT("biomes=%d"), Biomes.Num()));
+			int32 CaveAir = 0, DeepOres = 0;
+			for (int32 dx = -120; dx <= 120 && (CaveAir == 0 || DeepOres == 0); dx += 6)
+				for (int32 dy = -120; dy <= 120 && (CaveAir == 0 || DeepOres == 0); dy += 6)
+				{
+					const float WX = dx * (float)AXeniaVoxelField::CellCm, WY = dy * (float)AXeniaVoxelField::CellCm;
+					const float Surf = VF->SurfaceZ(WX, WY);
+					for (float D = 600.f; D <= 2600.f; D += 160.f)
+					{
+						const uint8 M = VF->AtWorld(FVector(WX, WY, Surf - D));
+						if (M == AXeniaVoxelField::Air) ++CaveAir;
+						if (AXeniaVoxelField::OreTierOfVoxel(M) >= 1) ++DeepOres;
+					}
+				}
+			Check(TEXT("procedural_3d_caves_and_ore"), CaveAir > 0 && DeepOres > 0, FString::Printf(TEXT("cave_air=%d deep_ores=%d"), CaveAir, DeepOres));
+		}
 		const FVector G0 = XeniaPhysics::GravityDir(GetWorld(), FVector(0, 0, 100));
 		Check(TEXT("planet_gravity_dir"), G0.Z < -0.99f && G0.Size() > 0.99f,
 			FString::Printf(TEXT("dir=%s"), *G0.ToCompactString()));
@@ -132,17 +167,44 @@ void AXeniaPlanetTest::Tick(float Dt)
 			Check(TEXT("materials_sink_float"), XP::Props(XP::PM_Stone).Density > 1.f && XP::Props(XP::PM_Metal).Density > 7.f && XP::Props(XP::PM_Wood).Density < 1.f
 				&& Chunk->Mesh->GetLinearDamping() < 0.05f, FString::Printf(TEXT("damp=%.2f"), Chunk->Mesh->GetLinearDamping()));
 		}
-		AXeniaDebris::SpawnChunk(GetWorld(), Planet->RuinLootAt() + FVector(0, 0, 60), AXeniaVoxelField::Stone, FVector::ZeroVector);
-		// walk into the shallows, then the ruin, to check wade and swim
-		// find the nearest wading water south of the landing site on the real floor (knee to waist deep)
+		AXeniaDebris::SpawnChunk(GetWorld(), DeepSpot, AXeniaVoxelField::Stone, FVector::ZeroVector);
+		// a fresh start is a short walk from water: ask the spawn finder for a few spots and look around each with our own
+		// fine scan for knee-to-waist deep water within 300 m. The wade checks below use the nearest one found.
 		FVector Beach = FVector::ZeroVector; float BestD = 1e9f;
-		for (float Yp = AXeniaPlanet::CoastY; Yp >= -10000.f; Yp -= 250.f)
-			for (float Xp = -10000.f; Xp <= 10000.f; Xp += 250.f)
+		{
+			AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
+			int32 Spawns = 0, Wet = 0; FString DrySpawns;
+			for (int32 s = 0; s < 5; ++s)
 			{
-				const float F = Planet->FloorZ(Xp, Yp), Dp = Planet->SeaZ(Xp, Yp) - F;
-				if (Dp > 30.f && Dp < 90.f && FVector2D(Xp, Yp).Size() < BestD) { BestD = FVector2D(Xp, Yp).Size(); Beach = FVector(Xp, Yp, F); }
+				FVector L; float Yaw = 0.f;
+				if (!GM || !GM->FindSafeSpawn(L, Yaw)) continue;
+				++Spawns;
+				float D = 1e9f; FVector B = FVector::ZeroVector;
+				for (float Yp = -30000.f; Yp <= 30000.f; Yp += 300.f)
+					for (float Xp = -30000.f; Xp <= 30000.f; Xp += 300.f)
+					{
+						const float X = L.X + Xp, Y = L.Y + Yp, R2 = Xp * Xp + Yp * Yp;
+						if (R2 > 30000.f * 30000.f || R2 >= D * D || !Planet->ColumnHasWater(X, Y)) continue;
+						const float F = Planet->GroundZ(X, Y), Dp = Planet->SeaZ(X, Y) - F;
+						if (Dp > 30.f && Dp < 90.f) { D = FMath::Sqrt(R2); B = FVector(X, Y, F); }
+					}
+				if (D < 1e9f) { ++Wet; if (D < BestD) { BestD = D; Beach = B; } }
+				else DrySpawns += FString::Printf(TEXT(" %s"), *L.ToCompactString());
 			}
-		Check(TEXT("wading_shore_near"), BestD < 9000.f, FString::Printf(TEXT("dist=%.0f m at=%s"), BestD / 100.f, *Beach.ToCompactString()));
+			Check(TEXT("spawn_near_wading_water"), Spawns == 5 && Wet == Spawns,
+				FString::Printf(TEXT("spawns=%d with_water=%d nearest=%.0f m dry:%s"), Spawns, Wet, BestD < 1e9f ? BestD / 100.f : -1.f, *DrySpawns));
+		}
+		auto ScanShore = [&](float Half, float Stp)
+		{
+			for (float Yp = -Half; Yp <= Half; Yp += Stp)
+				for (float Xp = -Half; Xp <= Half; Xp += Stp)
+				{
+					const float F = Planet->GroundZ(Xp, Yp), Dp = Planet->SeaZ(Xp, Yp) - F;
+					if (Dp > 30.f && Dp < 90.f && FVector2D(Xp, Yp).Size() < BestD) { BestD = FVector2D(Xp, Yp).Size(); Beach = FVector(Xp, Yp, F); }
+				}
+		};
+		if (BestD >= 1e9f) ScanShore(200000.f, 4000.f);
+		if (AXeniaVoxelField* BeachVF = AXeniaVoxelField::Get(GetWorld())) BeachVF->EnsureLoadedAround(Beach, 3000.f);   // the fine ground (not the far tile) is under us when we land
 		const bool bTp = P->TeleportTo(Beach + FVector(0, 0, 100.f), FRotator::ZeroRotator, false, true);
 		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaPlanetTest beach tp=%d to=%s at=%s"), bTp, *Beach.ToCompactString(), *P->GetActorLocation().ToCompactString());
 		Wait = 0.4f;
@@ -164,7 +226,10 @@ void AXeniaPlanetTest::Tick(float Dt)
 		Check(TEXT("wading"), P->bWading || (!P->bSwimming && Planet && Planet->WaterDepthAt(P->GetActorLocation() - FVector(0, 0, 90)) > 1.f),
 			FString::Printf(TEXT("wade=%d swim=%d depth=%.1f mode=%d"), P->bWading ? 1 : 0, P->bSwimming ? 1 : 0,
 				Planet ? Planet->WaterDepthAt(P->GetActorLocation() - FVector(0, 0, 90)) : -1.f, (int32)P->GetCharacterMovement()->MovementMode));
-		const FVector Deep = Planet->RuinLootAt() + FVector(0, 0, 80.f);
+		FVector Deep = FVector::ZeroVector;
+		for (float Yp = -200000.f; Yp <= 200000.f; Yp += 10000.f)
+			for (float Xp = -200000.f; Xp <= 200000.f; Xp += 10000.f)
+				if (Planet->SeaZ(Xp, Yp) - Planet->GroundZ(Xp, Yp) > 250.f) { Deep = FVector(Xp, Yp, Planet->SeaZ(Xp, Yp) - 100.f); break; }
 		const bool bTp = P->TeleportTo(Deep, FRotator::ZeroRotator, false, true);
 		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaPlanetTest deep tp=%d to=%s at=%s"), bTp, *Deep.ToCompactString(), *P->GetActorLocation().ToCompactString());
 		Wait = 0.5f;

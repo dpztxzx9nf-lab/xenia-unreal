@@ -8,6 +8,7 @@
 #include "XeniaTypes.h"
 #include "XeniaUpdate.h"
 #include "XeniaWorld.h"
+#include "XeniaVoxels.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/HUD.h"
@@ -62,7 +63,7 @@ namespace
 		L.Add({ 1, FVector(0, 900.f, 0), 25.f, { {0, 1400.f, 0, nullptr}, {0, 2050.f, 0, TEXT("town_clinic")} }, TEXT("town_clinic_loot_picked_up") });
 		L.Add({ 1, FVector(-900.f, 300.f, 0), 25.f, { {-1700.f, 150.f, 0, nullptr}, {-2300.f, 440.f, 0, TEXT("town_garage")} }, TEXT("town_garage_loot_picked_up") });
 		L.Add({ 1, FVector(800.f, -1740.f, 0), 25.f, { {1500.f, -1740.f, 0, nullptr}, {2000.f, -1600.f, 0, TEXT("town_diner")} }, TEXT("town_diner_loot_picked_up") });
-		L.Add({ 1, FVector(-600.f, -1100.f, 0), 25.f, { {-600.f, -1600.f, 0, nullptr}, {-600.f, -1950.f, 0, TEXT("town_office")} }, TEXT("town_office_loot_picked_up") });
+		L.Add({ 1, FVector(-600.f, -1100.f, 0), 25.f, { {-600.f, -1600.f, 0, nullptr}, {-600.f, -2010.f, 0, TEXT("town_office")} }, TEXT("town_office_loot_picked_up") });
 		L.Add({ 1, FVector(2500.f, -900.f, 0), 50.f, { {2500.f, 0, 270.f, nullptr}, {2500.f, 1500.f, 685.f, TEXT("town_tower_ramp")}, {2300.f, 1620.f, 700.f, TEXT("town_tower_deck")} }, TEXT("town_tower_loot_picked_up") });
 		return L;
 	}
@@ -129,13 +130,28 @@ void AXeniaPlacesTest::Tick(float Dt)
 		Check(TEXT("three_sites_exist"), S[0] && S[1] && S[2], FString::Printf(TEXT("marigold=%d town=%d spire=%d"), S[0] != nullptr, S[1] != nullptr, S[2] != nullptr));
 		if (!S[0] || !S[1] || !S[2]) { Step = 1000; return; }
 		Check(TEXT("sites_have_names_and_blurbs"), FCString::Strlen(AXeniaSite::KindName(0)) > 3 && FCString::Strlen(AXeniaSite::KindBlurb(2)) > 30, AXeniaSite::KindName(0));
-		const float Spire = FVector2D(S[2]->GetActorLocation()).Size(), Town = FVector2D(S[1]->GetActorLocation() - FVector(XeniaWorld::Site(1).Center, 0.f)).Size();
-		Check(TEXT("spire_is_near_the_landing"), Spire > Xenia::SafeZoneRadius + 1500.f && Spire < 30000.f, FString::Printf(TEXT("dist_m=%.0f"), Spire / 100.f));
-		Check(TEXT("town_is_in_the_ash_dunes"), Town < 40000.f && FVector2D(S[1]->GetActorLocation()).Size() > 100000.f, FString::Printf(TEXT("from_region_centre_m=%.0f"), Town / 100.f));
+		// Step 2: no landing to measure from: the spire stands on high ground (above most of the land) and the wreck lies off a real beach
+		const FVector Sp = S[2]->GetActorLocation();
+		int32 Land = 0, Lower = 0;
+		for (int32 k = 0; k < 400; ++k)
+		{
+			const float A = k * 2.39996f, Rad = FMath::Sqrt((k + 0.5f) / 400.f) * XeniaWorld::WorldHalf * 0.85f;
+			const float X = FMath::Cos(A) * Rad, Y = FMath::Sin(A) * Rad, Z = Pl->LandZ(X, Y);
+			if (Z < Pl->SeaZ(X, Y) + 150.f) continue;
+			++Land; if (Z < Sp.Z) ++Lower;
+		}
+		Check(TEXT("spire_on_high_ground"), Land > 0 && Lower >= Land * 0.75f, FString::Printf(TEXT("higher_than=%d/%d of the land"), Lower, Land));
 		const FVector M = S[0]->GetActorLocation();
 		const float Depth = Pl->SeaZ(M.X, M.Y) - (M.Z - S[0]->FootDepth);
 		Check(TEXT("marigold_sits_in_the_sea"), FMath::Abs(M.Z - Pl->SeaZ(M.X, M.Y)) < 5.f && S[0]->FootDepth > 150.f && S[0]->FootDepth < 1600.f, FString::Printf(TEXT("keel_depth=%.0f foot=%.0f"), Depth, S[0]->FootDepth));
-		Check(TEXT("marigold_is_south_of_the_landing"), M.Y < -6000.f && M.Y > -30000.f, FString::Printf(TEXT("at=%s"), *M.ToCompactString()));
+		float Beach = 1e9f;
+		for (float Rr = 1000.f; Rr <= 9000.f && Beach > 1e8f; Rr += 500.f)
+			for (int32 d = 0; d < 24; ++d)
+			{
+				const FVector2D Q = FVector2D(M) + FVector2D(FMath::Cos(d * PI / 12.f), FMath::Sin(d * PI / 12.f)) * Rr;
+				if (Pl->LandZ(Q.X, Q.Y) > Pl->SeaZ(Q.X, Q.Y) + 60.f) { Beach = Rr; break; }
+			}
+		Check(TEXT("marigold_lies_off_a_beach"), Beach < 9000.f, FString::Printf(TEXT("beach_m=%.0f at=%s"), Beach / 100.f, *M.ToCompactString()));
 		for (int32 k = 0; k < 3; ++k) Check(k == 0 ? TEXT("marigold_built") : (k == 1 ? TEXT("town_built") : TEXT("spire_built")), S[k]->NumBoxes > 40, FString::Printf(TEXT("boxes=%d foot=%.0f"), S[k]->NumBoxes, S[k]->FootDepth));
 		Check(TEXT("each_site_has_its_own_loot"), S[0]->LootCount() >= 5 && S[1]->LootCount() >= 12 && S[2]->LootCount() >= 5, FString::Printf(TEXT("marigold=%d town=%d spire=%d"), S[0]->LootCount(), S[1]->LootCount(), S[2]->LootCount()));
 		bool bFar = true; for (int32 a = 0; a < 3; ++a) for (int32 b = a + 1; b < 3; ++b) bFar &= FVector::Dist(S[a]->GetActorLocation(), S[b]->GetActorLocation()) > 6000.f;
@@ -153,6 +169,7 @@ void AXeniaPlacesTest::Tick(float Dt)
 		if (!S) { Check(TEXT("leg_site"), false, FString::Printf(TEXT("leg=%d"), Leg)); Step = 1000; return; }
 		FVector Start = S->GetActorTransform().TransformPosition(FVector(G.Start.X, G.Start.Y, 0));
 		Start.Z = S->GetActorLocation().Z + G.Start.Z + (G.Kind == 0 ? 60.f : 140.f);
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(Start, 6000.f);   // the places are far off: bring their ground in first
 		P->TeleportTo(Start, FRotator::ZeroRotator, false, true);
 		P->GetCharacterMovement()->Velocity = FVector::ZeroVector;
 		LootBefore = S->LootCount(); Wp = 0; LegT = 0.f; StuckT = 0.f; LastP = Start; JumpT = 0.f;
@@ -234,6 +251,7 @@ void AXeniaPlacesTest::Tick(float Dt)
 		if (!S) return;
 		const FTransform T0 = S->GetActorTransform();
 		P->SetActorHiddenInGame(true);
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(T0.TransformPosition(AtLocal), 3000.f);
 		P->TeleportTo(T0.TransformPosition(AtLocal) + FVector(0, 0, 3000.f), FRotator::ZeroRotator, false, true);
 		SetCam(T0.TransformPosition(FromLocal), T0.TransformPosition(AtLocal), Fov);
 	};

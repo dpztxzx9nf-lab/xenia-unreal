@@ -48,7 +48,24 @@ void AXeniaWorldTest::CollectWaterPlaces()
 		Places.Add(At);
 		PlaceNames.Add(Name);
 	};
-	Add(Pl->RuinLootAt(), TEXT("sunken ruin"));
+	FVector DeepSpot = FVector::ZeroVector; float DeepMax = 0.f;
+	for (float y = -200000.f; y <= 200000.f; y += 10000.f)
+		for (float x = -200000.f; x <= 200000.f; x += 10000.f)
+		{
+			const float Dp = Pl->SeaZ(x, y) - Pl->GroundZ(x, y);
+			if (Dp > DeepMax) { DeepMax = Dp; DeepSpot = FVector(x, y, Pl->GroundZ(x, y) + 60.f); }
+		}
+	if (DeepMax > 150.f) Add(DeepSpot, TEXT("procedural ocean"));
+	// a second, separate body of water: the deepest spot at least 500 m from the first
+	FVector Deep2 = FVector::ZeroVector; float Deep2Max = 0.f;
+	for (float y = -200000.f; y <= 200000.f; y += 10000.f)
+		for (float x = -200000.f; x <= 200000.f; x += 10000.f)
+		{
+			if (DeepMax > 150.f && FVector2D::Distance(FVector2D(x, y), FVector2D(DeepSpot)) < 50000.f) continue;
+			const float Dp = Pl->SeaZ(x, y) - Pl->GroundZ(x, y);
+			if (Dp > Deep2Max) { Deep2Max = Dp; Deep2 = FVector(x, y, Pl->GroundZ(x, y) + 60.f); }
+		}
+	if (Deep2Max > 150.f) Add(Deep2, TEXT("second sea"));
 	for (TActorIterator<AXeniaSite> It(W); It; ++It)
 	{
 		const FVector At = It->GetActorLocation();
@@ -120,14 +137,14 @@ void AXeniaWorldTest::Tick(float Dt)
 		for (int32 i = 0; i < Places.Num(); ++i)
 			XENIA_TLOG(LogXeniaTest21, Log, TEXT("XeniaWorldTest place[%d]=%s at=%s depth=%.0f"), i, *PlaceNames[i], *Places[i].ToCompactString(), Pl ? Pl->WaterDepthAt(Places[i]) : -1.f);
 		// open water beside the sunken ruin: must swim, then rise toward the surface
-		if (Pl)
+		if (Pl && Places.Num() > 0)
 		{
-			const FVector Ruin = Pl->RuinLootAt();
-			const FVector Open = Ruin + FVector(900.f, 0.f, 0.f);
+			const FVector Open = Places[0];
 			const float Sea = Pl->SeaZ(Open.X, Open.Y);
-			P->TeleportTo(FVector(Open.X, Open.Y, Sea - 250.f), FRotator::ZeroRotator, false, true);
+			const float DeepZ = FMath::Max(Pl->GroundZ(Open.X, Open.Y) + 120.f, Sea - 380.f);
+			P->TeleportTo(FVector(Open.X, Open.Y, DeepZ), FRotator::ZeroRotator, false, true);
 		}
-		Step = 1; Wait = 0.5f; return;
+		Step = 1; Wait = 0.25f; return;
 	}
 	if (Step == 1)
 	{
@@ -157,7 +174,7 @@ void AXeniaWorldTest::Tick(float Dt)
 				VF ? (int32)VF->AtWorld(FVector(At.X, At.Y, (VF ? VF->SurfaceZ(At.X, At.Y) : 0.f) - 100.f)) : -1);
 		}
 		// into the sunken ruin itself
-		if (Pl) P->TeleportTo(Pl->RuinLootAt() + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
+		if (Pl && Places.Num() > 0) P->TeleportTo(Places[0] + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		Step = 5; Wait = 0.5f; return;
 	}
 	if (Step == 5)
@@ -221,15 +238,37 @@ void AXeniaWorldTest::Tick(float Dt)
 		// walk out: a wading shelf, then dry land at the landing
 		if (Pl)
 		{
+			// a wading shelf near the landing (fine search, as before), else the nearest one anywhere so the exit steps still run
+			// a wading shelf is a thin band along a shore, so a coarse grid steps right over it: find where sea meets land
+			// on a coarse grid, then walk that edge in 40 cm steps for water 30-90 cm deep (nearest to the player first)
 			FVector Beach = FVector::ZeroVector; float Best = 1e9f;
-			for (float Yp = AXeniaPlanet::CoastY; Yp >= -8000.f; Yp -= 300.f)
-				for (float Xp = -8000.f; Xp <= 8000.f; Xp += 300.f)
+			const FVector2D From(P->GetActorLocation());
+			auto Depth = [&](float X, float Y) { return Pl->SeaZ(X, Y) - Pl->GroundZ(X, Y); };
+			const float Half = 200000.f, Stp = 2000.f;
+			int32 Shores = 0;
+			for (float Yp = -Half; Yp <= Half; Yp += Stp)
+				for (float Xp = -Half; Xp <= Half; Xp += Stp)
 				{
-					const float F = Pl->FloorZ(Xp, Yp), Dp = Pl->SeaZ(Xp, Yp) - F;
-					if (Dp > 30.f && Dp < 90.f && FVector2D(Xp, Yp).Size() < Best) { Best = FVector2D(Xp, Yp).Size(); Beach = FVector(Xp, Yp, F + 100.f); }
+					if (Depth(Xp, Yp) <= 0.f) continue;
+					for (const FVector2D& Dir : { FVector2D(1, 0), FVector2D(0, 1), FVector2D(-1, 0), FVector2D(0, -1) })
+					{
+						const FVector2D A(Xp, Yp), B = A + Dir * Stp;
+						if (Depth(B.X, B.Y) > 0.f) continue;
+						++Shores;
+						for (float t = 0.f; t <= Stp; t += 40.f)
+						{
+							const FVector2D Q = A + Dir * t;
+							const float Dp = Depth(Q.X, Q.Y), D = FVector2D::Distance(Q, From);
+							if (Dp > 30.f && Dp < 90.f && D < Best) { Best = D; Beach = FVector(Q.X, Q.Y, Pl->GroundZ(Q.X, Q.Y) + 100.f); }
+						}
+					}
 				}
-			Check(TEXT("exit_beach_found"), Best < 12000.f, FString::Printf(TEXT("dist=%.0f"), Best));
-			if (Best < 12000.f) P->TeleportTo(Beach, FRotator::ZeroRotator, false, true);
+			Check(TEXT("exit_beach_found"), Best < 1e9f, FString::Printf(TEXT("dist=%.0f shores=%d"), Best, Shores));
+			if (Best < 1e9f)
+			{
+				if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld())) VF->EnsureLoadedAround(Beach, 3000.f);
+				P->TeleportTo(Beach, FRotator::ZeroRotator, false, true);
+			}
 		}
 		Step = 21; Wait = 0.5f; return;
 	}
@@ -238,7 +277,12 @@ void AXeniaWorldTest::Tick(float Dt)
 		Check(TEXT("exit_to_wading"), P->bWading || !P->bSwimming,
 			FString::Printf(TEXT("wade=%d swim=%d mode=%d"), P->bWading ? 1 : 0, P->bSwimming ? 1 : 0,
 				P->GetCharacterMovement() ? (int32)P->GetCharacterMovement()->MovementMode : -1));
-		P->TeleportTo(FVector(0, 0, 200.f), FRotator::ZeroRotator, false, true);
+		if (Pl)
+		{
+			const FVector Dry = Pl->DryLandNear(FVector2D(0, 0), 60.f) + FVector(0, 0, 120.f);
+			if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld())) VF->EnsureLoadedAround(Dry, 3000.f);
+			P->TeleportTo(Dry, FRotator::ZeroRotator, false, true);
+		}
 		Step = 22; Wait = 0.4f; return;
 	}
 	if (Step == 22)
@@ -264,7 +308,7 @@ void AXeniaWorldTest::Tick(float Dt)
 		{
 			FTransform Tr; C->GetInstanceTransform(i, Tr, true);
 			const float D = Tr.GetLocation().SizeSquared2D();
-			if (D < Best && Tr.GetScale3D().X < 1.6f) { Best = D; ObjI = i; ObjAt = Tr.GetLocation(); }
+			if (D < Best && Tr.GetScale3D().X < 1.6f && !O->IsGone(C, i)) { Best = D; ObjI = i; ObjAt = Tr.GetLocation(); }   // not one an earlier run broke (it regrows later)
 		}
 		ObjC = C;
 		Check(TEXT("rock_found"), C && ObjI >= 0, FString::Printf(TEXT("idx=%d at=%s"), ObjI, *ObjAt.ToCompactString()));
@@ -330,14 +374,15 @@ void AXeniaWorldTest::Tick(float Dt)
 		}
 		Check(TEXT("plants_trees_reeds_break"), Ok == 3, D);
 		UInstancedStaticMeshComponent* Wall = O ? O->FindSet(XeniaObj::K_Stone, 10) : nullptr;
+		const int32 TargetIdx = 0;
 		int32 Broke = 0, Hits = 0; float Hp0 = -1.f, Hp1 = -1.f;
-		if (Wall)
+		if (Wall && Wall->GetInstanceCount() > TargetIdx)
 		{
-			FTransform Tr; Wall->GetInstanceTransform(0, Tr, true);
+			FTransform Tr; Wall->GetInstanceTransform(TargetIdx, Tr, true);
 			const int32 Gone0 = O->NumGone();
-			Hp0 = O->HpOf(Wall, 0);
-			for (int32 k = 0; k < 40 && !O->IsGone(Wall, 0); ++k) Hits += XeniaObj::Radial(GetWorld(), Tr.GetLocation(), 500.f, 400.f, P);
-			Hp1 = O->HpOf(Wall, 0);
+			Hp0 = O->HpOf(Wall, TargetIdx);
+			for (int32 k = 0; k < 40 && !O->IsGone(Wall, TargetIdx); ++k) Hits += XeniaObj::Radial(GetWorld(), Tr.GetLocation(), 500.f, 400.f, P);
+			Hp1 = O->HpOf(Wall, TargetIdx);
 			Broke = O->NumGone() - Gone0;
 		}
 		Check(TEXT("blast_breaks_walls"), Broke >= 1, FString::Printf(TEXT("walls_broken=%d hits=%d hp %.0f->%.0f set=%s"), Broke, Hits, Hp0, Hp1, Wall ? *Wall->GetName() : TEXT("none")));
@@ -360,16 +405,37 @@ void AXeniaWorldTest::Tick(float Dt)
 		const AXeniaPlanet* Pz = AXeniaPlanet::Get(GetWorld());
 		if (!Pz) { Step = 1000; return; }
 		FVector Land = Pz->DryLandNear(FVector2D(6000.f, 6000.f), 100.f);
+		float BestSlope = 1e9f;
+		for (int32 a = 0; a < 16; ++a)
 		{
-			// the real ground (the landing basin is a sculpted mesh, not the analytic height)
+			const float Ang = a * PI * 0.125f;
+			const float R = 4000.f + (a % 4) * 3000.f;
+			const float Tx = FMath::Cos(Ang) * R, Ty = FMath::Sin(Ang) * R;
+			const float Gz = Pz->GroundZ(Tx, Ty);
+			if (Gz < Pz->SeaZ(Tx, Ty) + 120.f) continue;
+			const float Sl = FMath::Max(FMath::Abs(Pz->GroundZ(Tx + 150.f, Ty) - Pz->GroundZ(Tx - 150.f, Ty)),
+				FMath::Abs(Pz->GroundZ(Tx, Ty + 150.f) - Pz->GroundZ(Tx, Ty - 150.f)));
+			if (Sl < BestSlope) { BestSlope = Sl; Land = FVector(Tx, Ty, Gz); }
+		}
+		if (AXeniaVoxelField* Vf = AXeniaVoxelField::Get(GetWorld())) Vf->EnsureLoadedAround(Land, 3500.f);
+		{
 			FHitResult GH; FCollisionQueryParams GQ(TEXT("V21LootGround"), false, P);
+			GQ.AddIgnoredActor(Pz);
 			if (GetWorld()->LineTraceSingleByChannel(GH, Land + FVector(0, 0, 8000.f), Land - FVector(0, 0, 8000.f), ECC_WorldStatic, GQ)) Land = GH.ImpactPoint;
 		}
-		const FVector SeaAt(0.f, -150000.f, Pz->SeaZ(0.f, -150000.f));
+		FVector SeaAt = Places.Num() ? FVector(Places[0].X, Places[0].Y, Pz->SeaZ(Places[0].X, Places[0].Y)) : FVector(0.f, -150000.f, Pz->SeaZ(0.f, -150000.f));
+		if (AXeniaVoxelField* Vf = AXeniaVoxelField::Get(GetWorld())) Vf->EnsureLoadedAround(SeaAt, 2500.f);
 		LootGround = Land;
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		LootA = GetWorld()->SpawnActor<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), Land + FVector(0, 0, 400.f), FRotator::ZeroRotator, SP);
 		LootB = GetWorld()->SpawnActor<AXeniaLootDrop>(AXeniaLootDrop::StaticClass(), SeaAt + FVector(0, 0, 300.f), FRotator::ZeroRotator, SP);
+		bool bHasBuggy = false;
+		for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It) { bHasBuggy = true; break; }
+		if (!bHasBuggy)
+		{
+			if (AXeniaBuggy* B = GetWorld()->SpawnActor<AXeniaBuggy>(AXeniaBuggy::StaticClass(), Land + FVector(450.f, 0.f, 120.f), FRotator::ZeroRotator, SP))
+				B->Tags.Add(TEXT("V21TestTempBuggy"));
+		}
 		Step = 35; Wait = 5.f; return;
 	}
 	if (Step == 35)
@@ -381,6 +447,7 @@ void AXeniaWorldTest::Tick(float Dt)
 		if (A)
 		{
 			FHitResult GH; FCollisionQueryParams GQ(TEXT("V21Loot"), false, A);
+			if (Pz) GQ.AddIgnoredActor(Pz);
 			const FVector L = A->GetActorLocation();
 			if (GetWorld()->LineTraceSingleByChannel(GH, L + FVector(0, 0, 200.f), L - FVector(0, 0, 3000.f), ECC_WorldStatic, GQ)) Gap = L.Z - GH.ImpactPoint.Z;
 		}
@@ -414,6 +481,8 @@ void AXeniaWorldTest::Tick(float Dt)
 		AXeniaLootDrop* A = Cast<AXeniaLootDrop>(LootA.Get());
 		Check(TEXT("loot_pickup_from_overlap"), !IsValid(A), FString::Printf(TEXT("loot_still=%s"), *GetNameSafe(A)));
 		if (IsValid(A)) A->Destroy();
+		for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It)
+			if (It->ActorHasTag(TEXT("V21TestTempBuggy"))) It->Destroy();
 		Step = 1000; return;
 	}
 	if (Step == 1000)

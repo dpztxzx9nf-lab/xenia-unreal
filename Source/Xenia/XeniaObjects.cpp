@@ -138,6 +138,12 @@ int32 UXeniaObjects::SetOf(const UInstancedStaticMeshComponent* C) const
 	return F ? *F : INDEX_NONE;
 }
 
+int32 UXeniaObjects::KindOf(const UInstancedStaticMeshComponent* C) const
+{
+	const FSet* S = Sets.Find(SetOf(C));
+	return S ? (int32)S->Kind : -1;
+}
+
 int32 UXeniaObjects::NumInstances() const
 {
 	int32 N = 0;
@@ -294,6 +300,8 @@ bool UXeniaObjects::Damage(UInstancedStaticMeshComponent* C, int32 Index, float 
 	}
 	if (St->MaxHp <= 0.f) { St->MaxHp = MaxHpFor(*S, Index); St->Hp = FMath::Min(St->Hp, St->MaxHp); }
 	if (St->bGone) return true;
+	// Step 3: a tool only breaks what it is hard enough for (bare hands pull plants and branches; rock needs a Plasma Tool, harder rock a higher Mk)
+	if (bTool && By && XeniaMatter::ToolTier(XeniaMatter::FromObjectKind(S->Kind)) > By->Tool().Tier) return true;
 	const float A = FMath::Min(Amount * (bTool ? 1.f : K.GunMul), St->Hp);   // overkill yields nothing extra
 	St->Hp -= A;
 	if (bTool && By)

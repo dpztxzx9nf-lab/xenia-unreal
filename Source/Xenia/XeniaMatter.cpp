@@ -3,7 +3,7 @@
 
 namespace
 {
-	const XeniaMatter::FInfo G[XeniaMatter::Num] = {
+	const XeniaMatter::FInfo MatterTable[XeniaMatter::Num] = {
 		// name            hp    dens  solid  dig    flam   burn  yield              n  ore  color
 		{ TEXT("Air"),      0,   0.00f, false, false, false, 0.f,  0,                 0, -1, FLinearColor(0, 0, 0, 0) },
 		{ TEXT("Dirt"),    80,   1.20f, true,  true,  false, 0.f,  Xenia::IT_Stone,   1, -1, FLinearColor(0.42f, 0.28f, 0.16f) },
@@ -24,7 +24,7 @@ namespace
 
 const XeniaMatter::FInfo& XeniaMatter::Info(uint8 M)
 {
-	return G[FMath::Clamp((int32)M, 0, (int32)Num - 1)];
+	return MatterTable[FMath::Clamp((int32)M, 0, (int32)Num - 1)];
 }
 
 uint8 XeniaMatter::FromObjectKind(uint8 Kind)
@@ -40,5 +40,16 @@ uint8 XeniaMatter::FromObjectKind(uint8 Kind)
 	case XeniaObj::K_Rock:
 	case XeniaObj::K_Bluff: return Stone;
 	default: return Stone;
+	}
+}
+
+int32 XeniaMatter::ToolTier(uint8 M)
+{
+	switch (M)
+	{
+	case Stone: case Ferrite: return 1;
+	case Cobaltine: case Metal: return 2;
+	case Emberite: case Voidstone: case Crystal: return 3;
+	default: return 0;   // dirt, sand, brush, wood
 	}
 }

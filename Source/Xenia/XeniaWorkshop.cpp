@@ -31,7 +31,7 @@ void AXeniaWorkshop::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 
 const TCHAR* AXeniaWorkshop::KindName(int32 K)
 {
-	return K == 1 ? TEXT("the Gilder's Rest workshop") : TEXT("the landing workshop");
+	return K == 1 ? TEXT("the Gilder's Rest workshop") : TEXT("the Echo Spire outpost workshop");
 }
 
 const TCHAR* AXeniaWorkshop::KindBlurb(int32 K)
@@ -143,16 +143,17 @@ int32 AXeniaWorkshop::SpawnAll(UWorld* W)
 			S->Kind = K;
 			UGameplayStatics::FinishSpawningActor(S, T);
 			++N;
-			UE_LOG(LogXeniaWorkshop, Log, TEXT("XeniaWorkshop spawn kind=%s at=%s"), K ? TEXT("town") : TEXT("landing"), *At.ToCompactString());
+			UE_LOG(LogXeniaWorkshop, Log, TEXT("XeniaWorkshop spawn kind=%s at=%s"), K ? TEXT("town") : TEXT("outpost"), *At.ToCompactString());
 		}
 	};
-	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(W))
+	// Step 2: workshops stand where people settled (no landing any more): the outpost at the foot of Echo Spire, and the town
+	if (AXeniaSite* Spire = AXeniaSite::Find(W, 2))
 	{
-		// west of the landing, inside the safe zone; kept off (1200,300) where v0.16 buries a rattler
-		const FVector2D L(-1800.f, 200.f);
-		SpawnAt(0, FVector(L.X, L.Y, Pl->LandZ(L.X, L.Y)), 0.f);
+		const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+		FVector At = Spire->GetActorTransform().TransformPosition(FVector(0.f, -2600.f, 0.f));   // out past the ramp's foot
+		if (Pl) At.Z = Pl->GroundZ(At.X, At.Y);
+		SpawnAt(0, At, (Spire->GetActorLocation() - At).Rotation().Yaw);
 	}
-	else SpawnAt(0, FVector(-1800.f, 200.f, 0.f), 0.f);
 	if (AXeniaSite* Town = AXeniaSite::Find(W, 1))
 	{
 		const FVector At = Town->GetActorTransform().TransformPosition(FVector(1400.f, 800.f, 20.f));

@@ -31,6 +31,9 @@ public:
 	float RattlerScale() const;
 	bool GroundAt(const FVector2D& XY, FVector& Out) const;
 	bool FindSafeSpawn(FVector& OutLoc, float& OutYaw) const;   // v0.24: random safe land, not the landing
+	// knee-to-waist water you can walk to from At (no deep water or cliff on the way); spawns prefer land with one
+	bool WadingWaterNear(const FVector& At, float Range, FVector* OutWater = nullptr) const;
+	static constexpr float SpawnWaterRange = 30000.f;
 	bool IsAutomatedTest() const;
 	bool bQuietTest = false;   // -XeniaGunTest runs without Rattlers
 	void ReportNoise(const FVector& Loc, float Radius, AActor* Source);
@@ -78,7 +81,6 @@ private:
 	int32 CampSpawnI = -1;
 	int32 RattlerLeft = 0, RattlerPair = 0;
 	bool bDeferBase = false;
-	void TickCaveTest(float Dt);
 	void TickBaseTest(float Dt);
 	void BaseView(class AXeniaCharacter* P, class APlayerController* PC, class AXeniaBase* B);
 	bool bBaseTest = false, bRaidTest = false;
@@ -87,9 +89,6 @@ private:
 	int32 BaseStep = 0; float BaseStepT = 0.f, BaseT = 0.f;
 	FVector BaseVantage = FVector::ZeroVector;
 	bool bCaveTest = false;
-	int32 CaveTestCave = 0, CaveTestStage = 0, CaveTestWp = 0;
-	float CaveTestT = 0.f, CaveLiftZ = -1e9f;
-	bool bCaveTestGo = false;
 	bool bCampTest = false;
 	int32 TestCamp = 0, TestCleared = 0;
 	float TestIdleT = 0.f, TestStuckT = 0.f;
@@ -98,7 +97,6 @@ private:
 	bool bDemo = false;
 	float DemoT = 0.f, DemoLogT = 0.f;
 	float RespawnT = 0.f;
-	float NavCheckT = 18.f;   // v0.10: wait until camps and the planet have settled
 	int32 TargetRattlers = 6;
 	// optional input-lag self test (-XeniaLagTest), same method as the earlier engine test
 	enum class EPhase : uint8 { Off, Warmup, IdleWait, ArmPending, Armed, Done };

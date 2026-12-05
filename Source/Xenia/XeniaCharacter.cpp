@@ -187,6 +187,7 @@ void AXeniaCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Stash, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, Blueprint, COND_OwnerOnly);
 	DOREPLIFETIME(AXeniaCharacter, HotSel);
+	DOREPLIFETIME(AXeniaCharacter, HeldTool);
 	DOREPLIFETIME_CONDITION(AXeniaCharacter, bItems, COND_OwnerOnly);
 	DOREPLIFETIME(AXeniaCharacter, bHoldingGun);
 	DOREPLIFETIME(AXeniaCharacter, Shield);
@@ -602,6 +603,27 @@ FVector AXeniaCharacter::Muzzle() const
 }
 
 FVector AXeniaCharacter::AimOrigin() const { return Cam->GetComponentLocation(); }
+
+const Xenia::FTool& AXeniaCharacter::Tool() const
+{
+	// the owner and the server read the hand itself; everyone else sees the replicated plasma level (0 = bare hands)
+	const bool bLocal = HasAuthority() || IsLocallyControlled();
+	if (bIsBot || (bLocal && (!bItems || !Xenia::BareHandsStart()))) return Xenia::PlasmaTool();   // bots, the old non-item mode and the older test scenes
+	if (bLocal) return Xenia::ToolOfItem(Held());
+	return HeldTool ? Xenia::PlasmaMk(HeldTool) : Xenia::HandsTool();
+}
+
+FString AXeniaCharacter::ToolName() const
+{
+	const Xenia::FTool& T = Tool();
+	return T.bPlasma ? FString(TEXT("your ")) + Xenia::PlasmaName(T.Mk) : FString(TEXT("bare hands"));
+}
+
+float AXeniaCharacter::ToolRange(const FVector& From) const
+{
+	const Xenia::FTool& T = Tool();
+	return T.bPlasma ? T.Reach : FVector::Dist(From, GetPawnViewLocation()) + T.Reach;   // the camera sits behind you: reach is measured from your head
+}
 FRotator AXeniaCharacter::AimRotation() const { return IsPlayerControlled() ? Cam->GetComponentRotation() : GetControlRotation(); }
 
 bool AXeniaCharacter::AimTraceDir(float Range, FHitResult& Hit, FVector& End, const FVector& Dir) const
@@ -901,6 +923,7 @@ void AXeniaCharacter::PlayShotLayers(const FVector& M)
 
 void AXeniaCharacter::DrawBeam(const FVector& End)
 {
+	if (!Tool().bPlasma) { Beam->SetVisibility(false); MuzzleLight->SetIntensity(0.f); return; }   // hands and hand tools: no beam, just the hit
 	const FVector M = Muzzle();
 	const FVector D = End - M;
 	const float Len = FMath::Max(D.Size(), 1.f);
@@ -923,7 +946,7 @@ void AXeniaCharacter::TickBeamLocal(float Dt)
 {
 	FHitResult Hit; FVector End;
 	const FVector Dir = AimRotation().Vector();
-	const bool bHit = AimTraceDir(2200.f, Hit, End, Dir);
+	const bool bHit = AimTraceDir(ToolRange(AimOrigin()), Hit, End, Dir);
 	DrawBeam(End);
 	SparkT -= Dt;
 	if (bHit && SparkT <= 0.f) { AXeniaFX::Burst(GetWorld(), Hit.ImpactPoint, BeamCol, 30.f, 0.15f, 2); SparkT = 0.05f; }
@@ -944,7 +967,16 @@ void AXeniaCharacter::ServerBeam_Implementation(FVector_NetQuantize Start, FVect
 void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir, float Dt)
 {
 	FHitResult Hit; FVector End; bool bHit;
-	FireTrace(Start, Dir, 2200.f, Hit, End, bHit);
+	const Xenia::FTool& T = Tool();
+	const float Range = ToolRange(Start);
+	if (bFuseArc && !T.bPlasma) bFuseArc = false;   // only the plasma tool has a fusing arc
+	auto TooHard = [&](uint8 Mat)
+	{
+		if (BaseMsgT > 0.f) return;
+		ClientBaseMsg(FString::Printf(TEXT("%s is too hard for %s: it takes a %s"), XeniaMatter::Info(Mat).Name, *ToolName(), *Xenia::ToolForTier(XeniaMatter::ToolTier(Mat))), false);
+		BaseMsgT = 2.5f;
+	};
+	FireTrace(Start, Dir, Range, Hit, End, bHit);
 	if (bFuseArc)
 	{
 		// v0.25: the fusing arc melts what you mined and lays it down where the arc touches. A base piece gets welded back.
@@ -962,11 +994,11 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 			FVector At;
 			if (FuseT <= 0.f)
 			{
-				FuseT = 0.3f;
+				FuseT = 0.3f / FMath::Max(0.1f, T.Fuse);   // Step 3: a higher Mk lays cells faster
 				if (!Vox->ServerFuse(this, Start, Dir, At, Why) && !Why.IsEmpty() && BaseMsgT <= 0.f) { ClientBaseMsg(Why, false); BaseMsgT = 2.f; }
 			}
 			AXeniaVoxelField::FCell VI; FVector VHit, VN; float VDist = 0.f;
-			if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist)) { BeamEnd = VHit; bBeamOn = true; return; }
+			if (Vox->TraceBeam(Start, Dir, T.FuseReach, VI, VHit, VN, VDist)) { BeamEnd = VHit; bBeamOn = true; return; }
 		}
 		BeamEnd = End; bBeamOn = true;
 		return;
@@ -977,17 +1009,18 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 		// v0.25.1 fix: the ground you see is the smooth voxel surface, which sits up to a cell in front of the cell centre the
 		// grid trace measures to. The old 2 cm tolerance threw most slanted cuts away (the beam drew, nothing broke).
 		const bool bGroundHit = bHit && Hit.GetActor() == Vox;
-		if (Vox->TraceBeam(Start, Dir, 2200.f, VI, VHit, VN, VDist) && (!bHit || bGroundHit || VDist <= Hit.Distance + AXeniaVoxelField::CellCm * 1.5f))
+		if (Vox->TraceBeam(Start, Dir, Range, VI, VHit, VN, VDist) && (!bHit || bGroundHit || VDist <= Hit.Distance + AXeniaVoxelField::CellCm * 1.5f))
 		{
 			const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
-			if (!bIsBot && !InfiniteRounds())
+			if (T.bPlasma && !bIsBot && !InfiniteRounds())
 			{
 				const float Was = BeamWear;
 				BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
 				if (Was > 0.f && BeamWear <= 0.f) ClientBaseMsg(TEXT("Mining beam worn out: it mines slowly until you repair it at a Gear Bench"), false);
 				else if (Was > 20.f && BeamWear <= 20.f) ClientBaseMsg(TEXT("Mining beam at 20%: repair it at a Gear Bench"), false);
 			}
-			Vox->ServerBeam(this, Start, Dir, Dt);
+			FString Why;
+			if (!Vox->ServerBeam(this, Start, Dir, Dt, &Why) && !Why.IsEmpty() && BaseMsgT <= 0.f) { ClientBaseMsg(Why, false); BaseMsgT = 2.5f; }
 			BeamEnd = VHit; bBeamOn = true;
 			return;
 		}
@@ -997,8 +1030,13 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 	{
 		// v0.21: the beam mines and harvests every world object, and wears like it does on ore
 		const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
-		if (!bIsBot && !InfiniteRounds()) BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
-		const float Rate = 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn;
+		const UXeniaObjects* Ob = UXeniaObjects::Get(this);
+		const int32 OK = Ob ? Ob->KindOf(Cast<UInstancedStaticMeshComponent>(Hit.GetComponent())) : -1;
+		const uint8 OMat = XeniaMatter::FromObjectKind((uint8)FMath::Max(0, OK));
+		if (OK >= 0 && XeniaMatter::ToolTier(OMat) > T.Tier) { TooHard(OMat); return; }
+		if (T.bPlasma && !bIsBot && !InfiniteRounds()) BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
+		const float Rate = T.bPlasma ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn * T.Rock
+			: 160.f * ((OMat == XeniaMatter::Wood || OMat == XeniaMatter::Brush) ? T.Wood : T.Rock);
 		XeniaObj::Damage(Hit, Rate * Dt, this, true);
 		return;
 	}
@@ -1010,17 +1048,18 @@ void AXeniaCharacter::ServerBeamDamage(const FVector& Start, const FVector& Dir,
 			if (AXeniaBase* B = AXeniaBase::Get(GetWorld())) B->BeamRepair(this, Pc, Dt);
 			return;
 		}
-		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>() || Hit.GetActor()->IsA<AXeniaDigPlug>();   // the beam is a mining tool
+		const bool bOre = Hit.GetActor()->IsA<AXeniaOreNode>();   // the beam is a mining tool
 		// the beam wears while it mines; a worn-out beam still works, at a third of the speed, until it's repaired at a Workbench
 		const float Worn = BeamWear <= 0.f ? 0.35f : 1.f;
-		if (bOre && !bIsBot && !InfiniteRounds())
+		if (bOre && !T.bPlasma && T.Tier < 1) { TooHard(XeniaMatter::Ferrite); return; }
+		if (bOre && T.bPlasma && !bIsBot && !InfiniteRounds())
 		{
 			const float Was = BeamWear;
 			BeamWear = FMath::Max(0.f, BeamWear - Xenia::BeamWearPerSec * Dt);
 			if (Was > 0.f && BeamWear <= 0.f) ClientBaseMsg(TEXT("Mining beam worn out: it mines slowly until you repair it at a Gear Bench"), false);
 			else if (Was > 20.f && BeamWear <= 20.f) ClientBaseMsg(TEXT("Mining beam at 20%: repair it at a Gear Bench"), false);
 		}
-		const float Rate = bOre ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn : 20.f;
+		const float Rate = bOre ? (T.bPlasma ? 160.f * (Loadout.Perk == 2 ? 1.6f : 1.f) * (1.f + 0.12f * Loadout.UpBeam) * Worn * T.Rock : 160.f * T.Rock) : T.Hit;   // people and creatures: a punch, a swing, a plasma burn
 		UGameplayStatics::ApplyPointDamage(Hit.GetActor(), Rate * Dt, Dir, Hit, GetController(), this, nullptr);
 	}
 }
@@ -1031,6 +1070,7 @@ void AXeniaCharacter::ServerSetBeam_Implementation(bool bOn) { bBeamOn = bOn; }
 void AXeniaCharacter::ToggleArc()
 {
 	if (bDead || Vehicle) return;
+	if (!Tool().bPlasma) { BaseMsg = TEXT("The fusing arc needs a Plasma Tool in your hand"); bBaseMsgOk = false; BaseMsgT = 2.5f; return; }
 	bFuseArc = !bFuseArc;
 	if (!HasAuthority()) ServerSetArc(bFuseArc);
 	BaseMsg = bFuseArc ? TEXT("PLASMA: FUSING ARC  -  hold E to melt mined stone or ore into place (G to cut)") : TEXT("PLASMA: CUTTING ARC  -  hold E to cut real ground (G to fuse)");
@@ -1381,7 +1421,12 @@ void AXeniaCharacter::Respawn()
 	FVector Loc = GetActorLocation(); float Yaw = GetActorRotation().Yaw;
 	XeniaBedrollSync(this);
 	if (SpawnPick == 2 && bHasBedroll) { Loc = FVector(BedrollAt) + FVector(0, 0, 110); }
-	else if (SpawnPick == 1) { if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) { FVector G; GM->GroundAt(FVector2D(0, 0), G); Loc = G + FVector(0, 0, 110); Yaw = 0.f; } }
+	else if (SpawnPick == 1)
+	{
+		// Step 3: no landing site - somewhere new on safe dry land (the automated scenes still use the old spot)
+		if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>())
+			if (GM->IsAutomatedTest() || !GM->FindSafeSpawn(Loc, Yaw)) { FVector G; GM->GroundAt(FVector2D(0, 0), G); Loc = G + FVector(0, 0, 110); Yaw = 0.f; }
+	}
 	else if (AXeniaGameMode* GM = GetWorld()->GetAuthGameMode<AXeniaGameMode>()) GM->RespawnSpot(this, Loc, Yaw);
 	UE_LOG(LogTemp, Log, TEXT("XeniaRespawn %s pick=%d at=%s"), *DisplayName(), SpawnPick, *Loc.ToCompactString());
 	Health = MaxHealth;
@@ -1441,7 +1486,7 @@ void AXeniaCharacter::EnsureStarterAmmo(bool bTell, const TCHAR* Why)
 	{
 		bool bAnyGun = false;
 		for (const FXeniaItem& It : Inv) if (It.Kind == Xenia::IT_Gun) { bAnyGun = true; break; }
-		if (!bAnyGun)
+		if (!bAnyGun && !Xenia::BareHandsStart())   // Step 3: real play starts and respawns with bare hands
 		{
 			int32 Slot = INDEX_NONE;
 			for (int32 i = 0; i < Xenia::HotSlots && i < Inv.Num(); ++i) if (Inv[i].IsEmpty()) { Slot = i; break; }
@@ -1534,6 +1579,7 @@ void AXeniaCharacter::Tick(float Dt)
 		else
 		{
 			TickDeposit(Dt);
+			TickUnbury(Dt);
 			TickTut(Dt);
 			Regen -= Dt;
 			if (Regen <= 0.f) Health = FMath::Min(MaxHealth, Health + (Loadout.Perk == 3 ? 24.f : 12.f) * Dt);
@@ -1730,7 +1776,7 @@ void AXeniaCharacter::WriteLedger()
 	if (bItems)
 	{
 		SyncHeldMag();
-		E.bItemsInit = true; E.Inv = Inv; E.Stash = Stash; E.Blueprint = Blueprint; E.PackSlots = PackSlots;
+		E.bItemsInit = true; E.Inv = Inv; E.Stash = Stash; E.Blueprint = Blueprint; E.PackSlots = PackSlots; E.bToolsInit = bToolsInit;
 		E.InvAtLogin = InvAtLogin; E.InvBeforeDeath = InvBeforeDeath; E.PlaySeconds = PlaySeconds; E.bProtectOff = bProtectOff;
 		E.MagRounds = 0; E.Rounds = FMath::Min(Xenia::MaxRounds, Rounds);   // magazines live in the gun items
 	}
@@ -1760,7 +1806,7 @@ void AXeniaCharacter::LoadLedger(const FString& Id, const FString& Name)
 	SeedPouch(E.Pouch, E.Rounds);   // v0.10: per-type ammo (a pre-v0.10 record gets starter ammo plus its old reserve as light rounds)
 	E.Rounds = Rounds; E.MagRounds = Mag; E.BeamWear = BeamWear; E.Pouch = Pouch;
 	InitItems(E);   // v0.8 real items (first time: a starter kit, and old Armory guns move into the Storage Crate)
-	E.bItemsInit = true; E.Inv = Inv; E.Stash = Stash; E.PackSlots = PackSlots; E.InvAtLogin = InvAtLogin;
+	E.bItemsInit = true; E.Inv = Inv; E.Stash = Stash; E.PackSlots = PackSlots; E.InvAtLogin = InvAtLogin; E.bToolsInit = bToolsInit;
 	UXeniaSave::Get()->Ledger.Add(Id, E);
 	UE_LOG(LogTemp, Log, TEXT("XeniaAmmo %s record: mag=%d reserve=%d beam=%.0f"), *Name, Mag, Rounds, BeamWear);
 	ClientWallet(E, UXeniaSave::Get()->Ledger.Num() > 0 && E.LastSeenUnix > 0 ? FString::Printf(TEXT("Welcome back, %s."), *Name) : FString::Printf(TEXT("Welcome to the Xenia server, %s. Everything you earn here is kept by the server."), *Name));
@@ -2472,16 +2518,34 @@ void AXeniaCharacter::ServerRestoreBag_Implementation(int32 A, int32 B, int32 C,
 void AXeniaCharacter::RestoreBag(const int32 In[4], const TArray<FXeniaGun>& Guns, const FVector& At, float Left)
 {
 	if (!HasAuthority() || LastBag.IsValid() || !AXeniaBase::Get(GetWorld())) return;
+	// the saved spot must still be open ground in this world (not inside rock, not over a drop); otherwise the bag
+	// comes back beside you
+	FVector Spot = At;
+	const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());
+	auto OpenGround = [&](const FVector& P) -> bool
+	{
+		if (!VF || !VF->IsReady() || !VF->ContainsXY(P.X, P.Y)) return false;
+		if (XeniaMatter::IsSolid(VF->AtWorld(P + FVector(0, 0, 40.f)))) return false;   // buried
+		for (float D = 0.f; D < 300.f; D += 40.f) if (XeniaMatter::IsSolid(VF->AtWorld(P - FVector(0, 0, D)))) return true;
+		return false;   // nothing under it
+	};
+	if (!OpenGround(Spot))
+	{
+		Spot = GetActorLocation();
+		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaBagRestore"), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(H, Spot, Spot - FVector(0, 0, 3000), ECC_WorldStatic, Q)) Spot = H.ImpactPoint;
+		UE_LOG(LogTemp, Log, TEXT("XeniaBag saved spot %s is not open ground here: placed beside the owner at %s"), *At.ToCompactString(), *Spot.ToCompactString());
+	}
 	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AXeniaBag* Bag = GetWorld()->SpawnActor<AXeniaBag>(AXeniaBag::StaticClass(), FTransform(At), SP);
+	AXeniaBag* Bag = GetWorld()->SpawnActor<AXeniaBag>(AXeniaBag::StaticClass(), FTransform(Spot), SP);
 	if (!Bag) return;
 	const AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	for (int32 t = 0; t < 4; ++t) Bag->Ore[t] = FMath::Clamp(In[t], 0, 100000);
 	Bag->Guns = Guns; Bag->NumGuns = Guns.Num();
 	Bag->Owner = this; Bag->OwnerName = DisplayName(); Bag->ExpireAt = Now + FMath::Clamp(Left, 60.f, AXeniaBag::BagSeconds);
-	LastBag = Bag; BagAt = At; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
-	UE_LOG(LogTemp, Log, TEXT("XeniaBag restored owner=%s at=%s left=%.0f contents=%s"), *DisplayName(), *At.ToCompactString(), Bag->ExpireAt - Now, *BagWhat);
+	LastBag = Bag; BagAt = Spot; BagUntil = Bag->ExpireAt; BagWhat = Bag->Contents();
+	UE_LOG(LogTemp, Log, TEXT("XeniaBag restored owner=%s at=%s left=%.0f contents=%s"), *DisplayName(), *Spot.ToCompactString(), Bag->ExpireAt - Now, *BagWhat);
 	ClientBaseMsg(FString::Printf(TEXT("Your bag from last time is still out there (%s)"), *BagWhat), true);
 }
 
@@ -2501,6 +2565,14 @@ void AXeniaCharacter::TickLocal(float Dt)
 	if (!bBagRestoreSent && S->BagLeft > 5.f && S->BagOre.Num() == 4 && AXeniaBase::Get(GetWorld()))
 	{
 		bBagRestoreSent = true;
+		if (S->bBagFromOldWorld)
+		{
+			// the bag was left in the world before the rebuild: its contents come back here, where you start
+			S->BagLoc = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+			S->bBagFromOldWorld = false;
+			UXeniaSave::MarkDirty();
+			UE_LOG(LogTemp, Log, TEXT("XeniaBag from the old world moved to the spawn at=%s"), *S->BagLoc.ToCompactString());
+		}
 		UE_LOG(LogTemp, Log, TEXT("XeniaBag restore request left=%.0f"), S->BagLeft);
 		if (HasAuthority()) RestoreBag(S->BagOre.GetData(), S->BagGuns, S->BagLoc, S->BagLeft);
 		else ServerRestoreBag(S->BagOre[0], S->BagOre[1], S->BagOre[2], S->BagOre[3], S->BagGuns, S->BagLoc, S->BagLeft);
@@ -2599,16 +2671,33 @@ void AXeniaCharacter::InitItems(const FXeniaLedger& E)
 		// first time on real items: a starter kit. Anything from the old Armory waits in the Storage Crate.
 		Inv.Reset(); Stash.Reset(); Blueprint.Reset();
 		Inv.SetNum(InvSize());
+		if (!Xenia::BareHandsStart())   // Step 3: a new player has bare hands; only the older test scenes get the old kit
+		{
 		Inv[0] = Loadout.bLootGun ? Xenia::MakeGunItem(Loadout.Gun) : Xenia::MakeStockGun(Loadout.Weapon);
 		Inv[0].Mag = -1;   // full
 		Inv[1] = Xenia::MakeItem(Xenia::IT_MedKit, 2);
 		Inv[2] = Xenia::MakeItem(Xenia::IT_Grenade, 1);
+		}
 		for (const FXeniaGun& G : KnownGuns) { if (Stash.Num() >= Xenia::MaxStash) break; if (Loadout.bLootGun && G == Loadout.Gun) continue; Stash.Add(Xenia::MakeGunItem(G)); }
 		for (const FXeniaGun& G : CarryGuns) { if (Stash.Num() >= Xenia::MaxStash) break; Stash.Add(Xenia::MakeGunItem(G)); }
 		CarryGuns.Reset();
 		// players who were here before v0.8 aren't new: no protection for them
 		PlaySeconds = E.LastSeenUnix > 0 ? Xenia::ProtectSeconds : 0.f;
 		bProtectOff = false;
+	}
+	// Step 3 (one time): players from before had a built-in mining beam. It is a real Plasma Tool now, so theirs waits in
+	// the Storage Crate (safe at base); carried, it drops on death like everything else.
+	bToolsInit = E.bToolsInit;
+	if (!bToolsInit && Xenia::BareHandsStart())
+	{
+		if (E.bItemsInit)
+		{
+			FXeniaItem Pl = Xenia::MakePlasma(Xenia::MaxPlasmaMk); Pl.Uid = XeniaItems::NewUid();
+			if (Stash.Num() < Xenia::MaxStash) Stash.Add(Pl);
+			else { Inv.SetNum(InvSize()); for (FXeniaItem& It : Inv) if (It.IsEmpty()) { It = Pl; break; } }
+			XeniaItems::Log(this, TEXT("plasma_migrate"), Pl);
+		}
+		bToolsInit = true;
 	}
 	Inv.SetNum(InvSize());
 	for (FXeniaItem& It : Inv) { if (It.IsEmpty()) It = FXeniaItem(); else if (!It.Uid) It.Uid = XeniaItems::NewUid(); }
@@ -2898,6 +2987,7 @@ void AXeniaCharacter::FinishUse()
 void AXeniaCharacter::TickItemsServer(float Dt)
 {
 	if (Inv.Num() != InvSize()) Inv.SetNum(InvSize());
+	{ const uint8 Mk = (uint8)Tool().Mk; if (HeldTool != Mk) HeldTool = Mk; }   // Step 3: everyone sees which plasma level (or bare hands) you hold
 	// v0.23: walk over loot and you get it, even when the drop is asleep on a floor and no overlap event fires
 	// (Places loot sat at your feet: the drop's body blocks the capsule instead of overlapping it)
 	LootScanT -= Dt;
@@ -3005,6 +3095,29 @@ void AXeniaCharacter::ServerBench_Implementation(uint8 Op, uint8 A, uint8 B)
 	if (!Msg.IsEmpty()) ClientBaseMsg(Msg, bOk);
 }
 
+// Step 3: a tool is paid from what you carry (wood, stone and ore in the bag) first, then from ore banked at your plot,
+// so a player with no plot yet can still forge their way up
+bool AXeniaCharacter::CanPayTool(int32 Kind) const
+{
+	int32 Wd, Sn, C[4]; Xenia::ToolCost(Kind, Wd, Sn, C);
+	if (HasMaterial(Xenia::IT_Wood) < Wd || HasMaterial(Xenia::IT_Stone) < Sn) return false;
+	for (int32 t = 0; t < 4; ++t) if ((bItems ? HasMaterial(Xenia::ItemOfOreTier(t)) : 0) + Bank[t] + Carry[t] < C[t]) return false;
+	return true;
+}
+
+void AXeniaCharacter::PayTool(int32 Kind)
+{
+	int32 Wd, Sn, C[4]; Xenia::ToolCost(Kind, Wd, Sn, C);
+	TakeMaterial(Xenia::IT_Wood, Wd); TakeMaterial(Xenia::IT_Stone, Sn);
+	for (int32 t = 0; t < 4; ++t)
+	{
+		const int32 FromBag = bItems ? FMath::Min(C[t], HasMaterial(Xenia::ItemOfOreTier(t))) : 0;
+		TakeMaterial(Xenia::ItemOfOreTier(t), FromBag);
+		C[t] -= FromBag;
+	}
+	Spend(C);
+}
+
 FString AXeniaCharacter::BenchOp(uint8 Op, uint8 A, uint8 B, bool& bOk)
 {
 	bOk = false;
@@ -3018,13 +3131,53 @@ FString AXeniaCharacter::BenchOp(uint8 Op, uint8 A, uint8 B, bool& bOk)
 	case 1: case 2: case 3: case 4: case 20: case 21: case 22: bAt = Near(XeniaBase::P_WeaponBench) || Near(XeniaBase::P_Workbench); break;
 	case 10: bAt = Near(XeniaBase::P_Refinery); break;
 	case 11: bAt = Near(XeniaBase::P_MedStation); break;
+	case 30: bAt = !Xenia::ToolNeedsBench(A) || Near(XeniaBase::P_Workbench) || Near(XeniaBase::P_WeaponBench); break;   // Mk I and II: by hand, anywhere
 	default: bAt = Near(XeniaBase::P_Workbench); break;
 	}
+	if (!bAt && Op == 30) return FString::Printf(TEXT("%s is fitted at a Workbench (town and outpost workshops have one)"), *Xenia::PlasmaName(A));
 	if (!bAt) return TEXT("Walk up to the right station and press E");
 	Inv.SetNum(InvSize());
 	int32 C[4] = { 0, 0, 0, 0 };
 	switch (Op)
 	{
+	case 30:   // Step 3: make a Plasma Tool Mk I (A = 1), or upgrade one a level (A = the new Mk)
+	{
+		if (A < 1 || A > Xenia::MaxPlasmaMk) return FString();
+		auto MkOf = [](const FXeniaItem& It) { return FMath::Max<int32>(1, It.Mk); };
+		int32 Slot = INDEX_NONE;
+		if (A > 1)
+		{
+			// the one in your hand first, else the first one of the level below in the hotbar or backpack
+			if (Inv.IsValidIndex(HotSel) && Inv[HotSel].Kind == Xenia::IT_Plasma && MkOf(Inv[HotSel]) == A - 1) Slot = HotSel;
+			for (int32 i = 0; Slot == INDEX_NONE && i < Inv.Num(); ++i) if (Inv[i].Kind == Xenia::IT_Plasma && !Inv[i].IsEmpty() && MkOf(Inv[i]) == A - 1) Slot = i;
+			if (Slot == INDEX_NONE) return FString::Printf(TEXT("Upgrading to %s starts from a %s: carry one"), *Xenia::PlasmaName(A), *Xenia::PlasmaName(A - 1));
+		}
+		if (!CanPayTool(A)) return FString::Printf(TEXT("%s %s needs %s"), A == 1 ? TEXT("A") : TEXT("Upgrading to"), *Xenia::PlasmaName(A), *Xenia::ToolCostText(A));
+		if (A > 1)
+		{
+			PayTool(A);
+			Inv[Slot].Mk = (uint8)A;
+			XeniaItems::Log(this, TEXT("upgrade_tool"), Inv[Slot]);
+			const Xenia::FTool& T = Xenia::PlasmaMk(A);
+			UE_LOG(LogTemp, Log, TEXT("XeniaTools %s upgraded to Mk %d"), *DisplayName(), A);
+			bOk = true; return FString::Printf(TEXT("%s: cuts %s now, %.0f m cutting reach, faster arcs"), *Xenia::PlasmaName(A), T.Tier >= 3 ? TEXT("the deep Emberite, Voidstone and crystal") : TEXT("Cobaltine and metal"), T.Reach / 100.f);
+		}
+		FXeniaItem It = Xenia::MakePlasma(1); It.Uid = XeniaItems::NewUid();
+		if (!CanAdd(It)) return TEXT("No room: free a hotbar or backpack slot");
+		PayTool(1);
+		AddItem(It, TEXT("craft_tool"));
+		// straight into your hand unless a gun is there (from the backpack it trades places with what the hand held)
+		const bool bTake = !HoldingGun();
+		for (int32 i = 0; bTake && i < Inv.Num(); ++i)
+			if (Inv[i].Uid == It.Uid)
+			{
+				if (i >= Xenia::HotSlots && Inv.IsValidIndex(HotSel)) { Inv.Swap(i, HotSel); i = HotSel; }
+				if (i < Xenia::HotSlots) { EquippedUid = 0; EquipSlot(i); }
+				break;
+			}
+		UE_LOG(LogTemp, Log, TEXT("XeniaTools %s crafted Mk 1"), *DisplayName());
+		bOk = true; return FString::Printf(TEXT("Made a %s: hold E to cut stone and Ferrite, G for the fusing arc"), *Xenia::PlasmaName(1));
+	}
 	case 0:   // craft a heal or gadget
 	{
 		if (!Xenia::IsCraftableItem(A)) return FString();
@@ -3640,4 +3793,37 @@ void AXeniaCharacter::ServerTestTeleport_Implementation(FVector To)
 	static const bool bAllowed = FParse::Param(FCommandLine::Get(), TEXT("XeniaNetTestHost"));
 	if (!bAllowed || Vehicle) return;
 	TeleportTo(To, GetActorRotation(), false, true);
+}
+
+void AXeniaCharacter::TickUnbury(float Dt)
+{
+	const AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld());
+	if (!VF || !VF->IsReady() || Vehicle) { BuriedT = 0.f; return; }
+	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight(), Cell = (float)AXeniaVoxelField::CellCm;
+	const FVector C = GetActorLocation(), Feet = C - FVector(0, 0, Half);
+	if (!VF->ContainsXY(C.X, C.Y) || !XeniaMatter::IsSolid(VF->AtWorld(C)) || !XeniaMatter::IsSolid(VF->AtWorld(Feet + FVector(0, 0, 0.5f * Cell))))
+	{
+		BuriedT = 0.f;
+		return;
+	}
+	BuriedT += Dt;
+	if (BuriedT < 0.25f) return;   // not a moment's overlap at a wall
+	BuriedT = 0.f;
+	// the nearest place above to stand: a floor with three cells of air over it
+	FVector To = FVector(C.X, C.Y, VF->SurfaceZ(C.X, C.Y) + Half + 20.f);
+	for (float Z = FMath::FloorToFloat(Feet.Z / Cell) * Cell + 0.5f * Cell; Z < Feet.Z + 200.f * Cell; Z += Cell)
+	{
+		const FVector P(C.X, C.Y, Z);
+		if (XeniaMatter::IsSolid(VF->AtWorld(P - FVector(0, 0, Cell))) && !XeniaMatter::IsSolid(VF->AtWorld(P))
+			&& !XeniaMatter::IsSolid(VF->AtWorld(P + FVector(0, 0, Cell))) && !XeniaMatter::IsSolid(VF->AtWorld(P + FVector(0, 0, 2.f * Cell))))
+		{
+			To = FVector(C.X, C.Y, Z - 0.5f * Cell + Half + 20.f);
+			break;
+		}
+	}
+	if (AXeniaVoxelField* VFm = AXeniaVoxelField::Get(GetWorld())) VFm->EnsureLoadedAround(To, 2500.f);
+	UE_LOG(LogTemp, Warning, TEXT("XeniaUnbury %s was inside rock at=%s, lifted to %s"), *GetName(), *C.ToCompactString(), *To.ToCompactString());
+	SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 }

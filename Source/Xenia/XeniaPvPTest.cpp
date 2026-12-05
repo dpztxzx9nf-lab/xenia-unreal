@@ -74,13 +74,14 @@ void AXeniaPvPTest::Tick(float Dt)
 	if (Step >= 2000) return;
 	AXeniaGameState* GS = GetWorld()->GetGameState<AXeniaGameState>();
 	AXeniaCharacter* D = Dummy.Get();
-	const FVector2D Out(8200.f, -2600.f);   // open ground well outside the safe zone
+	const FVector2D Out(8200.f, -2600.f);   // open ground away from the spawn
 
 	switch (Step)
 	{
 	case 0:
 	{
-		Check(TEXT("safe_zone_helper"), Xenia::InSafeZone(FVector(0, 0, 0)) && Xenia::InSafeZone(FVector(2000, 1500, 0)) && !Xenia::InSafeZone(FVector(Out.X, Out.Y, 0)), FString::Printf(TEXT("radius=%.0f"), Xenia::SafeZoneRadius));
+		// no safe zone anywhere: the spawn, beside it and out in the open are all fair ground
+		Check(TEXT("no_safe_zone_anywhere"), !Xenia::SafeZoneOn() && !Xenia::InSafeZone(FVector(0, 0, 0)) && !Xenia::InSafeZone(FVector(2000, 1500, 0)) && !Xenia::InSafeZone(FVector(Out.X, Out.Y, 0)), TEXT(""));
 		Check(TEXT("pvp_on"), GS && GS->bPvP, TEXT(""));
 		Place(P, FVector2D(0, 0));
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -94,7 +95,7 @@ void AXeniaPvPTest::Tick(float Dt)
 		if (!D) { Step = 1000; return; }
 		D->MaxHealth = 100.f; D->Health = 100.f;
 		const float Dealt = Hit(P, D, 22.f, false);
-		Check(TEXT("pvp_safe_zone_blocks"), Dealt == 0.f, FString::Printf(TEXT("dealt=%.0f at %s"), Dealt, *P->GetActorLocation().ToCompactString()));
+		Check(TEXT("pvp_hits_at_spawn"), Dealt > 0.f, FString::Printf(TEXT("dealt=%.0f at %s"), Dealt, *P->GetActorLocation().ToCompactString()));
 		Place(P, Out); Place(D, Out + FVector2D(400, 0));
 		Wait = 0.5f; Step = 2; return;
 	}
@@ -116,10 +117,11 @@ void AXeniaPvPTest::Tick(float Dt)
 		Check(TEXT("pvp_plating_ignored"), FMath::IsNearlyEqual(Plated, Xenia::Weapon(0).Damage * 1.4f, 0.05f), FString::Printf(TEXT("dealt=%.1f of 140 hp"), Plated));
 		D->Health = D->MaxHealth = 100.f;
 		P->EmberT = 0.f;
-		// someone standing in the safe zone can't shoot out of it
+		// a shooter standing on the spawn point hits someone out in the open the same as anywhere else
 		Place(P, FVector2D(0, 0));
-		const float FromSafe = Hit(P, D, 22.f, false);
-		Check(TEXT("pvp_shooter_in_safe_zone_blocks"), FromSafe == 0.f, FString::Printf(TEXT("dealt=%.0f"), FromSafe));
+		const float FromSpawn = Hit(P, D, 22.f, false);
+		Check(TEXT("pvp_shooter_at_spawn_hits"), FromSpawn > 0.f, FString::Printf(TEXT("dealt=%.1f"), FromSpawn));
+		D->Health = D->MaxHealth = 100.f;
 		Place(P, Out);
 		KillsBefore = P->Kills;
 		Wait = 0.5f; Step = 3; return;

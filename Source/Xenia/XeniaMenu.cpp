@@ -7,7 +7,6 @@
 #include "XeniaTypes.h"
 #include "XeniaGameState.h"
 #include "XeniaOreNode.h"
-#include "XeniaCaveData.h"
 #include "XeniaCamp.h"
 #include "XeniaBase.h"
 #include "XeniaSettings.h"
@@ -433,17 +432,6 @@ TSharedRef<SWidget> SXeniaMenu::BuildMap()
 		[ SNew(SImage).Image(White()).ColorAndOpacity(C).RenderTransform(FSlateRenderTransform(FQuat2D(PI / 4))).RenderTransformPivot(FVector2D(0.5f, 0.5f)) ];
 		Marks->AddSlot().Position(P - FVector2D(0, 24)).Size(FVector2D(200, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[ SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(6, 2)).HAlign(HAlign_Center)[ Label(bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(i)) : FString(Xenia::CampName(i)).ToUpper(), 11, C) ] ];
-	}
-	// cave entrances
-	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
-	{
-		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[c];
-		const FVector2D P = Xenia::MapUV(Cv.Mouth) * Sz;
-		const FLinearColor CC = Xenia::OreColor(c == 0 ? 1 : 3);
-		Marks->AddSlot().Position(P).Size(FVector2D(20, 14)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-		[ SNew(SBorder).BorderImage(White()).BorderBackgroundColor(CC).Padding(FMargin(3, 3, 3, 0))[ SNew(SImage).Image(White()).ColorAndOpacity(FLinearColor(0.02f, 0.02f, 0.03f)) ] ];
-		Marks->AddSlot().Position(P + FVector2D(0, 20)).Size(FVector2D(220, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)
-		[ SNew(SBorder).BorderImage(TagBrush()).Padding(FMargin(6, 2)).HAlign(HAlign_Center)[ Label(FString::Printf(TEXT("%s (CAVE)"), *FString(Cv.Name).ToUpper()), 11, CC) ] ];
 	}
 	const FVector2D Home = Xenia::MapUV(FVector::ZeroVector) * Sz;
 	Marks->AddSlot().Position(Home + FVector2D(0, 30)).Size(FVector2D(160, 24)).HAlign(HAlign_Center).VAlign(VAlign_Center)[ Label(TEXT("YOU LAND HERE"), 12, Orange) ];
@@ -1177,6 +1165,28 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 		R->SetToolTipText(FText::FromString(Xenia::ItemTooltip(Show)));
 		return R;
 	};
+	// Step 3: the plasma tool: make Mk I from what bare hands gather, then upgrade it a level at a time
+	auto ToolRow = [&](int32 k) -> TSharedRef<SWidget>
+	{
+		bool bHasBelow = k == 1;
+		for (const FXeniaItem& It : P->Inv) if (!bHasBelow && It.Kind == Xenia::IT_Plasma && !It.IsEmpty() && FMath::Max<int32>(1, It.Mk) == k - 1) bHasBelow = true;
+		const bool bCan = bHasBelow && P->CanPayTool(k);
+		const FXeniaItem Show = Xenia::MakePlasma(k);
+		const Xenia::FTool& T = Xenia::PlasmaMk(k);
+		const FString What = FString::Printf(TEXT("%s%s  -  cuts %s, %.0f m"), k == 1 ? TEXT("") : TEXT("upgrade: "), *Xenia::ToolCostText(k),
+			T.Tier >= 3 ? TEXT("everything") : (T.Tier == 2 ? TEXT("up to Cobaltine") : TEXT("stone, Ferrite")), T.Reach / 100.f);
+		TSharedRef<SWidget> R = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 8, 0)[ SmallIcon(XeniaIcons::NameFor(Show), 40.f, Xenia::ItemColor(Show)) ]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ Label(Xenia::PlasmaName(k), 13, Xenia::ItemColor(Show)) ]
+				+ SVerticalBox::Slot().AutoHeight()[ Label(bHasBelow ? What : FString::Printf(TEXT("starts from a %s"), *Xenia::PlasmaName(k - 1)), 11, bCan ? Cyan : Red, false) ]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[ Button(k == 1 ? TEXT("MAKE") : TEXT("UPGRADE"), [WP, k]() { if (WP.IsValid()) WP->DoBench(30, (uint8)k, 0); }, 96, 32, bCan ? 1 : 0, 12) ];
+		R->SetToolTipText(FText::FromString(Xenia::ItemTooltip(Show)));
+		return R;
+	};
 	auto ForgeGuns = [&]()
 	{
 		const AXeniaBase* Bs = AXeniaBase::Get(P->GetWorld());
@@ -1375,6 +1385,9 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 		Side->AddSlot().AutoHeight()[ Label(TEXT("WORKBENCH: RECIPES"), 18, Orange) ];
 		Side->AddSlot().AutoHeight().Padding(0, 2, 0, 6)[ Label(OreS, 13, Cyan) ];
 		TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
+		List->AddSlot().AutoHeight().Padding(0, 2, 0, 2)[ Label(TEXT("PLASMA TOOL  (each Mk cuts harder rock, reaches farther, both arcs stronger)"), 14, Orange) ];
+		for (int32 k = 1; k <= Xenia::MaxPlasmaMk; ++k) List->AddSlot().AutoHeight().Padding(0, 3)[ ToolRow(k) ];
+		List->AddSlot().AutoHeight().Padding(0, 8, 0, 2)[ Label(TEXT("GEAR"), 14, Orange) ];
 		for (int32 k = Xenia::IT_MedKit; k < Xenia::NumItemKinds; ++k)
 			if (Xenia::IsCraftableItem(k)) List->AddSlot().AutoHeight().Padding(0, 3)[ CraftRow(k) ];
 		if (P->PackSlots < Xenia::MaxPack)
@@ -1434,6 +1447,10 @@ TSharedRef<SWidget> SXeniaMenu::BuildInventory()
 		Side->AddSlot().AutoHeight()[ Label(TEXT("STATIONS"), 18, Orange) ];
 		Side->AddSlot().AutoHeight().Padding(0, 4, 0, 10)[ Label(FString::Printf(TEXT("Walk up to a Workbench, Weapon bench, Refinery, Storage Crate, Med station or loot capsule and press %s to use it. Build stations with %s on your plot."), *XeniaSettings::KeyLabel(XeniaSettings::Beam), *XeniaSettings::KeyLabel(XeniaSettings::Build)), 13, Dim, false, true) ];
 		Side->AddSlot().AutoHeight().Padding(0, 2, 0, 10)[ Label(OreS, 13, Cyan) ];
+		Side->AddSlot().AutoHeight().Padding(0, 0, 0, 2)[ Label(FString::Printf(TEXT("PLASMA TOOL   (in hand: %s)"), *P->ToolName()), 15, Orange) ];
+		Side->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[ Label(FString::Printf(TEXT("Bare hands pull up brush, branches and soft ground (hold %s). Rock needs a Plasma Tool: make a Mk I from wood and stone, then upgrade it with what it cuts (Mk III and IV at a Workbench). G switches the cutting and fusing arcs."), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), 12, Dim, false, true) ];
+		for (int32 k : { 1, 2 }) Side->AddSlot().AutoHeight().Padding(0, 3)[ ToolRow(k) ];
+		Side->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[ Gap(4) ];
 		Side->AddSlot().AutoHeight()[ Players ];
 	}
 

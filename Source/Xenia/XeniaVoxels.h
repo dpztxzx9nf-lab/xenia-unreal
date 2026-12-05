@@ -9,6 +9,24 @@ class UProceduralMeshComponent;
 class UPointLightComponent;
 class AXeniaCharacter;
 
+// the generated ground of one chunk column (heights, sea, biome per cell). Shared, read-only, with the worker threads
+// that build ground meshes, so a cache trim on the game thread never pulls it out from under a build.
+struct FXeniaColData
+{
+	static constexpr int32 N = 32 * 32;
+	float H[N];
+	float Sea[N];
+	uint16 Top[N];
+	uint8 Shore[N];
+	uint8 Biome[N];
+	int32 TopLo = 1 << 30, TopHi = -1;
+	double Used = 0.0;   // game thread only
+};
+struct FXeniaColJob;
+struct FXeniaStreamShared;
+struct FXeniaBuildCtx;
+struct FXeniaMeshPart;
+
 // v0.22: diggable matter in chunks. The first fully real area is around the landing.
 // Server-authoritative; edits persist by area and are shared with every player.
 UCLASS()
@@ -36,7 +54,6 @@ public:
 	static constexpr float OX = -500040.f;   // the old landing cells land on whole cells
 	static constexpr float OY = -500040.f;
 	static constexpr float OZ = -30000.f;   // the old landing cells land on whole cells
-	static constexpr int32 CoreCells = 375;     // the old landing square (its baked heights are sampled once)
 	static constexpr float DetailRange = 14000.f;   // full cell meshes within this of a player
 	static constexpr float FineRange = 65000.f;     // the 3.2 m stand-in surface within this of the view
 	static constexpr float PawnRange = 15000.f;     // on the server: the 3.2 m surface around every creature
@@ -47,6 +64,19 @@ public:
 	static constexpr int32 MaxDigsPerSec = 8;
 	static constexpr float UpdateRange = 8000.f;
 	static constexpr int32 MeshBudget = 2;
+	static constexpr int32 HandOverPerFrame = 2;   // streamed chunk meshes given to the renderer per frame
+	// streaming stats (worst since last reset): a column's build on a worker, the game thread's hand-over in a frame
+	float StreamBuildMs = 0.f, StreamHandMs = 0.f, StreamColGameMs = 0.f;   // ...and one column's whole game-thread cost
+	int32 StreamedColumns = 0;                                              // columns built on workers and handed over
+	int32 StreamingColumns() const { return ColPending.Num(); }
+	bool IsFarGround(const UPrimitiveComponent* C) const;
+	int32 FarGroundBlockingPawns() const;
+	bool ColumnLoadedAt(const FVector& W) const
+	{
+		const float Wd = Chunk * (float)CellCm;
+		const int32 cx = FMath::FloorToInt((W.X - OX) / Wd), cy = FMath::FloorToInt((W.Y - OY) / Wd);
+		return cx >= 0 && cy >= 0 && cx < NCX && cy < NCY && ColLoaded.IsValidIndex(cx + NCX * cy) && ColLoaded[cx + NCX * cy] != 0;
+	}
 	using FCell = int64;
 
 	// material ids — same numbers as XeniaMatter::EMat (kept here so existing call sites compile)
@@ -75,7 +105,7 @@ public:
 	void WriteSave(FXeniaVoxelSave& Out) const;
 
 	bool TraceBeam(const FVector& Start, const FVector& Dir, float MaxDist, FCell& OutIndex, FVector& OutHit, FVector& OutNormal, float& OutDist) const;
-	bool ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt);
+	bool ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt, FString* OutWhy = nullptr);   // OutWhy: too hard for the held tool
 	bool DigIndex(FCell Index, AXeniaCharacter* Who, float Damage, bool bForce = false);
 	// v0.25 plasma fusing arc: melt mined material into the air cell in front of the face the arc touches.
 	// Real rules: stone fuses into glassy slag (stone), Ferrite into solid metal-ore; wood only chars, so it never fuses.
@@ -93,6 +123,8 @@ public:
 	int32 LoadedChunks() const;
 	int32 LoadedColumns() const { int32 N = 0; for (uint8 B : ColLoaded) N += B ? 1 : 0; return N; }
 	int32 FineTiles() const { int32 N = 0; for (uint8 B : TileFine) N += B ? 1 : 0; return N; }
+	/** Tests: does the full cell mesh exist for the chunk holding this world point (its collision is what you stand on)? */
+	bool HasChunkMeshAt(const FVector& W) const;
 	uint8 AtWorld(const FVector& W) const { const FCell I = IndexAtWorld(W); return I >= 0 ? At(I) : (uint8)Air; }
 	// counts in the old landing square (the whole world is too big to count)
 	int32 CountMat(uint8 M) const;
@@ -163,38 +195,53 @@ private:
 	// flame pieces are plain mesh components: the glow material is not set up for instanced meshes
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> FlameParts;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> FireLights;
-	void HideFakeGround() const;
-	int32 ChunkId(int32 CX, int32 CY, int32 CZ) const;
+	static int32 ChunkId(int32 CX, int32 CY, int32 CZ);
 	int32 AreaOfIndex(FCell I) const;
 	bool SolidC(int32 X, int32 Y, int32 Z) const;
 	void PutCell(FCell I, uint8 M);
 	uint8 GenCell(int32 X, int32 Y, int32 Z) const;
 
 	// the generated ground, per chunk column, made when first needed
-	struct FColData
-	{
-		float H[Chunk * Chunk];
-		uint16 Top[Chunk * Chunk];
-		uint8 Shore[Chunk * Chunk];
-		bool bCave = false;
-		int32 TopLo = 1 << 30, TopHi = -1;       // v0.23 perf: lowest/highest surface cell in this column (the chunk skip reads these, not 1024 cells)
-		int32 CaveLo = 1 << 30, CaveHi = -1;   // v0.23 perf: cell-Z range of this column's cave openings (so far-above/below chunks can skip)
-		double Used = 0.0;
-	};
-	mutable TMap<int32, TUniquePtr<FColData>> ColCache;
-	mutable double CacheNow = 0.0;   // v0.23 perf: one clock read per stream tick, not one per cell lookup
-	uint8 GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z) const;
-	const FColData& ColumnData(int32 CX, int32 CY) const;
-	float CellSurface(int32 X, int32 Y) const;   // ground height for a cell column without the cache (grid samples)
-	float LandAt(int32 GX, int32 GY) const;      // the land function at a 4-cell grid point
+	using FColData = FXeniaColData;
+	using FColPtr = TSharedPtr<FXeniaColData, ESPMode::ThreadSafe>;
+	static_assert(FXeniaColData::N == Chunk * Chunk, "column data size");
+	mutable TMap<int32, FColPtr> ColCache;
+	mutable double CacheNow = 0.0;
+	static uint8 GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z);
+	const FColData& ColumnData(int32 CX, int32 CY) const { return *ColumnPtr(CX, CY); }
+	FColPtr ColumnPtr(int32 CX, int32 CY) const;
+	static FColPtr MakeColumn(int32 CX, int32 CY, bool bPlanet);   // pure: safe on any thread
+	static float LandAtS(int32 GX, int32 GY, bool bPlanet);
+	float CellSurface(int32 X, int32 Y) const;
+	float LandAt(int32 GX, int32 GY) const;
+
+	// v0.25: column streaming builds off the game thread. Noise, occupancy and meshing run as worker tasks on copies
+	// of what they read; the game thread only hands the finished meshes to the renderer and physics (cooked async),
+	// a couple per frame, nearest and ahead of the movement first.
+	static void BuildColumn(FXeniaColJob& J);
+	static void BuildChunk(const FXeniaBuildCtx& Ctx, int32 CX, int32 CY, int32 CZ, FXeniaMeshPart& Out);
+	TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> MakeColJob(int32 C, float Score, uint32 Band, bool bMore);
+	bool ApplyPart(int32 C, const FXeniaMeshPart& P);   // true when it made or changed a mesh
+	void FinishColumn(int32 C, uint32 Built);
+	void CollectBuilt();
+	void HandOver(int32 MaxMeshes);
+	void CancelColumn(int32 C);
+	void WaitForBuilds();
+	int32 DispatchBuilds();
+	// columns to build, best first (re-sorted each stream pass). Band: the chunk levels someone is near; bMore: a
+	// loaded column that only needs more levels (someone went down into its caves)
+	struct FLoadReq { float Score = 0.f; int32 C = -1; uint32 Band = 0; bool bMore = false; };
+	TArray<FLoadReq> LoadQueue;
+	TArray<uint32> ColBuilt;   // per chunk column: which chunk levels have been built (bit per level)
+	static constexpr int32 BandBelow = 2;   // chunk levels built around anyone, under them...
+	static constexpr int32 BandAbove = 1;   // ...and over them
+	TSharedPtr<FXeniaStreamShared, ESPMode::ThreadSafe> StreamShared;
+	TArray<TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>> Handover;   // built, waiting their turn on the game thread
+	TMap<int32, int32> ColPending;   // column -> the job serial building it
+	TMap<int32, int32> ChunkGen;     // chunk -> edit count (a build that saw older cells is redone)
+	int32 JobSerial = 0, WorldGen = 0, JobsInFlight = 0;
 	void TrimCache();
-	void SampleCore();
-	TArray<float> CoreH;                          // the old baked landing patch heights (sampled once, before it is hidden)
-	TBitArray<> CoreHole;
-	bool bCookNow = true;   // v0.23: sync collision cooking only for setup-style full builds
-	TMap<int64, TArray<FVector2f>> CaveAir;      // open cave spans per cell column (world Z low, high)
-	TMap<int64, float> CaveSurf;                 // cave mouths: the ground there is the old cave floor
-	TMap<FCell, uint8> OreCells;                 // ore around the old cave nodes
+	bool bCookNow = true;
 	TArray<int32> ChunkSlot;                     // chunk id -> stored chunk (or -1: made from the ground)
 	TArray<TArray<uint8>> ChunkStore;
 
@@ -202,13 +249,14 @@ private:
 	TArray<uint8> ColLoaded, ColWant;            // per chunk column: full meshes
 	TArray<uint8> TileFine;                      // per tile: 3.2 m stand-in (else part of the far surface)
 	TArray<uint8> TileDirty, SuperDirty;
+	TMap<int32, int32> TileCookWait;   // tile -> passes spent waiting for its new columns' collision to cook
 	float StreamT = 0.f;
 	void StreamTick(float Dt, bool bAll);
 	void LoadColumn(int32 C);
 	void UnloadColumn(int32 C);
 	void RebuildTile(int32 T);
 	void RebuildSuper(int32 S);
-	UProceduralMeshComponent* NewGroundMesh(bool bCollide);
+	UProceduralMeshComponent* NewGroundMesh(bool bCollide, bool bRegister = true);
 	void SetGroundMat(UProceduralMeshComponent* M);
 	bool InWorld(int32 CX, int32 CY) const;
 	UPROPERTY() TMap<int32, TObjectPtr<UProceduralMeshComponent>> ChunkMeshes;
@@ -225,7 +273,6 @@ private:
 	float PersistT = 0.f;
 	float FireT = 0.f;
 	bool bGenerated = false;
-	bool bHidGround = false;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Beacon;
 	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> MatMI;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GroundMI;

@@ -1,4 +1,4 @@
-XENIA v0.25.1 - Unreal Engine 5.8 build
+XENIA v0.26 - Unreal Engine 5.8 build
 
 First time? Read "HOW-TO-PLAY.txt". After a session: "Feedback checklist.txt".
 
@@ -26,6 +26,21 @@ MAIN MENU
                   M shows the area around you; press M again for the whole world.
   SETTINGS        graphics, window mode, vsync, volume, key rebinding, ACCOUNT,
                   and CONTROLS (see below). Also under Esc in a match.
+
+NEW IN v0.26: A NEW WORLD
+  A brand-new planet. Hills, shores, caves, ore, water, towns, places,
+  vehicles and creatures are all placed by the planet's own rules.
+  No safe zone: you land somewhere wild on real, dry ground.
+  You start with bare hands: pull up brush, branches and soft ground.
+  ONE PLASMA TOOL: make a weak Mk I from wood and stone, then upgrade the
+  same tool up to Mk IV. Each level cuts harder rock, reaches farther and
+  makes both arcs stronger. G switches the cutting and fusing arcs.
+  It drops when you die, like everything else. If you already had one,
+  it is waiting in your stash.
+  Fixes: no falling through caves, no hitch while new ground loads, and
+  mining next to a wall no longer flings you.
+  Your account, stash and items carry over. Dug or built ground, your
+  plot and your Sleeping Bags stayed with the old world.
 
 NEW IN v0.25.1: THE CUTTING ARC CUTS, AND NO SAFE BUBBLE
   The cutting arc now really cuts the ground you aim at. Before, it often

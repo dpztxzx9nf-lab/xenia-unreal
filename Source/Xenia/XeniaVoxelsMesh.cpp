@@ -7,7 +7,6 @@
 #include "XeniaFX.h"
 #include "XeniaFeel.h"
 #include "XeniaBase.h"
-#include "XeniaCaveData.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -15,6 +14,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Tasks/Task.h"
+#include "Async/TaskGraphInterfaces.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaVoxMesh, Log, All);
 
@@ -23,28 +24,65 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaVoxMesh, Log, All);
 
 namespace
 {
-	UStaticMeshComponent* FindSlice(UWorld* W)
-	{
-		if (!W) return nullptr;
-		for (TActorIterator<AStaticMeshActor> It(W); It; ++It)
-			if (UStaticMeshComponent* C = It->GetStaticMeshComponent())
-				if (C->GetStaticMesh() && C->GetStaticMesh()->GetName() == TEXT("SM_Terrain")) return C;
-		return nullptr;
-	}
+	constexpr int32 GridStep = 4;   // terrain elevation sampled every 4 cells and bilinearly blended
 }
 
-namespace
+// one chunk's finished ground mesh (or "no ground here"), ready for the game thread to hand over
+struct FXeniaMeshPart
 {
-	uint32 VoxHash(int32 X, int32 Y, int32 Z, int32 S)
-	{
-		uint32 H = (uint32)(X * 73856093) ^ (uint32)(Y * 19349663) ^ (uint32)(Z * 83492791) ^ (uint32)(S * 39916801);
-		H ^= H >> 13; H *= 1274126177u; H ^= H >> 16; return H;
-	}
-	constexpr float SliceHalf = 15000.f;   // the old baked landing patch
-	constexpr int32 GridStep = 4;          // the land function is sampled every 4 cells and blended between
-}
+	int32 Cz = 0;
+	bool bMesh = false;
+	TArray<FVector> V; TArray<int32> T; TArray<FVector> N; TArray<FVector2D> UV; TArray<FLinearColor> C; TArray<FProcMeshTangent> Tn;
+};
 
-// ---------------------------------------------------------------- the generated ground
+// everything a chunk build reads: the 3 x 3 columns around it and the changed chunks there. Nothing in it is
+// touched by the game thread while a build runs.
+struct FXeniaBuildCtx
+{
+	int32 CX0 = 0, CY0 = 0;
+	const FXeniaColData* Cols[9] = {};
+	TMap<int32, const uint8*> Edits;   // chunk id -> its stored cells (changed chunks only)
+	FVector ActorLoc = FVector::ZeroVector;
+	bool bPlanet = true;
+	const FXeniaColData& Col(int32 CX, int32 CY) const
+	{
+		const int32 dx = FMath::Clamp(CX - CX0, -1, 1), dy = FMath::Clamp(CY - CY0, -1, 1);
+		return *Cols[(dx + 1) + 3 * (dy + 1)];
+	}
+	const uint8* Edit(int32 Id) const { const uint8* const* P = Edits.Find(Id); return P ? *P : nullptr; }
+};
+
+// a chunk column being built on a worker
+struct FXeniaColJob
+{
+	int32 C = -1, Serial = 0, WorldGen = 0;
+	float Score = 0.f;
+	uint32 Band = ~0u;     // levels to build besides the surface (all of them: the right-now path)
+	bool bMore = false;    // only the Band levels missing from a loaded column (Skip: the ones it has)
+	uint32 Skip = 0;
+	uint32 Built = 0;      // out: the levels this build covered
+	FXeniaBuildCtx Ctx;
+	TSharedPtr<FXeniaColData, ESPMode::ThreadSafe> Cols[9];
+	bool bMadeCol[9] = {};
+	TArray<int32> EditIds;
+	TArray<TArray<uint8>> EditCopies;
+	int32 Gens[AXeniaVoxelField::NCZ] = {};
+	TArray<FXeniaMeshPart> Parts;
+	int32 Next = 0;
+	double BuildMs = 0.0;
+	double GameMs = 0.0;   // game-thread time spent on it: gathering inputs and handing its meshes over
+	double GatherMs = 0.0, MaxPartMs = 0.0;
+	int32 Meshes = 0;
+};
+
+struct FXeniaStreamShared
+{
+	FCriticalSection Lock;
+	TArray<TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>> Done;   // under Lock
+	TArray<UE::Tasks::FTask> Running;                              // game thread
+};
+
+// ---------------------------------------------------------------- unified procedural ground
 
 bool AXeniaVoxelField::InWorld(int32 CX, int32 CY) const
 {
@@ -54,133 +92,28 @@ bool AXeniaVoxelField::InWorld(int32 CX, int32 CY) const
 	return X * X + Y * Y < FMath::Square(XeniaWorld::WorldHalf + W);
 }
 
-float AXeniaVoxelField::LandAt(int32 GX, int32 GY) const
+float AXeniaVoxelField::LandAtS(int32 GX, int32 GY, bool bPlanet)
 {
 	const float X = OX + (GX * GridStep + 0.5f) * CellCm, Y = OY + (GY * GridStep + 0.5f) * CellCm;
-	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) return Pl->LandZ(X, Y);
-	return XeniaWorld::LandHeight(X, Y);
+	const float H = XeniaWorld::LandHeight(X, Y);
+	return bPlanet ? AXeniaPlanet::SphereZAt(X, Y, H) : H;
 }
 
-void AXeniaVoxelField::SampleCore()
+float AXeniaVoxelField::LandAt(int32 GX, int32 GY) const
 {
-	if (CoreH.Num() == CoreCells * CoreCells) return;
-	const double T0 = FPlatformTime::Seconds();
-	CoreH.SetNumUninitialized(CoreCells * CoreCells);
-	CoreHole.Init(false, CoreCells * CoreCells);
-	CaveAir.Reset();
-	CaveSurf.Reset();
-	UStaticMeshComponent* Slice = FindSlice(GetWorld());
-	const int32 CX0 = FMath::RoundToInt((-SliceHalf - OX) / CellCm), CY0 = FMath::RoundToInt((-SliceHalf - OY) / CellCm);
-	const FCollisionQueryParams TQ(SCENE_QUERY_STAT(XeniaVoxGround), true);
-	int32 Hits = 0;
-	for (int32 y = 0; y < CoreCells; ++y)
-		for (int32 x = 0; x < CoreCells; ++x)
-		{
-			const float WX = OX + (CX0 + x + 0.5f) * CellCm, WY = OY + (CY0 + y + 0.5f) * CellCm;
-			FHitResult H;
-			float Z = 0.f;
-			if (Slice && Slice->LineTraceComponent(H, FVector(WX, WY, 20000.f), FVector(WX, WY, -20000.f), TQ))
-			{
-				Z = H.ImpactPoint.Z; ++Hits;
-				// v0.23: the baked slice is shallow over the lagoon (the old basin mesh made it deep); keep the planet's basin there
-				if (WY < AXeniaPlanet::CoastY + AXeniaPlanet::BeachWidth)
-					if (const AXeniaPlanet* PlB = AXeniaPlanet::Get(GetWorld())) Z = FMath::Min(Z, PlB->LandZ(WX, WY));
-			}
-			else
-			{
-				CoreHole[x + CoreCells * y] = true;
-				const int32 X = CX0 + x, Y = CY0 + y;
-				const float Fx = (float)X / GridStep, Fy = (float)Y / GridStep;
-				const int32 Ix = (int32)Fx, Iy = (int32)Fy;
-				Z = FMath::Lerp(FMath::Lerp(LandAt(Ix, Iy), LandAt(Ix + 1, Iy), Fx - Ix), FMath::Lerp(LandAt(Ix, Iy + 1), LandAt(Ix + 1, Iy + 1), Fx - Ix), Fy - Iy);
-			}
-			CoreH[x + CoreCells * y] = Z;
-		}
-	// the caves become real air in the rock: walk each column through the old cave walls and keep the open spans
-	int32 CaveCols = 0, BadCols = 0, Fixed = 0;
-	TArray<int64> Bad;
-	const float Cell = (float)CellCm;
-	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
-	{
-		if (!It->ActorHasTag(TEXT("XeniaCave"))) continue;
-		UStaticMeshComponent* C = It->GetStaticMeshComponent();
-		if (!C || !C->GetStaticMesh()) continue;
-		const FBox B = C->Bounds.GetBox();
-		const int32 XA = FMath::Clamp(FMath::FloorToInt((B.Min.X - OX) / Cell), 0, SX - 1), XB = FMath::Clamp(FMath::CeilToInt((B.Max.X - OX) / Cell), 0, SX - 1);
-		const int32 YA = FMath::Clamp(FMath::FloorToInt((B.Min.Y - OY) / Cell), 0, SY - 1), YB = FMath::Clamp(FMath::CeilToInt((B.Max.Y - OY) / Cell), 0, SY - 1);
-		const float Top = B.Max.Z + 50.f, Bot = B.Min.Z - 50.f;
-		const FCollisionQueryParams Q(SCENE_QUERY_STAT(XeniaVoxCave), true);
-		for (int32 Y = YA; Y <= YB; ++Y)
-			for (int32 X = XA; X <= XB; ++X)
-			{
-				const int64 Col = (int64)X + (int64)SX * Y;
-				const float WX = OX + (X + 0.5f) * Cell, WY = OY + (Y + 0.5f) * Cell;
-				TArray<float> Zs;
-				FHitResult H;
-				float Z = Top;
-				for (int32 k = 0; k < 24 && C->LineTraceComponent(H, FVector(WX, WY, Z), FVector(WX, WY, Bot), Q); ++k) { Zs.Add(H.ImpactPoint.Z); Z = H.ImpactPoint.Z - 0.5f; }
-				Z = Bot;
-				for (int32 k = 0; k < 24 && C->LineTraceComponent(H, FVector(WX, WY, Z), FVector(WX, WY, Top), Q); ++k) { Zs.Add(H.ImpactPoint.Z); Z = H.ImpactPoint.Z + 0.5f; }
-				if (Zs.Num() == 0) continue;
-				Zs.Sort([](float A, float Bz) { return A > Bz; });
-				TArray<float> U;
-				for (float V : Zs) if (U.Num() == 0 || U.Last() - V > 1.5f) U.Add(V);
-				const int32 cx = X - CX0, cy = Y - CY0;
-				const bool bCore = cx >= 0 && cy >= 0 && cx < CoreCells && cy < CoreCells;
-				const bool bHole = bCore && CoreHole[cx + CoreCells * cy];
-				float Surf = CellSurface(X, Y);
-				bool bAirNow = false;
-				int32 i = 0;
-				if (bHole) { Surf = U[0]; CaveSurf.Add(Col, Surf); i = 1; }
-				else { while (i < U.Num() && U[i] > Surf - 30.f) ++i; }   // patch over solid ground
-				TArray<FVector2f> Spans;
-				float OpenTop = 0.f;
-				for (; i < U.Num(); ++i)
-				{
-					if (!bAirNow) { OpenTop = U[i]; bAirNow = true; }
-					else { Spans.Add(FVector2f(U[i], OpenTop)); bAirNow = false; }
-				}
-				if (bAirNow) { ++BadCols; Bad.Add(Col); continue; }   // an odd crossing count: borrow a neighbour's spans below
-				if (Spans.Num()) { CaveAir.FindOrAdd(Col).Append(Spans); ++CaveCols; }
-			}
-	}
-	for (int64 Col : Bad)
-	{
-		const int64 X = Col % SX, Y = Col / SX;
-		for (int32 R = 1; R <= 2; ++R)
-		{
-			const TArray<FVector2f>* Best = nullptr;
-			for (int32 dy = -R; dy <= R && !Best; ++dy) for (int32 dx = -R; dx <= R && !Best; ++dx)
-				Best = CaveAir.Find((X + dx) + (int64)SX * (Y + dy));
-			if (Best) { TArray<FVector2f> Copy = *Best; CaveAir.Add(Col, Copy); ++Fixed; break; }
-		}
-	}
-	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox landing sampled hits=%d holes=%d cave_cols=%d cave_odd=%d fixed=%d ms=%.0f"),
-		Hits, CoreHole.CountSetBits(), CaveCols, BadCols, Fixed, (FPlatformTime::Seconds() - T0) * 1000.0);
+	return LandAtS(GX, GY, AXeniaPlanet::Get(GetWorld()) != nullptr);
 }
 
 float AXeniaVoxelField::CellSurface(int32 X, int32 Y) const
 {
 	X = FMath::Clamp(X, 0, SX - 1); Y = FMath::Clamp(Y, 0, SY - 1);
-	if (CaveSurf.Num()) if (const float* S = CaveSurf.Find((int64)X + (int64)SX * Y)) return *S;
-	float Z;
-	if (X % GridStep == 0 && Y % GridStep == 0) Z = LandAt(X / GridStep, Y / GridStep);   // on the grid: no blend needed
-	else
-	{
-		const float Fx = (float)X / GridStep, Fy = (float)Y / GridStep;
-		const int32 Ix = (int32)Fx, Iy = (int32)Fy;
-		Z = FMath::Lerp(FMath::Lerp(LandAt(Ix, Iy), LandAt(Ix + 1, Iy), Fx - Ix), FMath::Lerp(LandAt(Ix, Iy + 1), LandAt(Ix + 1, Iy + 1), Fx - Ix), Fy - Iy);
-	}
-	if (CoreH.Num() == CoreCells * CoreCells)
-	{
-		const int32 CX0 = FMath::RoundToInt((-SliceHalf - OX) / CellCm), CY0 = FMath::RoundToInt((-SliceHalf - OY) / CellCm);
-		const float WX = OX + (X + 0.5f) * CellCm, WY = OY + (Y + 0.5f) * CellCm;
-		const float Box = FMath::Max(FMath::Abs(WX), FMath::Abs(WY));
-		const int32 cx = FMath::Clamp(X - CX0, 0, CoreCells - 1), cy = FMath::Clamp(Y - CY0, 0, CoreCells - 1);
-		if (Box < SliceHalf) return CoreH[cx + CoreCells * cy];
-		if (Box < SliceHalf + 2500.f) Z = FMath::Lerp(CoreH[cx + CoreCells * cy], Z, FMath::SmoothStep(0.f, 1.f, (Box - SliceHalf) / 2500.f));
-	}
-	return Z;
+	if (X % GridStep == 0 && Y % GridStep == 0) return LandAt(X / GridStep, Y / GridStep);
+	const float Fx = (float)X / GridStep, Fy = (float)Y / GridStep;
+	const int32 Ix = (int32)Fx, Iy = (int32)Fy;
+	return FMath::Lerp(
+		FMath::Lerp(LandAt(Ix, Iy), LandAt(Ix + 1, Iy), Fx - Ix),
+		FMath::Lerp(LandAt(Ix, Iy + 1), LandAt(Ix + 1, Iy + 1), Fx - Ix),
+		Fy - Iy);
 }
 
 float AXeniaVoxelField::SurfaceZ(float X, float Y) const
@@ -188,48 +121,42 @@ float AXeniaVoxelField::SurfaceZ(float X, float Y) const
 	return CellSurface(FMath::FloorToInt((X - OX) / CellCm), FMath::FloorToInt((Y - OY) / CellCm));
 }
 
-const AXeniaVoxelField::FColData& AXeniaVoxelField::ColumnData(int32 CX, int32 CY) const
+AXeniaVoxelField::FColPtr AXeniaVoxelField::ColumnPtr(int32 CX, int32 CY) const
 {
 	CX = FMath::Clamp(CX, 0, NCX - 1); CY = FMath::Clamp(CY, 0, NCY - 1);
 	const int32 Key = CX + NCX * CY;
-	if (const TUniquePtr<FColData>* P = ColCache.Find(Key)) { (*P)->Used = CacheNow > 0.0 ? CacheNow : FPlatformTime::Seconds(); return **P; }
-	TUniquePtr<FColData> D = MakeUnique<FColData>();
-	const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
-	// the land function on the 4-cell grid this column needs (shared math with CellSurface, so seams match)
+	if (const FColPtr* P = ColCache.Find(Key)) { (*P)->Used = CacheNow > 0.0 ? CacheNow : FPlatformTime::Seconds(); return *P; }
+	FColPtr D = MakeColumn(CX, CY, AXeniaPlanet::Get(GetWorld()) != nullptr);
+	ColCache.Add(Key, D);
+	return D;
+}
+
+AXeniaVoxelField::FColPtr AXeniaVoxelField::MakeColumn(int32 CX, int32 CY, bool bPlanet)
+{
+	CX = FMath::Clamp(CX, 0, NCX - 1); CY = FMath::Clamp(CY, 0, NCY - 1);
+	FColPtr D = MakeShared<FColData, ESPMode::ThreadSafe>();
 	const int32 G0x = (CX * Chunk) / GridStep, G0y = (CY * Chunk) / GridStep, GN = Chunk / GridStep + 2;
 	TArray<float> G; G.SetNumUninitialized(GN * GN);
-	for (int32 j = 0; j < GN; ++j) for (int32 i = 0; i < GN; ++i) G[i + GN * j] = LandAt(G0x + i, G0y + j);
-	const bool bNearCore = CoreH.Num() > 0 && FMath::Abs(OX + (CX + 0.5f) * Chunk * CellCm) < SliceHalf + 5000.f && FMath::Abs(OY + (CY + 0.5f) * Chunk * CellCm) < SliceHalf + 5000.f;
+	for (int32 j = 0; j < GN; ++j) for (int32 i = 0; i < GN; ++i) G[i + GN * j] = LandAtS(G0x + i, G0y + j, bPlanet);
 	for (int32 y = 0; y < Chunk; ++y)
 		for (int32 x = 0; x < Chunk; ++x)
 		{
 			const int32 X = CX * Chunk + x, Y = CY * Chunk + y;
-			float Z;
-			if (bNearCore || CaveSurf.Contains((int64)X + (int64)SX * Y)) Z = CellSurface(X, Y);
-			else
-			{
-				const float Fx = (float)X / GridStep - G0x, Fy = (float)Y / GridStep - G0y;
-				const int32 Ix = (int32)Fx, Iy = (int32)Fy;
-				Z = FMath::Lerp(FMath::Lerp(G[Ix + GN * Iy], G[Ix + 1 + GN * Iy], Fx - Ix), FMath::Lerp(G[Ix + GN * (Iy + 1)], G[Ix + 1 + GN * (Iy + 1)], Fx - Ix), Fy - Iy);
-			}
+			const float Fx = (float)X / GridStep - G0x, Fy = (float)Y / GridStep - G0y;
+			const int32 Ix = (int32)Fx, Iy = (int32)Fy;
+			const float Z = FMath::Lerp(FMath::Lerp(G[Ix + GN * Iy], G[Ix + 1 + GN * Iy], Fx - Ix), FMath::Lerp(G[Ix + GN * (Iy + 1)], G[Ix + 1 + GN * (Iy + 1)], Fx - Ix), Fy - Iy);
 			const int32 L = x + Chunk * y;
-			D->H[L] = Z;
-			D->Top[L] = (uint16)FMath::Clamp(FMath::RoundToInt((Z - OZ) / CellCm), 1, SZ - 1);
 			const float WX = OX + (X + 0.5f) * CellCm, WY = OY + (Y + 0.5f) * CellCm;
-			D->Shore[L] = (Pl && Z < Pl->SeaZ(WX, WY) + 45.f) ? 1 : 0;
-			if (CaveAir.Num()) if (const TArray<FVector2f>* Sp = CaveAir.Find((int64)X + (int64)SX * Y))
-			{
-				D->bCave = true;
-				for (const FVector2f& A : *Sp)
-				{
-					D->CaveLo = FMath::Min(D->CaveLo, FMath::FloorToInt((FMath::Min(A.X, A.Y) - OZ) / CellCm) - 1);
-					D->CaveHi = FMath::Max(D->CaveHi, FMath::CeilToInt((FMath::Max(A.X, A.Y) - OZ) / CellCm) + 1);
-				}
-			}
+			const float Sea = bPlanet ? AXeniaPlanet::SphereZAt(WX, WY, AXeniaPlanet::SeaLevelCm) : AXeniaPlanet::SeaLevelCm;
+			D->H[L] = Z;
+			D->Sea[L] = Sea;
+			D->Top[L] = (uint16)FMath::Clamp(FMath::RoundToInt((Z - OZ) / CellCm), 1, SZ - 1);
+			D->Shore[L] = (Z < Sea + 45.f) ? 1 : 0;
+			D->Biome[L] = (uint8)XeniaWorld::BiomeAt(WX, WY);
 		}
 	for (int32 L = 0; L < Chunk * Chunk; ++L) { D->TopLo = FMath::Min(D->TopLo, (int32)D->Top[L]); D->TopHi = FMath::Max(D->TopHi, (int32)D->Top[L]); }
 	D->Used = FPlatformTime::Seconds();
-	return *ColCache.Add(Key, MoveTemp(D));
+	return D;
 }
 
 void AXeniaVoxelField::TrimCache()
@@ -255,45 +182,16 @@ uint8 AXeniaVoxelField::GenCell(int32 X, int32 Y, int32 Z) const
 }
 
 // the same cell, with its column's data already in hand (the mesher fetches it once per column, not once per cell)
-uint8 AXeniaVoxelField::GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z) const
+uint8 AXeniaVoxelField::GenCellIn(const FColData& D, int32 X, int32 Y, int32 Z)
 {
 	if (Z < 0) return Bedrock;
 	if (Z >= SZ) return Air;
 	const int32 L = (X % Chunk) + Chunk * (Y % Chunk);
-	const int32 H = D.Top[L];
-	if (Z >= H) return Air;
-	if (Z >= 1 && D.bCave)
-		if (const TArray<FVector2f>* Sp = CaveAir.Find((int64)X + (int64)SX * Y))
-		{
-			const float Cz = OZ + (Z + 0.5f) * CellCm;
-			for (const FVector2f& A : *Sp) if (Cz > A.X && Cz < A.Y) return Air;
-		}
-	if (OreCells.Num()) if (const uint8* O = OreCells.Find(IXYZ(X, Y, Z))) return *O;
-	const int32 Depth = H - 1 - Z;
-	uint8 M;
-	if (Z == 0) M = Bedrock;
-	else if (D.Shore[L] && Depth <= 2) M = Sand;
-	else if (Depth <= 1)
-	{
-		const float WX = OX + (X + 0.5f) * CellCm, WY = OY + (Y + 0.5f) * CellCm;
-		M = XeniaWorld::GroundMat(WX, WY);
-	}
-	else M = Stone;
-	if (Z > 0 && Depth >= 2)
-	{
-		// ore comes in veins: a coarse 4-cell blob hash, then a fine one inside it
-		const uint32 Blob = VoxHash(X >> 2, Y >> 2, Z >> 2, SeedRep);
-		const uint32 Fine = VoxHash(X, Y, Z, SeedRep + 17);
-		const float B = (Blob % 1000) / 1000.f, F = (Fine % 1000) / 1000.f;
-		if (F < 0.55f)
-		{
-			if (Depth >= 22 && B < 0.035f) M = Voidstone;
-			else if (Depth >= 14 && B < 0.06f) M = Emberite;
-			else if (Depth >= 7 && B < 0.09f) M = Cobaltine;
-			else if (B < 0.12f) M = Ferrite;
-		}
-	}
-	return M;
+	if (Z >= D.Top[L]) return Air;
+	const float WX = OX + (X + 0.5f) * CellCm;
+	const float WY = OY + (Y + 0.5f) * CellCm;
+	const float WZ = OZ + (Z + 0.5f) * CellCm;
+	return XeniaWorld::SampleVoxel(X, Y, Z, WX, WY, WZ, D.H[L], D.Sea[L], (EXeniaBiome)D.Biome[L], D.Shore[L] != 0);
 }
 
 uint8 AXeniaVoxelField::CellAt(FCell I) const
@@ -334,47 +232,29 @@ void AXeniaVoxelField::Generate()
 {
 	const double T0 = FPlatformTime::Seconds();
 	bGenerated = false;
+	WaitForBuilds();   // no build reads the noise while the seed changes
+	++WorldGen;
+	ColPending.Reset();
+	Handover.Reset();
+	LoadQueue.Reset();
+	ChunkGen.Reset();
+	XeniaWorld::SetSeed(SeedRep);
 	ChunkSlot.Init(-1, NCX * NCY * NCZ);
 	ChunkStore.Reset();
-	OreCells.Reset();
 	ColCache.Reset();
 	CellHP.Reset();
 	Burning.Reset();
 	EditIndex.Reset();
-	SampleCore();
-	ColCache.Reset();   // the cave mouths changed some heights while sampling
 	bGenerated = true;
-	// ore the old cave nodes stood on is now part of the rock around them
-	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
-	{
-		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[c];
-		for (int32 o = 0; o < Cv.NumOres; ++o)
-		{
-			const FVector P = Cv.Ores[o];
-			const uint8 Ore = (uint8)(Ferrite + FMath::Clamp((int32)((-P.Z) / 800.f), 0, 3));
-			int32 PX, PY, PZ;
-			if (!WorldToCell(P, PX, PY, PZ)) continue;
-			for (int32 dz = -3; dz <= 3; ++dz) for (int32 dy = -3; dy <= 3; ++dy) for (int32 dx = -3; dx <= 3; ++dx)
-			{
-				const int32 X = PX + dx, Y = PY + dy, Z = PZ + dz;
-				if (X < 0 || Y < 0 || Z < 1 || X >= SX || Y >= SY || Z >= SZ) continue;
-				const FCell I = IXYZ(X, Y, Z);
-				if (OreCells.Contains(I)) continue;
-				const uint8 Was = GenCell(X, Y, Z);
-				if (Was != Stone && Was != Dirt) continue;
-				if (FVector::Dist(CellCenter(I), P) < 230.f + 60.f * (VoxHash(X, Y, Z, 5) % 3)) OreCells.Add(I, Ore);
-			}
-		}
-	}
 	ColLoaded.Init(0, NCX * NCY);
 	ColWant.Init(0, NCX * NCY);
+	ColBuilt.Init(0, NCX * NCY);
 	const int32 NT = (NCX + Tile - 1) / Tile, NS = (NT + SuperN - 1) / SuperN;
 	TileFine.Init(0, NT * NT);
 	TileDirty.Init(0, NT * NT);
 	SuperDirty.Init(1, NS * NS);
 	AppliedEdits = 0;
-	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox generated world cells=%dx%dx%d ore_cells=%d ms=%.0f"), SX, SY, SZ, OreCells.Num(), (FPlatformTime::Seconds() - T0) * 1000.0);
-	// v0.24: rebuild the sea against the real voxel ground now that SurfaceZ is ready
+	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox procedural world seed=%d cells=%dx%dx%d ms=%.0f"), SeedRep, SX, SY, SZ, (FPlatformTime::Seconds() - T0) * 1000.0);
 	if (AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) Pl->RefreshWater();
 }
 
@@ -387,7 +267,7 @@ bool AXeniaVoxelField::SolidC(int32 X, int32 Y, int32 Z) const
 	return XeniaMatter::IsSolid(CellAt(IXYZ(X, Y, Z)));
 }
 
-UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide)
+UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide, bool bRegister)
 {
 	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
@@ -403,7 +283,7 @@ UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide)
 		M->SetCollisionResponseToAllChannels(ECR_Block);
 	}
 	else M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	M->RegisterComponent();
+	if (bRegister) M->RegisterComponent();
 	return M;
 }
 
@@ -418,88 +298,161 @@ void AXeniaVoxelField::SetGroundMat(UProceduralMeshComponent* M)
 	if (GroundMI && M) M->SetMaterial(0, GroundMI);
 }
 
+// an edited chunk, rebuilt right here (digs, blasts): the same build the streaming workers run
 void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 {
 	const int32 Id = ChunkId(CX, CY, CZ);
 	if (Id < 0 || !bGenerated) return;
-	if (!ColLoaded.IsValidIndex(CX + NCX * CY) || !ColLoaded[CX + NCX * CY]) return;   // not near anyone: the stand-in shows
+	const int32 C = CX + NCX * CY;
+	if (!ColLoaded.IsValidIndex(C) || (!ColLoaded[C] && !ColPending.Contains(C))) return;   // not near anyone: the stand-in shows
+	FXeniaBuildCtx Ctx;
+	FColPtr Hold[9];
+	Ctx.CX0 = CX; Ctx.CY0 = CY;
+	for (int32 k = 0; k < 9; ++k) { Hold[k] = ColumnPtr(CX + k % 3 - 1, CY + k / 3 - 1); Ctx.Cols[k] = Hold[k].Get(); }
+	for (int32 dz = -1; dz <= 1; ++dz) for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+	{
+		const int32 Nid = ChunkId(CX + dx, CY + dy, CZ + dz);
+		if (Nid >= 0 && ChunkSlot[Nid] >= 0) Ctx.Edits.Add(Nid, ChunkStore[ChunkSlot[Nid]].GetData());
+	}
+	Ctx.ActorLoc = GetActorLocation();
+	Ctx.bPlanet = AXeniaPlanet::Get(GetWorld()) != nullptr;
+	FXeniaMeshPart P; P.Cz = CZ;
+	BuildChunk(Ctx, CX, CY, CZ, P);
+	ApplyPart(C, P);
+	if (ColLoaded[C]) ColBuilt[C] |= 1u << CZ;
+}
+
+bool AXeniaVoxelField::ApplyPart(int32 C, const FXeniaMeshPart& P)
+{
+	const int32 Id = ChunkId(C % NCX, C / NCX, P.Cz);
+	UProceduralMeshComponent* Mesh = ChunkMeshes.FindRef(Id);
+	if (!P.bMesh)
+	{
+		if (!Mesh) return false;
+		Mesh->DestroyComponent(); ChunkMeshes.Remove(Id);
+		return true;
+	}
+	const double T0 = FPlatformTime::Seconds();
+	const bool bNew = !Mesh;
+	double T1 = T0, T2 = T0;
+	if (bNew)
+	{
+		// registered while still empty (a component registered with its section in place cooks that collision right
+		// there, on the game thread: 5-50 ms); the material goes on first so the render state is made once
+		Mesh = NewGroundMesh(true, false);
+		ChunkMeshes.Add(Id, Mesh);
+		SetGroundMat(Mesh);
+		Mesh->RegisterComponent();
+		T1 = FPlatformTime::Seconds();
+		Mesh->CreateMeshSection_LinearColor(0, P.V, P.T, P.N, P.UV, P.C, P.Tn, true);
+		T2 = FPlatformTime::Seconds();
+	}
+	else
+	{
+		T1 = FPlatformTime::Seconds();
+		Mesh->CreateMeshSection_LinearColor(0, P.V, P.T, P.N, P.UV, P.C, P.Tn, true);
+		T2 = FPlatformTime::Seconds();
+	}
+	Mesh->bUseAsyncCooking = true;   // later edits cook off the game thread
+	const double T3 = FPlatformTime::Seconds();
+	const double Ms = (T3 - T0) * 1000.0;
+	if (Ms > 3.0) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxStream slow mesh ms=%.1f (make+register %.1f section %.1f rest %.1f) new=%d verts=%d tris=%d async_cook=%d"),
+		Ms, (T1 - T0) * 1000.0, (T2 - T1) * 1000.0, (T3 - T2) * 1000.0, bNew ? 1 : 0, P.V.Num(), P.T.Num() / 3, bCookNow ? 0 : 1);
+	return true;
+}
+
+// v0.25: pure: reads only Ctx (copies and shared, read-only column data), so it runs on any thread
+void AXeniaVoxelField::BuildChunk(const FXeniaBuildCtx& Ctx, int32 CX, int32 CY, int32 CZ, FXeniaMeshPart& Out)
+{
+	Out.bMesh = false;
+	const int32 Id = ChunkId(CX, CY, CZ);
+	if (Id < 0) return;
 	const int32 X0 = CX * Chunk, Y0 = CY * Chunk, Z0 = CZ * Chunk;
 	const int32 X1 = FMath::Min(X0 + Chunk, SX), Y1 = FMath::Min(Y0 + Chunk, SY), Z1 = FMath::Min(Z0 + Chunk, SZ);
-	// quick skip: the ground surface is nowhere near this chunk and nothing here was changed
-	UProceduralMeshComponent* Mesh = ChunkMeshes.FindRef(Id);
-	if (ChunkSlot[Id] < 0)
+	// quick skip: check surface band, edits, or 3D procedural cave intersections
+	if (!Ctx.Edit(Id))
 	{
 		bool bNear = false;
 		for (int32 dy = -1; dy <= 1 && !bNear; ++dy) for (int32 dx = -1; dx <= 1 && !bNear; ++dx)
 		{
 			const int32 nx = CX + dx, ny = CY + dy;
 			if (nx < 0 || ny < 0 || nx >= NCX || ny >= NCY) continue;
-			const int32 Nid = ChunkId(nx, ny, CZ);
-			if (Nid >= 0 && ChunkSlot[Nid] >= 0) { bNear = true; break; }
-			const FColData& D = ColumnData(nx, ny);
-			if (D.bCave && D.CaveHi >= Z0 - 3 && D.CaveLo <= Z1 + 3) { bNear = true; break; }   // v0.23 perf: only chunks at the cave's height
-			if (D.TopHi >= Z0 - 2 && D.TopLo <= Z1 + 2) bNear = true;
+			if (Ctx.Edit(ChunkId(nx, ny, CZ))) { bNear = true; break; }
+			const FColData& D = Ctx.Col(nx, ny);
+			if (D.TopHi >= Z0 - 2 && D.TopLo <= Z1 + 2) { bNear = true; break; }
 		}
-		if (!bNear) { if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); } return; }
+		if (!bNear)
+		{
+			const FColData& CenterCol = Ctx.Col(CX, CY);
+			if (Z1 <= CenterCol.TopHi + 2)
+			{
+				bNear = XeniaWorld::ChunkHasCaveSurface(X0, Y0, Z0, Chunk, (float)CellCm, OX, OY, OZ, CenterCol.H, Chunk, CenterCol.Sea[0]);
+			}
+		}
+		if (!bNear) return;
 	}
-	// the cells this chunk's mesh looks at, fetched once (cubes reach 3 cells around it with the smoothing and normals)
+	// Occupancy mask (0=Air, 1=Solid) across the padded chunk neighborhood so interior cells skip ore noise.
 	const int32 Pd = 3, BX0 = X0 - Pd, BY0 = Y0 - Pd, BZ0 = Z0 - Pd;
 	const int32 BNX = X1 - X0 + 2 * Pd + 1, BNY = Y1 - Y0 + 2 * Pd + 1, BNZ = Z1 - Z0 + 2 * Pd + 1;
 	TArray<uint8> Blk; Blk.SetNumUninitialized(BNX * BNY * BNZ);
 	bool bAnySolid = false, bAnyAir = false;
-	// v0.23 perf: walk it column by column, so each column's heights are looked up once (not once per cell)
 	for (int32 y = 0; y < BNY; ++y)
 		for (int32 x = 0; x < BNX; ++x)
 		{
 			const int32 GX = FMath::Clamp(BX0 + x, 0, SX - 1), GY = FMath::Clamp(BY0 + y, 0, SY - 1);
-			const FColData& CD = ColumnData(GX / Chunk, GY / Chunk);
+			const int32 ColCX = GX / Chunk, ColCY = GY / Chunk;
+			const FColData& CD = Ctx.Col(ColCX, ColCY);
+			const int32 ColL = (GX % Chunk) + Chunk * (GY % Chunk);
+			const int32 TopZ = CD.Top[ColL];
+			const float Surf = CD.H[ColL], Sea = CD.Sea[ColL];
+			const float WX = OX + (GX + 0.5f) * CellCm, WY = OY + (GY + 0.5f) * CellCm;
 			for (int32 z = 0; z < BNZ; ++z)
 			{
 				const int32 GZ = BZ0 + z;
-				uint8 M;
-				if (GZ < 0) M = Bedrock;
-				else if (GZ >= SZ) M = Air;
-				else
+				uint8 bSolid = 0;
+				if (GZ < 0) bSolid = 1;
+				else if (GZ < SZ)
 				{
-					const int32 Cid = ChunkId(GX / Chunk, GY / Chunk, GZ / Chunk);
-					if (ChunkSlot.IsValidIndex(Cid) && ChunkSlot[Cid] >= 0) M = ChunkStore[ChunkSlot[Cid]][(GX % Chunk) + Chunk * ((GY % Chunk) + Chunk * (GZ % Chunk))];
-					else M = GenCellIn(CD, GX, GY, GZ);
+					if (const uint8* E = Ctx.Edit(ChunkId(ColCX, ColCY, GZ / Chunk)))
+						bSolid = XeniaMatter::IsSolid(E[(GX % Chunk) + Chunk * ((GY % Chunk) + Chunk * (GZ % Chunk))]) ? 1 : 0;
+					else if (GZ < TopZ)
+						bSolid = XeniaWorld::IsSolidProcedural(GZ, WX, WY, OZ + (GZ + 0.5f) * CellCm, Surf, Sea) ? 1 : 0;
 				}
-				Blk[x + BNX * (y + BNY * z)] = M;
-				if (XeniaMatter::IsSolid(M)) bAnySolid = true; else bAnyAir = true;
+				Blk[x + BNX * (y + BNY * z)] = bSolid;
+				if (bSolid) bAnySolid = true; else bAnyAir = true;
 			}
 		}
-	auto CellL = [&](int32 X, int32 Y, int32 Z) -> uint8
+	auto MatL = [&](int32 X, int32 Y, int32 Z) -> uint8
 	{
+		if (Z < 0) return Bedrock;
+		if (Z >= SZ) return Air;
 		X = FMath::Clamp(X, 0, SX - 1); Y = FMath::Clamp(Y, 0, SY - 1);
-		const int32 x = X - BX0, y = Y - BY0, z = Z - BZ0;
-		if (x < 0 || y < 0 || z < 0 || x >= BNX || y >= BNY || z >= BNZ) return (Z < 0) ? (uint8)Bedrock : (Z >= SZ ? (uint8)Air : CellAt(IXYZ(X, Y, Z)));
-		return Blk[x + BNX * (y + BNY * z)];
+		if (const uint8* E = Ctx.Edit(ChunkId(X / Chunk, Y / Chunk, Z / Chunk)))
+			return E[(X % Chunk) + Chunk * ((Y % Chunk) + Chunk * (Z % Chunk))];
+		return GenCellIn(Ctx.Col(X / Chunk, Y / Chunk), X, Y, Z);
 	};
 	auto SolidL = [&](int32 X, int32 Y, int32 Z) -> bool
 	{
 		if (Z < 0) return true;
 		if (Z >= SZ) return false;
-		return XeniaMatter::IsSolid(CellL(X, Y, Z));
+		X = FMath::Clamp(X, 0, SX - 1); Y = FMath::Clamp(Y, 0, SY - 1);
+		const int32 x = X - BX0, y = Y - BY0, z = Z - BZ0;
+		if (x < 0 || y < 0 || z < 0 || x >= BNX || y >= BNY || z >= BNZ) return XeniaMatter::IsSolid(MatL(X, Y, Z));
+		return Blk[x + BNX * (y + BNY * z)] != 0;
 	};
 	auto ColTopH = [&](int32 X, int32 Y, int32& Top, float& H)
 	{
 		X = FMath::Clamp(X, 0, SX - 1); Y = FMath::Clamp(Y, 0, SY - 1);
-		const FColData& D = ColumnData(X / Chunk, Y / Chunk);
+		const FColData& D = Ctx.Col(X / Chunk, Y / Chunk);
 		const int32 L = (X % Chunk) + Chunk * (Y % Chunk);
 		Top = D.Top[L]; H = D.H[L];
 	};
-	if (!bAnySolid || !bAnyAir)
-	{
-		if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); }
-		return;
-	}
+	if (!bAnySolid || !bAnyAir) return;
 	const int32 NXc = X1 - X0 + 1, NYc = Y1 - Y0 + 1, NZc = Z1 - Z0 + 1;
 	TArray<int32> VIdx; VIdx.Init(-1, NXc * NYc * NZc);
-	TArray<FVector> Verts; TArray<int32> Tris; TArray<FVector> Norms; TArray<FVector2D> UV; TArray<FLinearColor> Cols; TArray<FProcMeshTangent> Tans;
+	TArray<FVector>& Verts = Out.V; TArray<int32>& Tris = Out.T; TArray<FVector>& Norms = Out.N; TArray<FVector2D>& UV = Out.UV; TArray<FLinearColor>& Cols = Out.C; TArray<FProcMeshTangent>& Tans = Out.Tn;
 	const float S = (float)CellCm;
-	const FVector Base = FVector(OX, OY, OZ) - GetActorLocation();
-	AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld());
+	const FVector Base = FVector(OX, OY, OZ) - Ctx.ActorLoc;
 	auto RawPos = [&](int32 i, int32 j, int32 k, bool& bHas) -> FVector
 	{
 		bool Sd[2][2][2];
@@ -565,25 +518,26 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 		uint8 M = Dirt; int32 Best = -1;
 		for (int32 c = 0; c < 8; ++c)
 		{
-			const int32 Z = k + (c >> 2);
-			if (Z < 0 || Z >= SZ) continue;
-			const uint8 Cm = CellL(i + (c & 1), j + ((c >> 1) & 1), Z);
+			const int32 Cx = i + (c & 1), Cy = j + ((c >> 1) & 1), Cz = k + (c >> 2);
+			if (Cz < 0 || Cz >= SZ || !SolidL(Cx, Cy, Cz)) continue;
+			const uint8 Cm = MatL(Cx, Cy, Cz);
 			if (!XeniaMatter::IsSolid(Cm)) continue;
-			const int32 Score = (Cm == Dirt || Cm == Stone || Cm == Sand || Cm == Bedrock) ? Z : 1000 + Cm;
+			const int32 Score = (Cm == Dirt || Cm == Stone || Cm == Sand || Cm == Bedrock) ? Cz : 1000 + Cm;
 			if (Score > Best) { Best = Score; M = Cm; }
 		}
-		const FVector Wp = P + GetActorLocation();
+		const FVector Wp = P + Ctx.ActorLoc;
 		FLinearColor Col;
 		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.15f; C.G /= 1.18f; C.B /= 1.22f; return C; };   // v0.24: richer, less muddy ground
 		if (M == Dirt) { Col = XeniaWorld::Palette(Wp.X, Wp.Y); if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, MatCol(Stone) * 1.3f, 0.55f); }
 		else if (M == Sand) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Sand), 0.3f);
-		// v0.23 playtest: exposed ore read as neon cyan diamonds. Ore is a mineral vein in the rock: stone with a tint.
-		else if (M >= Ferrite && M <= Voidstone) Col = FMath::Lerp(MatCol(Stone) * 1.1f, MatCol(M), 0.3f);
+		else if (M == Brush) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Brush), 0.25f);
+		else if (M == Crystal) Col = FMath::Lerp(MatCol(Stone), MatCol(Crystal), 0.55f);
+		else if (M >= Ferrite && M <= Voidstone) Col = FMath::Lerp(MatCol(Stone) * 1.1f, MatCol(M), 0.35f);
 		else Col = MatCol(M) * 1.1f;
 		Col.A = 1.f;
-		if (Pl)
+		if (Ctx.bPlanet)
 		{
-			const float Sea = Pl->SeaZ(Wp.X, Wp.Y);
+			const float Sea = AXeniaPlanet::SphereZAt(Wp.X, Wp.Y, AXeniaPlanet::SeaLevelCm);
 			if (Wp.Z < Sea - 30.f) { Col = Col * 0.78f; Col.A = 1.f; }   // v0.24: a visible seabed under real water, not a transparent hole
 			else if (Wp.Z < Sea + 25.f) { Col = FMath::Lerp(Col, FLinearColor(0.35f, 0.42f, 0.38f), 0.22f); Col.A = 0.85f; }   // wet shoreline
 		}
@@ -623,15 +577,8 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 					if (A) Quad(d, c, b, a); else Quad(a, b, c, d);
 				}
 			}
-	if (Tris.Num() == 0)
-	{
-		if (Mesh) { Mesh->DestroyComponent(); ChunkMeshes.Remove(Id); }
-		return;
-	}
-	if (!Mesh) { Mesh = NewGroundMesh(true); ChunkMeshes.Add(Id, Mesh); }
-	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Norms, UV, Cols, Tans, true);
-	Mesh->bUseAsyncCooking = true;   // later edits cook off the game thread
-	SetGroundMat(Mesh);
+	Out.bMesh = Tris.Num() > 0;
+	if (!Out.bMesh) { Verts.Reset(); Norms.Reset(); UV.Reset(); Cols.Reset(); Tans.Reset(); }
 }
 
 // ---------------------------------------------------------------- streaming
@@ -642,11 +589,22 @@ void AXeniaVoxelField::RemeshChunk(int32 CX, int32 CY, int32 CZ)
 void AXeniaVoxelField::EnsureLoadedAround(const FVector& At, float Range)
 {
 	if (!bGenerated) return;
+	TGuardValue<bool> CookGuard(bCookNow, true);   // asked for ground right now (spawns, teleports): its collision too
 	const float W = Chunk * (float)CellCm;
 	const int32 R = FMath::CeilToInt(Range / W);
 	const int32 cx0 = FMath::FloorToInt((At.X - OX) / W), cy0 = FMath::FloorToInt((At.Y - OY) / W);
 	for (int32 dy = -R; dy <= R; ++dy) for (int32 dx = -R; dx <= R; ++dx)
 		if (InWorld(cx0 + dx, cy0 + dy)) LoadColumn(cx0 + dx + NCX * (cy0 + dy));
+	// the tiles holding those columns are fine now: cut them out of the far surface at once, not on the next streaming pass
+	const int32 NT = (NCX + Tile - 1) / Tile, NS = (NT + SuperN - 1) / SuperN;
+	for (int32 dy = -R; dy <= R; ++dy) for (int32 dx = -R; dx <= R; ++dx)
+	{
+		if (!InWorld(cx0 + dx, cy0 + dy)) continue;
+		const int32 tx = (cx0 + dx) / Tile, ty = (cy0 + dy) / Tile, T = tx + NT * ty;
+		if (!TileFine.IsValidIndex(T) || TileFine[T]) continue;
+		TileFine[T] = 1; TileDirty[T] = 1;
+		SuperDirty[(tx / SuperN) + NS * (ty / SuperN)] = 1;
+	}
 	for (int32 T = 0; T < TileDirty.Num(); ++T) if (TileDirty[T]) RebuildTile(T);
 	for (int32 S = 0; S < SuperDirty.Num(); ++S) if (SuperDirty[S]) RebuildSuper(S);
 }
@@ -661,7 +619,8 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	StreamT = 0.25f;
 	const float W = Chunk * (float)CellCm;
 	const int32 NT = (NCX + Tile - 1) / Tile, NS = (NT + SuperN - 1) / SuperN;
-	TArray<FVector2D> Players, Views, Pawns;
+	TArray<FVector2D> Players, Views, Pawns, PlayerVel;
+	TArray<FVector> BandAt, BandPawn;   // where people and creatures are in 3D: the cave levels built around them
 	UWorld* Wd = GetWorld();
 	const bool bServer = HasAuthority();
 	if (Wd)
@@ -669,18 +628,54 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 		for (FConstPlayerControllerIterator It = Wd->GetPlayerControllerIterator(); It; ++It)
 			if (APlayerController* PC = It->Get())
 			{
-				if (APawn* P = PC->GetPawn()) Players.Add(FVector2D(P->GetActorLocation()));
-				if (PC->IsLocalController() && PC->PlayerCameraManager) Views.Add(FVector2D(PC->PlayerCameraManager->GetCameraLocation()));
+				if (APawn* P = PC->GetPawn()) { Players.Add(FVector2D(P->GetActorLocation())); PlayerVel.Add(FVector2D(P->GetVelocity())); BandAt.Add(P->GetActorLocation()); }
+				if (PC->IsLocalController() && PC->PlayerCameraManager) { Views.Add(FVector2D(PC->PlayerCameraManager->GetCameraLocation())); BandAt.Add(PC->PlayerCameraManager->GetCameraLocation()); }
 			}
 		if (bServer)
 			for (TActorIterator<APawn> It(Wd); It; ++It)
 			{
 				const FString Cn = It->GetClass()->GetName();
-				if (Cn.Contains(TEXT("Buggy")) || Cn.Contains(TEXT("Skiff")) || Cn.Contains(TEXT("Vehicle"))) Players.Add(FVector2D(It->GetActorLocation()));
-				else Pawns.Add(FVector2D(It->GetActorLocation()));
+				if (Cn.Contains(TEXT("Buggy")) || Cn.Contains(TEXT("Skiff")) || Cn.Contains(TEXT("Vehicle"))) { Players.Add(FVector2D(It->GetActorLocation())); PlayerVel.Add(FVector2D(It->GetVelocity())); BandAt.Add(It->GetActorLocation()); }
+				else { Pawns.Add(FVector2D(It->GetActorLocation())); BandPawn.Add(It->GetActorLocation()); }
 			}
 	}
+	// v0.25: the chunk levels near someone: two under them (51 m) and one over. Players and views reach the whole
+	// detail range (what they can see falling into a hole); a creature only needs the ground right around it.
+	const float LevelH = Chunk * (float)CellCm;
+	auto LevelsAt = [&](float Z) -> uint32
+	{
+		const int32 L = FMath::FloorToInt((Z - OZ) / LevelH);
+		uint32 M = 0;
+		for (int32 k = L - BandBelow; k <= L + BandAbove; ++k) if (k >= 0 && k < NCZ) M |= 1u << k;
+		return M;
+	};
+	auto BandOf = [&](int32 C) -> uint32
+	{
+		const FVector2D Ctr(OX + ((C % NCX) + 0.5f) * W, OY + ((C / NCX) + 0.5f) * W);
+		uint32 M = 0;
+		for (const FVector& A : BandAt) if (FVector2D::DistSquared(FVector2D(A), Ctr) < FMath::Square(DetailRange + 4000.f + W)) M |= LevelsAt(A.Z);
+		for (const FVector& A : BandPawn) if (FVector2D::DistSquared(FVector2D(A), Ctr) < FMath::Square(2.f * W)) M |= LevelsAt(A.Z);
+		return M;
+	};
 	TArray<FVector2D> Near = Players; Near.Append(Views);
+	TArray<FVector2D> NearVel = PlayerVel; NearVel.SetNumZeroed(Near.Num());
+	// v0.25: load order: nearest first, and what lies ahead of the movement before what lies behind
+	// (at full speed a column straight ahead counts as half as far, one straight behind half again as far)
+	auto ScoreOf = [&](int32 C) -> float
+	{
+		const FVector2D Ctr(OX + ((C % NCX) + 0.5f) * W, OY + ((C / NCX) + 0.5f) * W);
+		float Best = 1e12f;
+		for (int32 i = 0; i < Near.Num(); ++i)
+		{
+			const FVector2D To = Ctr - Near[i];
+			const float D = To.Size();
+			float S = D;
+			const float Sp = NearVel[i].Size();
+			if (Sp > 50.f && D > 1.f) S = D * (1.f - 0.5f * FVector2D::DotProduct(To / D, NearVel[i] / Sp) * FMath::Min(Sp / 1500.f, 1.f));
+			Best = FMath::Min(Best, S);
+		}
+		return Best;
+	};
 	// full meshes: columns near a player or the view (with slack before letting go)
 	TSet<int32> Want;
 	for (const FVector2D& F : Near)
@@ -693,28 +688,43 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 			if (!InWorld(cx, cy)) continue;
 			const int32 C = cx + NCX * cy;
 			const FVector2D Ctr(OX + (cx + 0.5f) * W, OY + (cy + 0.5f) * W);
-			const float Keep = ColLoaded[C] ? DetailRange + 4000.f : DetailRange;
+			const float Keep = (ColLoaded[C] || ColPending.Contains(C)) ? DetailRange + 4000.f : DetailRange;
 			if (FVector2D::DistSquared(F, Ctr) < FMath::Square(Keep + W * 0.7f)) Want.Add(C);
 		}
 	}
 	TArray<int32> Drop;
 	for (int32 C = 0; C < ColLoaded.Num(); ++C) if (ColLoaded[C] && !Want.Contains(C)) Drop.Add(C);
+	for (const TPair<int32, int32>& P : ColPending) if (!Want.Contains(P.Key)) Drop.Add(P.Key);
 	for (int32 C : Drop) UnloadColumn(C);
-	TArray<TPair<float, int32>> ToLoad;
+	TArray<FLoadReq> ToLoad;
 	for (int32 C : Want)
-		if (!ColLoaded[C])
-		{
-			const FVector2D Ctr(OX + ((C % NCX) + 0.5f) * W, OY + ((C / NCX) + 0.5f) * W);
-			float D = 1e12f; for (const FVector2D& F : Near) D = FMath::Min(D, (float)FVector2D::DistSquared(F, Ctr));
-			ToLoad.Add(TPair<float, int32>(D, C));
-		}
-	ToLoad.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
-	// v0.23 perf: a frame-time budget, not just a count (driving into new land ran at 5 fps)
+	{
+		if (!bAll && ColPending.Contains(C)) continue;
+		FLoadReq R; R.C = C;
+		if (!ColLoaded[C]) { R.Score = ScoreOf(C); R.Band = BandOf(C); ToLoad.Add(R); continue; }
+		if (bAll) continue;
+		R.Band = BandOf(C);
+		if ((R.Band & ~ColBuilt[C]) == 0) continue;
+		R.Score = ScoreOf(C); R.bMore = true;   // someone went down: the cave levels around them
+		ToLoad.Add(R);
+	}
+	ToLoad.Sort([](const FLoadReq& A, const FLoadReq& B) { return A.Score < B.Score; });
+	for (TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& J : Handover) J->Score = ScoreOf(J->C);
+	Handover.StableSort([](const TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& A, const TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& B) { return A->Score < B->Score; });
 	const double TS0 = FPlatformTime::Seconds();
 	const double BudgetS = bAll ? 1e9 : 0.004;
 	int32 Loaded = 0;
-	for (int32 i = 0; i < ToLoad.Num() && i < (bAll ? ToLoad.Num() : 3); ++i) { LoadColumn(ToLoad[i].Value); ++Loaded; if (FPlatformTime::Seconds() - TS0 > BudgetS) break; }
-	if (ToLoad.Num() > Loaded) StreamT = 0.f;
+	if (bAll)
+	{
+		for (const FLoadReq& P : ToLoad) { LoadColumn(P.C); ++Loaded; }
+	}
+	else
+	{
+		LoadQueue = MoveTemp(ToLoad);
+		ToLoad.Reset();
+		Loaded = DispatchBuilds();
+	}
+	if (bAll && ToLoad.Num() > Loaded) StreamT = 0.f;
 	const double TS1 = FPlatformTime::Seconds();
 	// the 3.2 m surface: tiles near the view, near players, and (server) near every creature
 	const float TW = Tile * W;
@@ -747,7 +757,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 		}
 	}
 	int32 TB = bAll ? 1 << 30 : 4, NTiles = 0;
-	const bool bColBacklog = ToLoad.Num() > Loaded;
+	const bool bColBacklog = LoadQueue.Num() > 0 || ColPending.Num() > 0 || (bAll && ToLoad.Num() > Loaded);
 	for (int32 T = 0; T < TileDirty.Num() && TB > 0; ++T) if (TileDirty[T]) { if (!bAll && bColBacklog && TileMeshes.Contains(T) && TileFine[T]) continue;   // re-cut it once the columns are in
 		RebuildTile(T); --TB; ++NTiles; if (!bAll && FPlatformTime::Seconds() - TS0 > BudgetS * 2.0) { TB = 0; break; } }
 	if (TB <= 0) StreamT = 0.f;
@@ -760,48 +770,223 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	else StreamT = 0.f;
 	TrimCache();
 	const double TS3 = FPlatformTime::Seconds();
-	if (!bAll && TS3 - TS0 > 0.02)
+	if (!bAll && TS3 - TS0 > 0.008)
 		UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxStream slow total_ms=%.1f cols=%d (%.1f ms) tiles=%d (%.1f ms) super=%d (%.1f ms) backlog=%d"),
-			(TS3 - TS0) * 1000.0, Loaded, (TS1 - TS0) * 1000.0, NTiles, (TS2 - TS1) * 1000.0, NSup, (TS3 - TS2) * 1000.0, ToLoad.Num() - Loaded);
+			(TS3 - TS0) * 1000.0, Loaded, (TS1 - TS0) * 1000.0, NTiles, (TS2 - TS1) * 1000.0, NSup, (TS3 - TS2) * 1000.0, LoadQueue.Num());
 }
 
-void AXeniaVoxelField::LoadColumn(int32 C)
+// v0.25: everything a column build reads, gathered on the game thread: shared column data already cached, and
+// copies of the changed chunks in the 3 x 3 columns around it
+TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> AXeniaVoxelField::MakeColJob(int32 C, float Score, uint32 Band, bool bMore)
 {
-	if (!ColLoaded.IsValidIndex(C) || ColLoaded[C]) return;
-	ColLoaded[C] = 1;
+	TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> J = MakeShared<FXeniaColJob, ESPMode::ThreadSafe>();
+	J->C = C; J->Serial = ++JobSerial; J->WorldGen = WorldGen; J->Score = Score;
+	J->Band = Band; J->bMore = bMore; J->Skip = bMore ? ColBuilt[C] : 0u;
+	J->Ctx.ActorLoc = GetActorLocation();
+	J->Ctx.bPlanet = AXeniaPlanet::Get(GetWorld()) != nullptr;
 	const int32 cx = C % NCX, cy = C / NCX;
-	// v0.23 perf: a column's mesh only exists around its surface (and its caves). Work out that cell-Z span once from this
-	// column and its neighbours, and only visit those vertical chunks (it used to test all 24, ~2 ms each).
-	int32 Lo = SZ, Hi = 0;
-	for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+	J->Ctx.CX0 = cx; J->Ctx.CY0 = cy;
+	const double Now = FPlatformTime::Seconds();
+	for (int32 k = 0; k < 9; ++k)
 	{
-		const int32 nx = cx + dx, ny = cy + dy;
-		if (nx < 0 || ny < 0 || nx >= NCX || ny >= NCY) continue;
-		const FColData& D = ColumnData(nx, ny);
-		Lo = FMath::Min(Lo, D.TopLo - 2); Hi = FMath::Max(Hi, D.TopHi + 2);
-		if (D.bCave) { Lo = FMath::Min(Lo, D.CaveLo - 3); Hi = FMath::Max(Hi, D.CaveHi + 3); }
+		const int32 nx = FMath::Clamp(cx + k % 3 - 1, 0, NCX - 1), ny = FMath::Clamp(cy + k / 3 - 1, 0, NCY - 1);
+		if (const FColPtr* P = ColCache.Find(nx + NCX * ny)) { J->Cols[k] = *P; (*P)->Used = Now; }
+		for (int32 cz = 0; cz < NCZ; ++cz)
+		{
+			const int32 Id = ChunkId(cx + k % 3 - 1, cy + k / 3 - 1, cz);
+			if (Id >= 0 && ChunkSlot[Id] >= 0) { J->EditIds.Add(Id); J->EditCopies.Add(ChunkStore[ChunkSlot[Id]]); }
+		}
 	}
-	const int32 CzA = FMath::Clamp(Lo / Chunk - 1, 0, NCZ - 1), CzB = FMath::Clamp(Hi / Chunk + 1, 0, NCZ - 1);
+	for (int32 i = 0; i < J->EditIds.Num(); ++i) J->Ctx.Edits.Add(J->EditIds[i], J->EditCopies[i].GetData());
+	for (int32 cz = 0; cz < NCZ; ++cz) J->Gens[cz] = ChunkGen.FindRef(ChunkId(cx, cy, cz));
+	return J;
+}
+
+// pure (any thread): the missing column data, then the chunks of the column that can hold a surface and that
+// matter: the land surface band, the levels near someone (Band) and anything that was changed
+void AXeniaVoxelField::BuildColumn(FXeniaColJob& J)
+{
+	const double T0 = FPlatformTime::Seconds();
+	const int32 cx = J.C % NCX, cy = J.C / NCX;
+	for (int32 k = 0; k < 9; ++k)
+	{
+		if (!J.Cols[k]) { J.Cols[k] = MakeColumn(cx + k % 3 - 1, cy + k / 3 - 1, J.Ctx.bPlanet); J.bMadeCol[k] = true; }
+		J.Ctx.Cols[k] = J.Cols[k].Get();
+	}
+	// up to just above the highest surface in this column neighbourhood (only air over it); solid deep interior
+	// chunks with no 3D caves are skipped quickly inside BuildChunk
+	int32 Hi = 0, Lo = SZ;
+	for (int32 k = 0; k < 9; ++k)
+	{
+		const int32 nx = cx + k % 3 - 1, ny = cy + k / 3 - 1;
+		if (nx < 0 || ny < 0 || nx >= NCX || ny >= NCY) continue;
+		Hi = FMath::Max(Hi, J.Cols[k]->TopHi + 2);
+		Lo = FMath::Min(Lo, J.Cols[k]->TopLo - 2);
+	}
+	const int32 CzB = FMath::Clamp(Hi / Chunk + 1, 0, NCZ - 1);
+	// v0.25: the deep caves (down to bedrock, ~10 meshes a column) are built only where someone is near them:
+	// handing them all over cost 6-10 ms of game thread per column
+	const int32 CzA = FMath::Clamp(Lo / Chunk, 0, CzB);
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
-		if (cz < CzA || cz > CzB)
-		{
-			const int32 Id = ChunkId(cx, cy, cz);
-			if (Id < 0 || (ChunkSlot.IsValidIndex(Id) && ChunkSlot[Id] >= 0) || ChunkMeshes.Contains(Id)) { /* edited or has a mesh: fall through */ }
-			else { DirtyChunks.Remove(Id); continue; }
-		}
-		RemeshChunk(cx, cy, cz);
-		DirtyChunks.Remove(ChunkId(cx, cy, cz));
+		const bool bEdited = J.Ctx.Edit(ChunkId(cx, cy, cz)) != nullptr;
+		const bool bBand = ((J.Band >> cz) & 1u) != 0;
+		bool bWant = J.bMore ? (bBand && ((J.Skip >> cz) & 1u) == 0) : (bBand || bEdited || cz >= CzA);
+		if (cz > CzB && !bEdited) bWant = false;
+		if (!bWant) continue;
+		J.Built |= 1u << cz;
+		FXeniaMeshPart& P = J.Parts.AddDefaulted_GetRef();
+		P.Cz = cz;
+		BuildChunk(J.Ctx, cx, cy, cz, P);
 	}
+	J.Built |= ~((2u << CzB) - 1u);   // the levels over the land are air: nothing to build
+	if (J.Band == ~0u) J.Built = ~0u;
+	J.BuildMs = (FPlatformTime::Seconds() - T0) * 1000.0;
+}
+
+// the right now path (spawns, teleports, loading a save): build every level and hand over in one go
+void AXeniaVoxelField::LoadColumn(int32 C)
+{
+	if (!ColLoaded.IsValidIndex(C) || (ColLoaded[C] && ColBuilt[C] == ~0u)) return;
+	CancelColumn(C);
+	TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> J = MakeColJob(C, 0.f, ~0u, ColLoaded[C] != 0);
+	BuildColumn(*J);
+	const double Now = FPlatformTime::Seconds();
+	for (int32 k = 0; k < 9; ++k)
+		if (J->bMadeCol[k])
+		{
+			const int32 Key = FMath::Clamp(C % NCX + k % 3 - 1, 0, NCX - 1) + NCX * FMath::Clamp(C / NCX + k / 3 - 1, 0, NCY - 1);
+			if (!ColCache.Contains(Key)) { J->Cols[k]->Used = Now; ColCache.Add(Key, J->Cols[k]); }
+		}
+	for (const FXeniaMeshPart& P : J->Parts) ApplyPart(C, P);
+	for (int32 cz = 0; cz < NCZ; ++cz) DirtyChunks.Remove(ChunkId(C % NCX, C / NCX, cz));
+	FinishColumn(C, J->Built);
+}
+
+void AXeniaVoxelField::FinishColumn(int32 C, uint32 Built)
+{
+	const bool bWas = ColLoaded[C] != 0;
+	ColLoaded[C] = 1;
+	ColBuilt[C] |= Built;
+	ColPending.Remove(C);
+	if (bWas) return;   // more levels of a loaded column: the stand-in is already gone
 	const int32 NT = (NCX + Tile - 1) / Tile;
-	const int32 T = (cx / Tile) + NT * (cy / Tile);
+	const int32 T = ((C % NCX) / Tile) + NT * ((C / NCX) / Tile);
 	if (TileDirty.IsValidIndex(T)) TileDirty[T] = 1;
+}
+
+void AXeniaVoxelField::CancelColumn(int32 C)
+{
+	ColPending.Remove(C);   // a build still running for it is thrown away when it comes back
+	Handover.RemoveAll([C](const TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& J) { return J->C == C; });
+}
+
+void AXeniaVoxelField::CollectBuilt()
+{
+	if (!StreamShared) return;
+	TArray<TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>> Got;
+	{
+		FScopeLock L(&StreamShared->Lock);
+		Got = MoveTemp(StreamShared->Done);
+		StreamShared->Done.Reset();
+	}
+	StreamShared->Running.RemoveAll([](const UE::Tasks::FTask& T) { return T.IsCompleted(); });
+	const double Now = FPlatformTime::Seconds();
+	for (TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& J : Got)
+	{
+		--JobsInFlight;
+		StreamBuildMs = FMath::Max(StreamBuildMs, (float)J->BuildMs);
+		if (!bGenerated || J->WorldGen != WorldGen || ColPending.FindRef(J->C) != J->Serial) continue;   // unloaded, redone or a new world
+		for (int32 k = 0; k < 9; ++k)
+			if (J->bMadeCol[k])
+			{
+				const int32 Key = FMath::Clamp(J->C % NCX + k % 3 - 1, 0, NCX - 1) + NCX * FMath::Clamp(J->C / NCX + k / 3 - 1, 0, NCY - 1);
+				if (!ColCache.Contains(Key)) { J->Cols[k]->Used = Now; ColCache.Add(Key, J->Cols[k]); }
+			}
+		Handover.Add(J);
+	}
+	if (Got.Num()) Handover.StableSort([](const TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& A, const TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe>& B) { return A->Score < B->Score; });
+}
+
+// the only game-thread part of a streamed column: give its finished meshes to the renderer and physics, a few per frame
+void AXeniaVoxelField::HandOver(int32 MaxMeshes)
+{
+	if (Handover.Num() == 0) return;
+	TGuardValue<bool> CookGuard(bCookNow, false);   // collision cooks on a worker; the stand-in stays until it is in
+	const double T0 = FPlatformTime::Seconds();
+	int32 Made = 0;
+	while (Handover.Num() && Made < MaxMeshes)
+	{
+		FXeniaColJob& J = *Handover[0];
+		while (J.Next < J.Parts.Num() && Made < MaxMeshes)
+		{
+			const FXeniaMeshPart& P = J.Parts[J.Next++];
+			const int32 Id = ChunkId(J.C % NCX, J.C / NCX, P.Cz);
+			if (ChunkGen.FindRef(Id) != J.Gens[P.Cz]) { DirtyChunks.AddUnique(Id); continue; }   // dug while it was built: redo it here
+			const double A0 = FPlatformTime::Seconds();
+			if (ApplyPart(J.C, P)) { ++Made; ++J.Meshes; }
+			const double PartMs = (FPlatformTime::Seconds() - A0) * 1000.0;
+			J.GameMs += PartMs; J.MaxPartMs = FMath::Max(J.MaxPartMs, PartMs);
+		}
+		if (J.Next >= J.Parts.Num())
+		{
+			StreamColGameMs = FMath::Max(StreamColGameMs, (float)J.GameMs);
+			if (J.GameMs > 4.0) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxStream slow column ms=%.1f gather=%.2f parts=%d meshes=%d worst_mesh=%.2f"), J.GameMs, J.GatherMs, J.Parts.Num(), J.Meshes, J.MaxPartMs);
+			++StreamedColumns;
+			FinishColumn(J.C, J.Built);
+			Handover.RemoveAt(0);
+		}
+	}
+	const float Ms = (FPlatformTime::Seconds() - T0) * 1000.0;
+	StreamHandMs = FMath::Max(StreamHandMs, Ms);
+	if (Ms > 4.f) UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVoxStream slow hand-over ms=%.1f meshes=%d"), Ms, Made);
+}
+
+// v0.25: the hitch fix. A column build (noise, cells, surface nets: 100+ ms) runs on a worker; here we only gather
+// its inputs. Runs every frame; few builds at a time, so the load order still decides what comes next.
+int32 AXeniaVoxelField::DispatchBuilds()
+{
+	if (!bGenerated || LoadQueue.Num() == 0) return 0;
+	if (!StreamShared) StreamShared = MakeShared<FXeniaStreamShared, ESPMode::ThreadSafe>();
+	const int32 MaxJobs = FMath::Clamp(FTaskGraphInterface::Get().GetNumWorkerThreads() - 1, 1, 6);
+	TSharedPtr<FXeniaStreamShared, ESPMode::ThreadSafe> Sh = StreamShared;
+	int32 N = 0, i = 0;
+	for (; i < LoadQueue.Num() && JobsInFlight < MaxJobs && Handover.Num() < MaxJobs * 2; ++i)
+	{
+		const FLoadReq& R = LoadQueue[i];
+		const int32 C = R.C;
+		if (ColPending.Contains(C) || (ColLoaded[C] != 0) != R.bMore) continue;   // taken care of since
+		const double G0 = FPlatformTime::Seconds();
+		TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> J = MakeColJob(C, R.Score, R.Band, R.bMore);
+		J->GameMs = J->GatherMs = (FPlatformTime::Seconds() - G0) * 1000.0;
+		ColPending.Add(C, J->Serial);
+		++JobsInFlight; ++N;
+		Sh->Running.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [J, Sh]()
+		{
+			BuildColumn(*J);
+			FScopeLock L(&Sh->Lock);
+			Sh->Done.Add(J);
+		}, UE::Tasks::ETaskPriority::BackgroundHigh));
+	}
+	LoadQueue.RemoveAt(0, i);
+	return N;
+}
+
+void AXeniaVoxelField::WaitForBuilds()
+{
+	if (!StreamShared) return;
+	for (UE::Tasks::FTask& T : StreamShared->Running) T.Wait();
+	StreamShared->Running.Reset();
 }
 
 void AXeniaVoxelField::UnloadColumn(int32 C)
 {
-	if (!ColLoaded.IsValidIndex(C) || !ColLoaded[C]) return;
+	if (!ColLoaded.IsValidIndex(C)) return;
+	const bool bPart = ColPending.Contains(C);
+	CancelColumn(C);
+	if (!ColLoaded[C] && !bPart) return;
 	ColLoaded[C] = 0;
+	ColBuilt[C] = 0;
 	const int32 cx = C % NCX, cy = C / NCX;
 	for (int32 cz = 0; cz < NCZ; ++cz)
 	{
@@ -885,10 +1070,20 @@ static void AddGroundPatch(const AXeniaVoxelField* F, FGroundBuild& B, int32 X0,
 void AXeniaVoxelField::RebuildTile(int32 T)
 {
 	if (!TileDirty.IsValidIndex(T)) return;
-	TileDirty[T] = 0;
 	const int32 NT = (NCX + Tile - 1) / Tile;
 	const int32 tx = T % NT, ty = T / NT;
 	UProceduralMeshComponent* M = TileMeshes.FindRef(T);
+	// the stand-in surface is what you stand on until the full meshes of a newly loaded column have their collision:
+	// cutting it out while those still cook off the game thread left a moment with no ground at all (things fell through)
+	if (M)
+		for (int32 cy = ty * Tile; cy < FMath::Min((ty + 1) * Tile, NCY); ++cy)
+			for (int32 cx = tx * Tile; cx < FMath::Min((tx + 1) * Tile, NCX); ++cx)
+				if (ColLoaded[cx + NCX * cy])
+					for (int32 cz = 0; cz < NCZ; ++cz)
+						if (const UProceduralMeshComponent* C = ChunkMeshes.FindRef(ChunkId(cx, cy, cz)))
+							if (!C->BodyInstance.IsValidBodyInstance() && ++TileCookWait.FindOrAdd(T) < 40) return;   // still cooking: next pass (stays dirty, ~10 s at most)
+	TileCookWait.Remove(T);
+	TileDirty[T] = 0;
 	FGroundBuild B;
 	if (TileFine[T])
 	{
@@ -923,39 +1118,24 @@ void AXeniaVoxelField::RebuildSuper(int32 Si)
 		}
 	if (B.T.Num() == 0) { if (M) { M->DestroyComponent(); SuperMeshes.Remove(Si); } return; }
 	// far ground: collision only on the server (creatures far from players stand on it)
-	if (!M) { M = NewGroundMesh(HasAuthority()); M->SetCastShadow(false); SuperMeshes.Add(Si, M); }
+	if (!M)
+	{
+		M = NewGroundMesh(HasAuthority()); M->SetCastShadow(false); SuperMeshes.Add(Si, M);
+		if (HasAuthority())
+		{
+			// the far surface is coarse (25 m grid) and can sit a metre off the real ground: it answers traces (far creatures
+			// find their footing on it) but never holds up a person, a vehicle or a loose rock. Clients never had it at all.
+			M->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+			M->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			M->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+			M->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
+			M->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
+			M->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		}
+	}
 	M->bUseAsyncCooking = true;
 	M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, B.Tn, HasAuthority());
 	SetGroundMat(M);
-}
-
-void AXeniaVoxelField::HideFakeGround() const
-{
-	// the old baked landing patch and the beach strip are replaced by real cells; the wide land past 150 m stays
-	if (UStaticMeshComponent* Slice = FindSlice(GetWorld()))
-	{
-		Slice->SetVisibility(false);
-		Slice->SetHiddenInGame(true);
-		Slice->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	}
-	// the old cave shells: the caves are real air in the cells now. Kept invisible and out of everyone's way.
-	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
-		if (It->ActorHasTag(TEXT("XeniaCave")))
-			if (UStaticMeshComponent* C = It->GetStaticMeshComponent())
-			{
-				C->SetVisibility(false);
-				C->SetHiddenInGame(true);
-				C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			}
-	if (AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld()))
-		for (UProceduralMeshComponent* M : { Pl->BasinMesh.Get(), Pl->LandMesh.Get(), Pl->PassMesh.Get(), Pl->ShaftMesh.Get(), Pl->RuinMesh.Get() })
-			if (M)
-			{
-				M->ClearAllMeshSections();
-				M->SetVisibility(false);
-				M->SetHiddenInGame(true);
-				M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			}
 }
 
 int32 AXeniaVoxelField::CollapseAround(FCell Index)
@@ -1046,4 +1226,19 @@ int32 AXeniaVoxelField::CollapseAround(FCell Index)
 		PersistSoon();
 	}
 	return Fell;
+}
+
+bool AXeniaVoxelField::IsFarGround(const UPrimitiveComponent* C) const
+{
+	for (const auto& P : SuperMeshes) if (P.Value.Get() == C) return true;
+	return false;
+}
+
+int32 AXeniaVoxelField::FarGroundBlockingPawns() const
+{
+	int32 N = 0;
+	for (const auto& P : SuperMeshes)
+		if (const UProceduralMeshComponent* M = P.Value.Get())
+			if (M->IsCollisionEnabled() && M->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block) ++N;
+	return N;
 }

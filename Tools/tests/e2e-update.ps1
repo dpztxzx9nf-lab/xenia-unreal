@@ -6,7 +6,7 @@
 #               relaunches and rejoins (different process, new files, no clicks)
 #             4 a client on the old version joins a server that is already newer -> it updates itself, relaunches, rejoins
 # Prereq: .\Invoke-Package.ps1 -Config Development has produced <work>\PackagedDevelopment\Windows (the build under test).
-param([string]$Work = 'C:\Users\Golf\engine-test\unreal')
+param([string]$Work = (Split-Path (Split-Path (Split-Path $PSScriptRoot))))
 $ErrorActionPreference = 'Continue'
 $u = $Work; $e = "$u\e2e"; $p = "$u\Xenia"
 if (Get-Process | ? { $_.ProcessName -match 'Fortnite|^obs|Streamlabs' }) { "ABORT gaming/streaming"; exit 2 }

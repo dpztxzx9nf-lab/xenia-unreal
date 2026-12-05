@@ -11,7 +11,8 @@
 #include "XeniaBuggy.h"
 #include "XeniaWeather.h"
 #include "XeniaCave.h"
-#include "XeniaCaveData.h"
+#include "XeniaVoxels.h"
+#include "XeniaMatter.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -105,6 +106,24 @@ namespace
 		return Pl->WaterDepthAt(FVector(X, Y, Floor)) > Min;
 	}
 	bool Wet(const AXeniaPlanet* Pl, float X, float Y) { return Pl && Pl->WaterDepthAt(FVector(X, Y, GroundAt(Pl->GetWorld(), Pl, X, Y))) > 40.f; }
+	// a cave floor under (X,Y) near height Z, from the voxel rules themselves (works before the chunk has a mesh):
+	// open air with rock under it and two more open cells over it. Returns false if there is no such floor within reach.
+	bool CaveFloorNear(const UWorld* W, float X, float Y, float Z, float Up, float Down, float& OutZ)
+	{
+		const AXeniaVoxelField* V = AXeniaVoxelField::Get(W);
+		if (!V || !V->IsReady()) return false;
+		const float C = (float)AXeniaVoxelField::CellCm;
+		const float Z0 = FMath::FloorToFloat(Z / C) * C + 0.5f * C;   // a cell centre near Z
+		for (float Cz = Z0 + Up; Cz >= Z0 - Down; Cz -= C)
+		{
+			if (XeniaMatter::IsSolid(V->AtWorld(FVector(X, Y, Cz)))) continue;
+			if (!XeniaMatter::IsSolid(V->AtWorld(FVector(X, Y, Cz - C)))) continue;
+			if (XeniaMatter::IsSolid(V->AtWorld(FVector(X, Y, Cz + C))) || XeniaMatter::IsSolid(V->AtWorld(FVector(X, Y, Cz + 2.f * C)))) continue;
+			OutZ = Cz - 0.5f * C;
+			return true;
+		}
+		return false;
+	}
 }
 
 // ------------------------------------------------------------------ creature
@@ -414,6 +433,7 @@ FVector AXeniaCreature::PickWander() const
 	FVector C = Home;
 	if (Wild && Wild->Herds.IsValidIndex(Herd)) C = Wild->Herds[Herd].Center;
 	const bool bSea = IsSea();
+	if (IsCave()) return C + FVector(FMath::FRandRange(-600.f, 600.f), FMath::FRandRange(-600.f, 600.f), 0.f);   // its own chamber
 	const float R = bSea ? (IsPredator() ? 9000.f : 2200.f) : (IsPredator() ? 4500.f : 1600.f);
 	for (int32 k = 0; k < 6; ++k)
 	{
@@ -455,7 +475,8 @@ void AXeniaCreature::TickNeeds(float Dt, bool bActiveThink)
 	Hunger = FMath::Min(100.f, Hunger + Dt * (IsPredator() ? 1.1f : 0.55f));
 	Thirst = FMath::Min(100.f, Thirst + Dt * (Temp > 28.f ? 1.0f : 0.45f));
 	Tired  = FMath::Min(100.f, Tired  + Dt * ((Rain > 0.4f || Dark > 0.55f) ? 0.7f : 0.28f));
-	if (State == S_Eat || State == S_Graze) Hunger = FMath::Max(0.f, Hunger - Dt * 7.f);
+	// only eating feeds: a grazer cropping the ground, a predator at its kill (an idle predator is not eating, so it gets hungry and hunts)
+	if (State == S_Eat || (State == S_Graze && !IsPredator())) Hunger = FMath::Max(0.f, Hunger - Dt * 7.f);
 	if (IsSea() || WetAt(GetActorLocation())) Thirst = FMath::Max(0.f, Thirst - Dt * 18.f);
 	if (State == S_Sleep) { Tired = FMath::Max(0.f, Tired - Dt * 10.f); }
 	(void)bActiveThink;
@@ -670,9 +691,11 @@ void AXeniaCreature::MoveServer(float Dt)
 	{
 		Next = Me + FRotator(0, Yaw, 0).Vector() * Speed * Dt;
 		// no swimming, no climbing cliffs (mesas, crater walls), and predators keep out of the safe zone unless chasing
-		const float GZ = GroundAt(GetWorld(), Pl, Next.X, Next.Y, this);
-		const float Rise = GZ - Me.Z;
-		if (WetAt(Next) || Rise > 45.f + 1.2f * FVector::Dist2D(Next, Me) || (IsPredator() && Xenia::InSafeZone(Next) && State != S_Hunt))
+		// a cave creature walks the cave floor it is on (the planet's surface is far over its head); no floor ahead is a wall
+		float GZ = 0.f;
+		const bool bFloor = IsCave() ? CaveFloorNear(GetWorld(), Next.X, Next.Y, Me.Z + 1.f, 90.f, 200.f, GZ) : (GZ = GroundAt(GetWorld(), Pl, Next.X, Next.Y, this), true);
+		const float Rise = bFloor ? GZ - Me.Z : 1e9f;
+		if ((!IsCave() && WetAt(Next)) || Rise > 45.f + 1.2f * FVector::Dist2D(Next, Me) || (IsPredator() && Xenia::InSafeZone(Next) && State != S_Hunt))
 		{
 			Next = Me; Speed = FMath::Max(0.f, Speed - Sp.Run * 4.f * Dt);   // frame-rate independent
 			Goal = State == S_Flee ? Me + (Me - FleeFrom).GetSafeNormal2D().RotateAngleAxis((GetUniqueID() & 1) ? 80.f : -80.f, FVector::UpVector) * 2500.f : PickWander();   // fleeing into a wall or water: break sideways
@@ -684,7 +707,13 @@ void AXeniaCreature::MoveServer(float Dt)
 	else
 	{
 		GroundT -= Dt;   // standing: re-settle on the ground now and then (dug voxels, a buggy parked on the spot)
-		if (GroundT <= 0.f) { GroundT = 1.f; Next.Z = GroundAt(GetWorld(), Pl, Me.X, Me.Y, this); }
+		if (GroundT <= 0.f)
+		{
+			GroundT = 1.f;
+			float Fz;
+			if (!IsCave()) Next.Z = GroundAt(GetWorld(), Pl, Me.X, Me.Y, this);
+			else if (CaveFloorNear(GetWorld(), Me.X, Me.Y, Me.Z + 1.f, 90.f, 600.f, Fz)) Next.Z = Fz;   // the floor dug out from under it: drop to the next
+		}
 	}
 	SetActorLocationAndRotation(Next, FRotator(0, Yaw, 0));
 }
@@ -914,72 +943,115 @@ void AXeniaWildlife::SpawnAll(UWorld* W)
 			Wild->SpawnOne(S, P, Idx);
 		}
 	};
-	// right by the landing: two Dunehorn herds you can see from the rim, and one Stalkhorn on the prowl further out
-	AddHerd(EXeniaSpecies::Dunehorn, FVector2D(17000.f, 14000.f), 6, TEXT("Landing Basin"));
-	AddHerd(EXeniaSpecies::Dunehorn, FVector2D(-18000.f, 12500.f), 5, TEXT("Landing Basin"));
-	AddHerd(EXeniaSpecies::Stalkhorn, FVector2D(30000.f, 26000.f), 1, TEXT("Landing Basin"));
-	// every region: its own grazers, and predators where the ground is wild
-	for (int32 s = 1; s < XeniaWorld::NumSites; ++s)
+	// Rule-driven wildlife distribution across procedural biomes and open waters
+	FRandomStream Rs(XeniaWorld::GetSeed() ^ 0x5177);
+	for (int32 Sample = 0; Sample < 28 && Wild->Herds.Num() < 24; ++Sample)
 	{
-		const FXeniaBiomeSite& Site = XeniaWorld::Site(s);
-		const FString Nm = Site.Name;
-		EXeniaSpecies G = EXeniaSpecies::Dunehorn; bool bPred = false;
-		if (Nm.Contains(TEXT("Salt")) || Nm.Contains(TEXT("Glass"))) G = EXeniaSpecies::Glassback;
-		else if (Nm.Contains(TEXT("Fen")) || Nm.Contains(TEXT("Bone"))) G = EXeniaSpecies::FenStrider;
-		else if (Nm.Contains(TEXT("Basalt"))) G = EXeniaSpecies::Glassback;
-		bPred = Nm.Contains(TEXT("Rust")) || Nm.Contains(TEXT("Basalt")) || Nm.Contains(TEXT("Glass")) || Nm.Contains(TEXT("Ember"));
-		AddHerd(G, Site.Center + FVector2D(-4000.f, -3000.f), R.RandRange(5, 8), Site.Name);
-		AddHerd(G, Site.Center + FVector2D(4500.f, 3500.f), R.RandRange(4, 7), Site.Name);
-		if (bPred) AddHerd(EXeniaSpecies::Stalkhorn, Site.Center + FVector2D(6000.f, -6000.f), 1, Site.Name);
-	}
-	// v0.24: life in the sky and under the ground
-	AddHerd(EXeniaSpecies::Windkite, FVector2D(-7500.f, 3500.f), 3, TEXT("Echo Spire"));
-	AddHerd(EXeniaSpecies::Windkite, FVector2D(-200000.f, 220000.f), 3, TEXT("Basalt Highlands"));
-	AddHerd(EXeniaSpecies::Windkite, FVector2D(60000.f, 400000.f), 2, TEXT("Glass Barrens"));
-	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
-	{
-		const auto& Cave = XeniaCaveData::Caves[c];
-		FHerd H; H.Species = EXeniaSpecies::Gloomite; H.Home = Cave.Chamber; H.Center = Cave.Chamber; H.Want = 3; H.RespawnT = 0.f; H.Where = Cave.Name;
-		const int32 Idx = Wild->Herds.Add(H);
-		for (int32 i = 0; i < 3; ++i)
+		const float Ang = Rs.FRandRange(0.f, 2.f * PI);
+		const float Rad = FMath::Sqrt(Rs.FRandRange(0.02f, 0.85f)) * XeniaWorld::WorldHalf;
+		const FVector2D XY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+		const EXeniaBiome B = XeniaWorld::BiomeAt(XY.X, XY.Y);
+		const TCHAR* Nm = XeniaWorld::BiomeInfo(B).Name;
+		if (B == EXeniaBiome::Ocean)
 		{
-			FVector P = Cave.Chamber + FVector(R.FRandRange(-400.f, 400.f), R.FRandRange(-400.f, 400.f), 40.f);
-			Wild->SpawnOne(EXeniaSpecies::Gloomite, P, Idx);
+			FVector Spot;
+			if (!AXeniaBuggy::WaterSpotNear(W, XY, 260.f, 30000.f, Spot)) continue;
+			const int32 Roll = Sample % 5;
+			const EXeniaSpecies Sp = (Roll == 0) ? EXeniaSpecies::Reefjaw : ((Roll == 1) ? EXeniaSpecies::Lanternray : EXeniaSpecies::Glintfin);
+			const int32 Count = (Sp == EXeniaSpecies::Reefjaw) ? 1 : ((Sp == EXeniaSpecies::Lanternray) ? 2 : 6);
+			FHerd H{ Sp, Spot, Spot, Count, 0.f, Nm };
+			const int32 Idx = Wild->Herds.Add(H);
+			const float Spread = Sp == EXeniaSpecies::Reefjaw ? 0.f : 700.f;
+			for (int32 i = 0; i < Count; ++i)
+			{
+				FVector P = Spot + FVector(R.FRandRange(-Spread, Spread), R.FRandRange(-Spread, Spread), 0.f);
+				if (!Deep(Pl, P.X, P.Y, 150.f)) P = Spot;
+				Wild->SpawnOne(Sp, P, Idx);
+			}
+			continue;
+		}
+		EXeniaSpecies G = EXeniaSpecies::Dunehorn;
+		bool bPred = false;
+		if (B == EXeniaBiome::SaltFlats || B == EXeniaBiome::GlassBarrens || B == EXeniaBiome::BasaltHighlands) G = EXeniaSpecies::Glassback;
+		else if (B == EXeniaBiome::ShaleFen || B == EXeniaBiome::BoneIsles) G = EXeniaSpecies::FenStrider;
+		bPred = (B == EXeniaBiome::RustBadlands || B == EXeniaBiome::BasaltHighlands || B == EXeniaBiome::GlassBarrens || B == EXeniaBiome::EmberSteppe);
+		AddHerd(G, XY, R.RandRange(4, 7), Nm);
+		if (bPred && (Sample % 2 == 0)) AddHerd(EXeniaSpecies::Stalkhorn, XY + FVector2D(3500.f, -3500.f), 1, Nm);
+	}
+	// Windkites ride the updrafts over the highest dry ground (ridges, highlands, barrens): the tallest few spots found, kept well apart
+	{
+		FRandomStream Rk(XeniaWorld::GetSeed() ^ 0x4B17E);
+		TArray<FVector> Tops;
+		for (int32 k = 0; k < 400; ++k)
+		{
+			const float Ang = Rk.FRandRange(0.f, 2.f * PI), Rad = FMath::Sqrt(Rk.FRandRange(0.01f, 0.85f)) * XeniaWorld::WorldHalf;
+			const FVector2D XY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+			const float H = XeniaWorld::LandHeight(XY.X, XY.Y);
+			if (H < 300.f || Wet(Pl, XY.X, XY.Y)) continue;
+			Tops.Add(FVector(XY, H));
+		}
+		Tops.Sort([](const FVector& A, const FVector& B) { return A.Z > B.Z; });
+		TArray<FVector2D> Flocks;
+		for (const FVector& T : Tops)
+		{
+			if (Flocks.Num() >= 4) break;
+			bool bNear = false; for (const FVector2D& F : Flocks) bNear |= FVector2D::Distance(F, FVector2D(T)) < 40000.f;
+			if (bNear) continue;
+			Flocks.Add(FVector2D(T));
+			AddHerd(EXeniaSpecies::Windkite, FVector2D(T), 2 + (Flocks.Num() % 2), XeniaWorld::BiomeInfo(XeniaWorld::BiomeAt(T.X, T.Y)).Name);
 		}
 	}
-	// v0.17 THE SEA: schools, rays and sharks, each part of the sea with its own life
-	int32 SeaFish = 0, SeaRays = 0, SeaJaws = 0;
-	auto AddSea = [&](EXeniaSpecies S, const FVector2D& XY, int32 N, const TCHAR* Where)
+	// Reefjaws patrol deep open water (deeper than 5 m), each its own range, well apart
 	{
-		FVector Spot;
-		if (!AXeniaBuggy::WaterSpotNear(W, XY, 260.f, 30000.f, Spot)) { UE_LOG(LogXeniaWild, Log, TEXT("XeniaSeaLife no open water near %s"), Where); return; }
-		FHerd H{ S, Spot, Spot, N, 0.f, Where };
-		const int32 Idx = Wild->Herds.Add(H);
-		const float Spread = S == EXeniaSpecies::Reefjaw ? 0.f : (S == EXeniaSpecies::Lanternray ? 900.f : 600.f);
-		for (int32 i = 0; i < N; ++i)
+		FRandomStream Rj(XeniaWorld::GetSeed() ^ 0x5EA7A);
+		int32 Sharks = 0; for (const FHerd& H : Wild->Herds) Sharks += H.Species == EXeniaSpecies::Reefjaw;
+		TArray<FVector2D> Ranges;
+		for (int32 k = 0; k < 600 && Sharks < 3; ++k)
 		{
-			FVector P = Spot + FVector(R.FRandRange(-Spread, Spread), R.FRandRange(-Spread, Spread), 0.f);
-			if (!Deep(Pl, P.X, P.Y, 150.f)) P = Spot;
-			if (Wild->SpawnOne(S, P, Idx)) { if (S == EXeniaSpecies::Glintfin) ++SeaFish; else if (S == EXeniaSpecies::Lanternray) ++SeaRays; else ++SeaJaws; }
+			const float Ang = Rj.FRandRange(0.f, 2.f * PI), Rad = FMath::Sqrt(Rj.FRandRange(0.01f, 0.85f)) * XeniaWorld::WorldHalf;
+			const FVector2D XY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+			if (!Deep(Pl, XY.X, XY.Y, 500.f)) continue;
+			bool bNear = false; for (const FVector2D& F : Ranges) bNear |= FVector2D::Distance(F, XY) < 60000.f;
+			for (const FHerd& H : Wild->Herds) bNear |= H.Species == EXeniaSpecies::Reefjaw && FVector2D::Distance(FVector2D(H.Home), XY) < 60000.f;
+			if (bNear) continue;
+			Ranges.Add(XY);
+			const FVector Spot(XY, Pl->SeaZ(XY.X, XY.Y));
+			FHerd H{ EXeniaSpecies::Reefjaw, Spot, Spot, 1, 0.f, TEXT("the open sea") };
+			Wild->SpawnOne(EXeniaSpecies::Reefjaw, Spot, Wild->Herds.Add(H));
+			++Sharks;
 		}
-	};
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(-4000.f, -11000.f),    7, TEXT("Landing Shallows"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(6500.f, -14000.f),     6, TEXT("Landing Shallows"));
-	AddSea(EXeniaSpecies::Lanternray, FVector2D(-9000.f, -21000.f),    2, TEXT("Landing Shallows"));
-	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(3000.f, -34000.f),     1, TEXT("Open Sea"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(40000.f, -120000.f),   8, TEXT("Open Sea"));
-	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(60000.f, -150000.f),   1, TEXT("Open Sea"));
-	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(30000.f, -245000.f),   1, TEXT("Bone Isles"));
-	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(55000.f, -270000.f),   1, TEXT("Bone Isles"));
-	AddSea(EXeniaSpecies::Lanternray, FVector2D(15000.f, -280000.f),   3, TEXT("Bone Isles"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(70000.f, -255000.f),   6, TEXT("Bone Isles"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(-60000.f, -60000.f),   7, TEXT("Open Sea"));
-	AddSea(EXeniaSpecies::Lanternray, FVector2D(-80000.f, -170000.f),  3, TEXT("Open Sea"));
-	AddSea(EXeniaSpecies::Glintfin,   FVector2D(120000.f, -190000.f),  6, TEXT("Bone Isles"));
-	AddSea(EXeniaSpecies::Reefjaw,    FVector2D(-50000.f, -210000.f),  1, TEXT("Bone Isles"));
-	UE_LOG(LogXeniaWild, Log, TEXT("XeniaSeaLife glintfin=%d lanternray=%d reefjaw=%d"), SeaFish, SeaRays, SeaJaws);
+	}
+	// Gloomites nest in real cave chambers: open air on rock, with headroom, at least 3 m under the land (found from the voxel rules)
+	{
+		FRandomStream Rg(XeniaWorld::GetSeed() ^ 0x6100A);
+		TArray<FVector> Nests;
+		const float Cell = (float)AXeniaVoxelField::CellCm;
+		const AXeniaVoxelField* V = AXeniaVoxelField::Get(W);
+		for (int32 k = 0; k < 700 && Nests.Num() < 6 && V && V->IsReady(); ++k)
+		{
+			const float Ang = Rg.FRandRange(0.f, 2.f * PI), Rad = FMath::Sqrt(Rg.FRandRange(0.005f, 0.85f)) * XeniaWorld::WorldHalf;
+			const FVector2D XY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+			if (!V->ContainsXY(XY.X, XY.Y)) continue;
+			bool bNear = false; for (const FVector& N : Nests) bNear |= FVector2D::Distance(FVector2D(N), XY) < 25000.f;
+			if (bNear) continue;
+			const float Top = V->SurfaceZ(XY.X, XY.Y);
+			float Fz;
+			if (!CaveFloorNear(W, XY.X, XY.Y, Top - 300.f, 0.f, 2400.f, Fz)) continue;
+			if (Top - Fz < 300.f + Cell || XeniaCaves::Underground(W, FVector(XY, Fz + 100.f)) == false) continue;
+			// a chamber, not a crack: room to move on the same floor a couple of metres each way
+			int32 Room = 0; float Gz;
+			for (int32 d = 0; d < 4; ++d)
+				Room += CaveFloorNear(W, XY.X + FMath::Cos(d * HALF_PI) * 200.f, XY.Y + FMath::Sin(d * HALF_PI) * 200.f, Fz + 1.f, 90.f, 120.f, Gz) ? 1 : 0;
+			if (Room < 3) continue;
+			Nests.Add(FVector(XY, Fz));
+			FHerd H{ EXeniaSpecies::Gloomite, FVector(XY, Fz), FVector(XY, Fz), 3, 0.f, TEXT("the caves") };
+			const int32 Idx = Wild->Herds.Add(H);
+			for (int32 i = 0; i < 3; ++i) Wild->SpawnOne(EXeniaSpecies::Gloomite, FVector(XY, Fz), Idx);
+		}
+		UE_LOG(LogXeniaWild, Log, TEXT("XeniaWildlife gloomite nests=%d"), Nests.Num());
+	}
 	int32 Pred = 0; for (const FHerd& H : Wild->Herds) if (XeniaWild::Species(H.Species).bPredator) ++Pred;
-	UE_LOG(LogXeniaWild, Log, TEXT("XeniaWildlife herds=%d animals=%d predators=%d"), Wild->Herds.Num(), Wild->NumSpawned, Pred);
+	UE_LOG(LogXeniaWild, Log, TEXT("XeniaWildlife procedural herds=%d animals=%d predators=%d"), Wild->Herds.Num(), Wild->NumSpawned, Pred);
 }
 
 void AXeniaWildlife::SpookHerd(int32 HerdIdx, const FVector& From, AXeniaCreature* Except)
@@ -1081,6 +1153,7 @@ void AXeniaWildlife::Tick(float Dt)
 			if (!C || C->bDead || C->bActive) continue;
 			if (!C->IsPredator() && !C->IsSea() && Dark > 0.55f && C->State != AXeniaCreature::S_Sleep)
 			{ C->State = AXeniaCreature::S_Sleep; C->StateT = 12.f; }
+			else if (C->State == AXeniaCreature::S_Sleep && Dark < 0.45f && C->Tired < 35.f) C->State = AXeniaCreature::S_Graze;   // and wake at dawn
 			if (C->IsPredator() && C->Hunger > 80.f && !Hungry) Hungry = C;
 		}
 		if (Hungry)

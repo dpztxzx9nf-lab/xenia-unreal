@@ -8,6 +8,7 @@
 #include "XeniaWorld.h"
 #include "XeniaFeel.h"
 #include "XeniaCave.h"
+#include "XeniaVoxels.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -67,7 +68,7 @@ void AXeniaVehicleTest::Tick(float Dt)
 	{
 		AXeniaBuggy* B = nullptr;
 		// the landing buggy on the south side (its run north-east is open ground; the north one's path is busy with Rattlers)
-		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->GetActorLocation().Y < 0.f && (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size())) B = *It;
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->Craft == 0 && (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size())) B = *It;
 		Check(TEXT("net_buggies_replicated"), B != nullptr, TEXT(""));
 		if (!B) { Step = 1000; return; }
 		NetB = B;
@@ -130,23 +131,20 @@ void AXeniaVehicleTest::Tick(float Dt)
 	if (Step == 0)
 	{
 		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.14")) >= 0, Xenia::Version);
-		// the Salt Flats: the palette is past the "white salt crust" threshold of the land material
-		int32 Salt = -1;
-		for (int32 s = 0; s < XeniaWorld::NumSites; ++s) if (XeniaWorld::Site(s).Kind == EXeniaBiome::SaltFlats) Salt = s;
-		const FLinearColor Sp = Salt >= 0 ? XeniaWorld::Palette(XeniaWorld::Site(Salt).Center.X, XeniaWorld::Site(Salt).Center.Y) : FLinearColor::Black;
+		const FLinearColor Sp = XeniaWorld::BiomeInfo(EXeniaBiome::SaltFlats).Palette;
 		const float Wh = FMath::Clamp(((Sp.R + Sp.G + Sp.B) * 0.5f - 1.1f) * 3.f, 0.f, 1.f);
 		Check(TEXT("salt_flats_white"), Wh >= 0.99f, FString::Printf(TEXT("palette=%s white=%.2f"), *Sp.ToString(), Wh));
-		// and nowhere else turns white (the landing and the other regions keep their colour)
 		float Other = 0.f;
-		for (int32 s = 0; s < XeniaWorld::NumSites; ++s) if (s != Salt)
+		for (int32 s = 0; s < XeniaWorld::NumBiomes; ++s) if (s != (int32)EXeniaBiome::SaltFlats)
 		{
-			const FLinearColor C = XeniaWorld::Palette(XeniaWorld::Site(s).Center.X, XeniaWorld::Site(s).Center.Y);
+			const FLinearColor C = XeniaWorld::BiomeInfoByIndex(s).Palette;
 			Other = FMath::Max(Other, FMath::Clamp(((C.R + C.G + C.B) * 0.5f - 1.1f) * 3.f, 0.f, 1.f));
 		}
 		Check(TEXT("only_salt_is_white"), Other < 0.05f, FString::Printf(TEXT("max_other=%.2f"), Other));
-		int32 N = 0, Far = 0;
-		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) { ++N; if (FVector2D(It->GetActorLocation()).Size() > 50000.f) ++Far; }
-		Check(TEXT("buggies_parked"), N >= 4 + (XeniaWorld::NumSites - 1) && Far >= XeniaWorld::NumSites - 1, FString::Printf(TEXT("buggies=%d in_regions=%d"), N, Far));
+		// vehicles out in the world (Step 2 places them by world rules; until then this fails)
+		int32 N = 0, NFar = 0;
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) { ++N; if (FVector2D(It->GetActorLocation()).Size() > 50000.f) ++NFar; }
+		Check(TEXT("buggies_parked"), N >= 12 && NFar >= 8, FString::Printf(TEXT("buggies=%d far=%d"), N, NFar));
 		// ---- the v0.14 look: flat bold colours + thick black ink, teal sea, warm desert, comic clouds
 		UMaterialInterface* Ink = XeniaFeel::LookMat(TEXT("M_XInk"));
 		bool bInkOn = false;
@@ -159,7 +157,7 @@ void AXeniaVehicleTest::Tick(float Dt)
 		FLinearColor Tint = FLinearColor::Black;
 		if (UMaterialInterface* Tm = XeniaFeel::LookMat(TEXT("M_XTerrain"))) Tm->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Tint")), Tint);
 		Check(TEXT("desert_warm_saturated"), Tint.R > Tint.G * 1.6f && SatOf(Tint) > 0.6f, Tint.ToString());
-		const FLinearColor Rust = XeniaWorld::Site(2).Palette, Glass = XeniaWorld::Site(6).Palette;
+		const FLinearColor Rust = XeniaWorld::BiomeInfo(EXeniaBiome::RustBadlands).Palette, Glass = XeniaWorld::BiomeInfo(EXeniaBiome::GlassBarrens).Palette;
 		Check(TEXT("regions_bold"), SatOf(Rust) > 0.7f && Glass.B > Glass.R * 1.8f, FString::Printf(TEXT("rust=%s glass=%s"), *Rust.ToString(), *Glass.ToString()));
 		Check(TEXT("camera_not_muted"), P->Cam->PostProcessSettings.ColorSaturation.X >= 1.f, FString::Printf(TEXT("sat=%.2f"), P->Cam->PostProcessSettings.ColorSaturation.X));
 		int32 Puffs = 0;
@@ -185,19 +183,21 @@ void AXeniaVehicleTest::Tick(float Dt)
 		// the nearest buggy to the landing: get in
 		AXeniaBuggy* B = nullptr;
 		// the landing buggy on the south side (its run north-east is open ground; the north one's path is busy with Rattlers)
-		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->GetActorLocation().Y < 0.f && (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size())) B = *It;
+		for (TActorIterator<AXeniaBuggy> It(W); It; ++It) if (It->Craft == 0 && (!B || FVector2D(It->GetActorLocation()).Size() < FVector2D(B->GetActorLocation()).Size())) B = *It;
 		if (!B) { Check(TEXT("buggy_found"), false, TEXT("")); Step = 1000; return; }
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 60), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);
 		Check(TEXT("enter"), P->Vehicle == B && B->Driver == P && P->GetAttachParentActor() == B && !P->GetCharacterMovement()->IsComponentTickEnabled(), FString::Printf(TEXT("vehicle=%d driver=%d attached=%d"), P->Vehicle == B, B->Driver == P, P->GetAttachParentActor() == B));
 		// drive on flat land well away from the landing basin (the Salt Flats are the flattest)
-		int32 Salt = 0;
-		for (int32 s = 0; s < XeniaWorld::NumSites; ++s) if (XeniaWorld::Site(s).Kind == EXeniaBiome::SaltFlats) Salt = s;
-		const FVector Flat = Pl->DryLandNear(XeniaWorld::Site(Salt).Center + FVector2D(-12000.f, 9000.f), 100.f);   // clear of the region ruin and its ore
+		FVector2D SaltXY = FVector2D::ZeroVector; float SaltD = 1e9f;
+		for (float X = -480000.f; X <= 480000.f; X += 10000.f) for (float Y = -480000.f; Y <= 480000.f; Y += 10000.f)
+			if (XeniaWorld::BiomeAt(X, Y) == EXeniaBiome::SaltFlats && FVector2D(X, Y).Size() < SaltD) { SaltD = FVector2D(X, Y).Size(); SaltXY = FVector2D(X, Y); }
+		const FVector Flat = Pl->DryLandNear(SaltXY, 100.f);
 		// v0.21: the buggy is a Chaos body, so each leg runs in real time
 		struct FV14 { FVector A0, Before; float Y0 = 0.f; };
 		TSharedRef<FV14> S = MakeShared<FV14>();
 		Seq.Reset();
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(Flat, 6000.f);   // its ground exists before it lands there
 		Seq.Add([B, Flat]() { B->SetActorLocationAndRotation(Flat + FVector(0, 0, 150), FRotator(0, 0, 0)); B->StopDead(); B->TestDrive(0.f, 0.f, true, 1.5f); return 1.5f; });   // drop and settle on its springs
 		Seq.Add([B, S]() { S->A0 = B->GetActorLocation(); B->TestDrive(1.f, 0.f, false, 3.f); return 3.f; });
 		Seq.Add([this, B, P, W, S]()
@@ -228,7 +228,11 @@ void AXeniaVehicleTest::Tick(float Dt)
 			const float Jump = FVector::Dist2D(Before, B->GetActorLocation());
 			Check(TEXT("server_rejects_teleport"), Jump < 10000.f, FString::Printf(TEXT("moved=%.0f"), Jump));
 			// out to sea: it floats (on its own buoyancy) and is slow
-			const FVector Sea(0, -150000, 0);
+			// real open water: where the rules moored a Sea Dart (deep, open sea), with its seabed streamed in
+			FVector Sea(0, -150000, 0);
+			for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It) if (It->IsDart()) { Sea = It->GetActorLocation() + FVector(1500.f, 0.f, 0.f); break; }
+			if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld())) VF->EnsureLoadedAround(Sea, 4000.f);
+			AXeniaBuggy::WaterSpotNear(GetWorld(), FVector2D(Sea), 400.f, 4000.f, Sea);
 			B->SetActorLocationAndRotation(FVector(Sea.X, Sea.Y, Pl->SeaZ(Sea.X, Sea.Y) + 200.f), FRotator::ZeroRotator);
 			B->StopDead();
 			B->TestDrive(1.f, 0.f, false, 5.f); return 5.f;

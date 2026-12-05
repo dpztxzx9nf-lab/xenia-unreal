@@ -5,6 +5,7 @@
 #include "XeniaPlanet.h"
 #include "XeniaRattler.h"
 #include "XeniaBuggy.h"
+#include "XeniaVoxels.h"
 #include "XeniaTypes.h"
 #include "XeniaUpdate.h"
 #include "XeniaWorld.h"
@@ -36,7 +37,7 @@ void AXeniaSkiffTest::Check(const TCHAR* Name, bool bOk, const FString& Detail)
 }
 
 // how far open water (deeper than 90 cm) runs from 'From' along 'Yaw', up to 'Max' cm
-static float WaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, float Yaw, float Max)
+static float SkiffWaterRun(UWorld* W, const AXeniaPlanet* Pl, const FVector& From, float Yaw, float Max)
 {
 	const FVector Dir = FRotator(0, Yaw, 0).Vector();
 	// v0.23: a clear run means clear water AND nothing in the way (a wreck, a pier post) at hull height
@@ -114,7 +115,7 @@ void AXeniaSkiffTest::Tick(float Dt)
 		AXeniaBuggy* B = Boat.Get();
 		Check(TEXT("net_board_skiff"), B && P->Vehicle == B && B->Driver == P && P->GetAttachParentActor() == B, FString::Printf(TEXT("vehicle=%d attached=%d"), B && P->Vehicle == B, B && P->GetAttachParentActor() == B));
 		if (!B || P->Vehicle != B) { Step = 1000; return; }
-		{ float By = 0.f, Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, B->GetActorLocation(), k * 30.f, 6000.f); if (R > Br) { Br = R; By = k * 30.f; } } B->SetActorRotation(FRotator(0, By, 0)); }   // bow along the longest clear run
+		{ float By = 0.f, Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = SkiffWaterRun(W, Pl, B->GetActorLocation(), k * 30.f, 6000.f); if (R > Br) { Br = R; By = k * 30.f; } } B->SetActorRotation(FRotator(0, By, 0)); }   // bow along the longest clear run
 		NetStart = B->GetActorLocation();
 		AXeniaBuggy::TestThrottle = 1.f;
 		Step = 103; Wait = 3.5f; return;
@@ -158,7 +159,7 @@ void AXeniaSkiffTest::Tick(float Dt)
 		const FTransform Tr(FRotator::ZeroRotator, FVector(Spot.X + 130.f, Spot.Y, FloorZ0 - 70.f));   // buried 70 cm under the ground, beside the player
 		if (AXeniaRattler* R = W->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), Tr, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 		{ R->Setup(ERattlerKind::Biter, 1.f, nullptr, -1); R->FinishSpawning(Tr); Rat = R; }
-		Check(TEXT("safe_spot"), Xenia::InSafeZone(P->GetActorLocation()) && Rat.IsValid(), FString::Printf(TEXT("floor=%.0f rat=%d"), FloorZ0, Rat.IsValid()));
+		Check(TEXT("rattler_beside_spawn"), !Xenia::InSafeZone(P->GetActorLocation()) && Rat.IsValid(), FString::Printf(TEXT("floor=%.0f rat=%d"), FloorZ0, Rat.IsValid()));
 		Step = 1; Wait = 4.f; return;
 	}
 	if (Step == 1)
@@ -170,28 +171,33 @@ void AXeniaSkiffTest::Tick(float Dt)
 	}
 	if (Step == 2)
 	{
-		Check(TEXT("no_bites_in_safe_zone"), P->Health >= HpBefore, FString::Printf(TEXT("hp=%.0f/%.0f"), P->Health, HpBefore));
+		// no safe zone: a Rattler that climbed out beside a fresh spawn can hurt you there
 		AXeniaRattler* R = Rat.Get();
 		const float Dist = R ? FVector::Dist2D(R->GetActorLocation(), P->GetActorLocation()) : -1.f;
-		// the guard itself: damage straight from a Rattler (bite, spit and slam all come this way) does nothing inside the zone
 		P->Health = P->MaxHealth; const float H0 = P->Health;
 		UGameplayStatics::ApplyDamage(P, 8.f, nullptr, R, nullptr);
-		Check(TEXT("safe_zone_blocks_rattler_damage"), P->Health >= H0, FString::Printf(TEXT("hp=%.0f dist=%.0f"), P->Health, Dist));
-		// ... and outside it a Rattler still hurts
+		Check(TEXT("rattler_damage_at_spawn_works"), P->Health < H0, FString::Printf(TEXT("hp=%.0f/%.0f dist=%.0f"), P->Health, H0, Dist));
+		// ... and the same out in the open
 		const FVector Out = Pl->DryLandNear(FVector2D(7000.f, 2500.f), 100.f);
 		P->TeleportTo(FVector(Out.X, Out.Y, Pl->FloorZ(Out.X, Out.Y) + 120.f), FRotator::ZeroRotator, false, true);
 		P->Health = P->MaxHealth; const float H1 = P->Health;
 		UGameplayStatics::ApplyDamage(P, 8.f, nullptr, R, nullptr);
-		Check(TEXT("rattler_damage_outside_works"), !Xenia::InSafeZone(P->GetActorLocation()) && P->Health < H1, FString::Printf(TEXT("hp=%.0f"), P->Health));
-		// random Rattler spawns keep out of the zone
+		Check(TEXT("rattler_damage_outside_works"), P->Health < H1, FString::Printf(TEXT("hp=%.0f"), P->Health));
+		// random Rattler spawns don't pop in on top of the players (they come from a few dozen metres out)
 		if (R) R->Destroy();
 		AXeniaGameMode* GM = W->GetAuthGameMode<AXeniaGameMode>();
 		P->TeleportTo(FVector(0.f, 0.f, Pl->FloorZ(0.f, 0.f) + 120.f), FRotator::ZeroRotator, false, true);
 		TSet<AActor*> Old; for (TActorIterator<AXeniaRattler> It(W); It; ++It) Old.Add(*It);
 		if (GM) for (int32 i = 0; i < 12; ++i) GM->SpawnRattler(false);
-		int32 New = 0, InZone = 0;
-		for (TActorIterator<AXeniaRattler> It(W); It; ++It) if (!Old.Contains(*It)) { ++New; if (FVector2D(It->GetActorLocation()).Size() < Xenia::SafeZoneRadius + 1000.f) ++InZone; }
-		Check(TEXT("random_spawns_avoid_safe_zone"), GM && InZone == 0, FString::Printf(TEXT("new=%d in_zone=%d"), New, InZone));
+		int32 New = 0, Close = 0; float Nearest = 1e9f;
+		for (TActorIterator<AXeniaRattler> It(W); It; ++It) if (!Old.Contains(*It))
+		{
+			++New;
+			const float D2 = FVector::Dist2D(It->GetActorLocation(), P->GetActorLocation());
+			Nearest = FMath::Min(Nearest, D2);
+			if (D2 < 3000.f) ++Close;
+		}
+		Check(TEXT("random_spawns_keep_their_distance"), GM && New > 0 && Close == 0, FString::Printf(TEXT("new=%d within_30m=%d nearest=%.0f"), New, Close, Nearest));
 		for (TActorIterator<AXeniaRattler> It(W); It; ++It) if (!Old.Contains(*It)) It->Destroy();
 		Step = 10; Wait = 0.5f; return;
 	}
@@ -208,7 +214,7 @@ void AXeniaSkiffTest::Tick(float Dt)
 			float Floor = Pl->LandZ(L.X, L.Y);
 			{ FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, L + FVector(0, 0, 90.f), L - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z; }
 			const float Depth = Pl->WaterDepthAt(FVector(L.X, L.Y, Floor));
-			XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaSkiffTest INFO skiff at=%s depth=%.0f sea=%.0f floor=%.0f"), *L.ToCompactString(), Depth, Pl->SeaZ(L.X, L.Y), Floor);
+			XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaSkiffTest INFO skiff at=%s depth=%.0f sea=%.0f floor=%.0f ground=%.0f land=%.0f"), *L.ToCompactString(), Depth, Pl->SeaZ(L.X, L.Y), Floor, Pl->GroundZ(L.X, L.Y), Pl->LandZ(L.X, L.Y));
 			MinDepth = FMath::Min(MinDepth, Depth); Wet += Depth > 100.f;
 			AtSea += FMath::Abs(L.Z - Pl->SeaZ(L.X, L.Y)) < 80.f;
 		}
@@ -228,10 +234,11 @@ void AXeniaSkiffTest::Tick(float Dt)
 		B->SetActorEnableCollision(true);
 		// the skiff's own mooring is open water; point the bow along the longest clear run
 		const FVector Sea = B->GetActorLocation();
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(Sea, 12000.f);   // the beach must exist to be traced
 		float BestYaw = 0.f, BestRun = -1.f, ShoreYaw = 0.f, ShoreRun = 1e9f;
 		for (int32 k = 0; k < 12; ++k)
 		{
-			const float Yw = k * 30.f, Run = WaterRun(W, Pl, Sea, Yw, 9000.f);
+			const float Yw = k * 30.f, Run = SkiffWaterRun(W, Pl, Sea, Yw, 9000.f);
 			if (Run > BestRun) { BestRun = Run; BestYaw = Yw; }
 			// v0.21: a real beach, not a sandbar a real hull coasts over: dry land rises just past where the water ends
 			// traced, not the analytic height (that is only a broad guide near the landing basin)
@@ -317,8 +324,10 @@ void AXeniaSkiffTest::Tick(float Dt)
 	if (Step == 12)
 	{
 		// there is a real sea to boat around in: flood fill (6 m grid, +-300 m) from open water south of the landing
-		FVector O;
-		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Check(TEXT("open_sea_to_boat_around"), false, TEXT("no deep water near the south coast")); Step = 1000; return; }
+		// (the rules put skiffs on real shores, so start beside one)
+		FVector O; bool bO = false;
+		for (TActorIterator<AXeniaBuggy> It(W); It && !bO; ++It) if (It->Craft == 1) bO = AXeniaBuggy::WaterSpotNear(W, FVector2D(It->GetActorLocation()), 250.f, 8000.f, O);
+		if (!bO) { Check(TEXT("open_sea_to_boat_around"), false, TEXT("no deep water by any moored skiff")); Step = 1000; return; }
 		const float Cell = 600.f; const int32 Half = 50;
 		TSet<int64> Seen; TArray<FIntPoint> Q; Q.Add(FIntPoint(0, 0)); Seen.Add((int64)1000 * 100000 + 1000);
 		auto Wet = [&](int32 gx, int32 gy)
@@ -353,7 +362,7 @@ void AXeniaSkiffTest::Tick(float Dt)
 	{
 		FVector O;
 		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Step = 12; return; }
-		float Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, O, k * 30.f, 9000.f); if (R > Br) { Br = R; BestYaw16 = k * 30.f; } }
+		float Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = SkiffWaterRun(W, Pl, O, k * 30.f, 9000.f); if (R > Br) { Br = R; BestYaw16 = k * 30.f; } }
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
 		if (PC && PC->GetHUD()) PC->GetHUD()->bShowHUD = false;

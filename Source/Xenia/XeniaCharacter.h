@@ -129,6 +129,7 @@ public:
 	UPROPERTY(Replicated) TArray<FXeniaItem> Stash;          // the Storage Crate at base (owner only)
 	UPROPERTY(Replicated) TArray<FXeniaItem> Blueprint;      // saved loadout the Gear Bench restocks (owner only)
 	UPROPERTY(Replicated) uint8 HotSel = 0;                  // selected hotbar slot
+	UPROPERTY(Replicated) uint8 HeldTool = Xenia::MaxPlasmaMk;   // Step 3: plasma level in hand (0 = bare hands), for everyone (Inv is owner-only)
 	UPROPERTY(Replicated) bool bItems = false;               // this character plays with real items (the always-on world, -XeniaItemsTest)
 	UPROPERTY(Replicated) bool bHoldingGun = true;           // everyone: hide the gun while a heal / gadget is in hand
 	UPROPERTY(Replicated) float Shield = 0.f;
@@ -139,9 +140,14 @@ public:
 	UPROPERTY(Replicated) int32 PackSlots = Xenia::BasePack;
 	float PlaySeconds = 0.f; bool bProtectOff = false;
 	TArray<FXeniaItem> InvAtLogin, InvBeforeDeath;           // admin restore points
+	bool bToolsInit = false;                                 // Step 3 migration done (see InitItems)
 	uint8 UseKind = 0;                                       // what the channel will apply
 	int32 InvSize() const { return Xenia::HotSlots + PackSlots; }
 	const FXeniaItem* Held() const { return Inv.IsValidIndex(HotSel) && !Inv[HotSel].IsEmpty() ? &Inv[HotSel] : nullptr; }
+	// Step 3: what you are hitting with (a held tool, else bare hands; bots and the older test scenes keep the built-in beam)
+	const Xenia::FTool& Tool() const;
+	FString ToolName() const;
+	float ToolRange(const FVector& From) const;   // trace length from From (the camera) that reaches Tool().Reach past your head
 	bool HoldingGun() const { if (!bItems) return true; const FXeniaItem* H = Held(); return H && H->Kind == Xenia::IT_Gun; }
 	bool CarriesItems() const { for (int32 i = 1; i < Inv.Num(); ++i) if (!Inv[i].IsEmpty()) return true; return false; }
 	bool IsProtected() const { return ProtectLeft > 0.f; }
@@ -159,6 +165,8 @@ public:
 	bool NearPiece(uint8 Type, float Range) const;
 	void EndProtection(const TCHAR* Why);
 	FString BenchOp(uint8 Op, uint8 A, uint8 B, bool& bOk);  // Gear Bench actions (returns the message)
+	bool CanPayTool(int32 Mk) const;   // Step 3: make Mk I or upgrade to Mk: wood, stone and ore from the bag first, then banked ore
+	void PayTool(int32 Mk);
 	FString Restock(bool& bOk);
 	int32 RestoreInv(bool bDeath);
 	void MoveItemsToCapsule(class AXeniaBag* Bag);                           // admin: back to the login / pre-death inventory
@@ -382,7 +390,7 @@ private:
 	float TutT = 0.f, BagSaveT = 0.f; bool bBagRestoreSent = false;
 	void MoveW(float V) { Move(V, 0); } void MoveD(float V) { Move(0, V); }
 	void Move(float F, float R); void LookX(float V); void LookY(float V);
-	void FireDown() { if (Vehicle) return; if (bBuild) { PlaceNow(); return; } if (!HoldingGun()) { UseHeld(); return; } bFiring = true; }
+	void FireDown() { if (Vehicle) return; if (bBuild) { PlaceNow(); return; } if (!HoldingGun()) { if (bItems && (!Held() || Xenia::IsToolItem(Held()->Kind))) { bBeam = true; bToolClick = true; return; } UseHeld(); return; } bFiring = true; }   // Step 3: empty hands or a tool: click to hit
 	void AdsDown() { if (XeniaSettings::AdsToggle()) SetAds(!bAds); else { bAdsHeld = true; SetAds(true); } }
 	void AdsUp() { if (!XeniaSettings::AdsToggle()) { bAdsHeld = false; SetAds(false); } }
 	void ReloadDown() { if (!bBuild) StartReload(); }
@@ -397,7 +405,8 @@ private:
 	void TickBuild(float Dt);
 	UPROPERTY() TObjectPtr<class AXeniaGhost> Ghost;
 	float PlaceCd = 0.f;
-	void FireUp() { bFiring = false; }
+	void FireUp() { bFiring = false; if (bToolClick) { bToolClick = false; bBeam = false; } }
+	bool bToolClick = false;   // the hit was started with the fire button
 	void BeamDown() { if (TryUse()) return; if (Vehicle) return; bBeam = true; }
 	void BeamUp() { bBeam = false; }
 	void SprintDown() { if (XeniaSettings::SprintToggle()) bSprint = !bSprint; else bSprint = true; }
@@ -446,6 +455,10 @@ private:
 	int32 AppliedBody = -1;
 	float CaveScanT = 0.f, CaveTarget = 0.f;
 	void TickCave(float Dt, bool bLocal);
+	// server safety net: a body inside solid rock (spawned before its ground had collision, or pushed through it) is
+	// lifted to the nearest open air above it instead of falling on through the world
+	void TickUnbury(float Dt);
+	float BuriedT = 0.f;
 	float PadUsedT = 0.f;
 	bool bRemoteSprint = false, bRemoteAim = false, bSentSprint = false, bSentAim = false, bRemoteAds = false, bSentAds = false;
 	float LastServerShot = -10.f;

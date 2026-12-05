@@ -19,6 +19,7 @@ public:
 private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
 	int32 Step = 0, Pass = 0, Fail = 0, Shot = 0;
+	int32 HA = 0, HB = 1;   // the two land grazing herds the herd checks watch
 	float T = 0.f, Wait = 0.f, PollT = 0.f, HpBefore = 0.f, DistBefore = 0.f;
 	bool bHunted = false;
 	FVector TrapSpot = FVector::ZeroVector, FleeP = FVector::ZeroVector;

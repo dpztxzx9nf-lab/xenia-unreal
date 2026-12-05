@@ -14,7 +14,6 @@
 #include "XeniaFX.h"
 #include "XeniaCave.h"
 #include "XeniaPlanet.h"
-#include "XeniaCaveData.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -699,7 +698,7 @@ AXeniaPiece* AXeniaBase::FindAt(uint8 Type, int32 X, int32 Y, uint8 Rot) const
 	const XeniaBase::ELayer L = XeniaBase::Layer(Type);
 	for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It)
 	{
-		if (It->IsActorBeingDestroyed() || XeniaBase::Layer(It->Type) != L) continue;
+		if (It->IsActorBeingDestroyed() || It->bWorld || It->bFree || XeniaBase::Layer(It->Type) != L) continue;   // town and workshop pieces are not on the plot grid
 		if (It->CellX == X && It->CellY == Y && (L != XeniaBase::L_Edge || It->Rot == Rot)) return *It;
 	}
 	return nullptr;
@@ -733,10 +732,7 @@ bool AXeniaBase::CanClaimAt(const FVector& At, FString& Why, FVector* OutCenter,
 	if (FMath::Abs(C.X) > Xenia::MapHalf - Half - 1500.f || FMath::Abs(C.Y) > Xenia::MapHalf - Half - 1500.f) { Why = TEXT("Too close to the edge of the map"); return false; }
 	if (XeniaCaves::Underground(W, C + FVector(0, 0, 50))) { Why = TEXT("Claims go on the surface"); return false; }
 	if (const AXeniaPlanet* Planet = AXeniaPlanet::Get(W); Planet && Planet->WaterDepthAt(C) > 20.f) { Why = TEXT("Claims stay on dry land"); return false; }
-	for (int32 i = 0; i < Xenia::NumSurfaceCamps; ++i)
-		if (FVector2D::Distance(FVector2D(C), Xenia::CampSpot(i)) < (Relax ? 3600.f : 4500.f)) { Why = FString::Printf(TEXT("Too close to %s"), Xenia::CampName(i)); return false; }
-	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
-		if (FVector::Dist2D(C, XeniaCaveData::Caves[c].Mouth) < (Relax ? 1900.f : 2400.f)) { Why = FString::Printf(TEXT("Too close to %s"), XeniaCaveData::Caves[c].Name); return false; }
+	(void)Relax;
 	// fairly flat: sample the plot
 	float Lo = 1e9f, Hi = -1e9f;
 	for (int32 i = -3; i <= 3; ++i)

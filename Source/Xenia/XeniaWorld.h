@@ -1,40 +1,76 @@
 #pragma once
 #include "CoreMinimal.h"
 
-// v0.13 THE NEW WORLD: the home globe grows to a 64 km radius. Around the untouched landing slice
-// (bases, plots, stashes, pads and the vault stay exactly where they were) lie biome regions,
-// each with its own shape and signature palette, a southern sea with real coastlines, inland
-// pools and far mountains on the horizon. Everything here is pure maths (no actors), so the
-// server and every client build the same ground. See docs/planet.md.
-enum class EXeniaBiome : uint8 { Rim, AshDunes, RustBadlands, SaltFlats, BasaltHighlands, ShaleFen, GlassBarrens, BoneIsles };
-
-struct FXeniaBiomeSite
+// Step 1: One unified Minecraft-style procedural planet generator (smooth, non-blocky, layered real matter).
+// Everything — terrain elevation, coastlines, oceans, lakes, biomes, strata, 3D caves, and ore veins —
+// comes deterministically from seeded noise and geology/climate rules. Zero hand-placed POIs or slices.
+enum class EXeniaBiome : uint8
 {
+	Ocean,
+	AshDunes,
+	RustBadlands,
+	SaltFlats,
+	BasaltHighlands,
+	ShaleFen,
+	GlassBarrens,
+	BoneIsles,
+	EmberSteppe,
+	NumBiomes
+};
+
+struct FXeniaBiomeInfo
+{
+	EXeniaBiome Kind;
 	const TCHAR* Name;
 	const TCHAR* Blurb;
-	FVector2D Center;      // cm
-	EXeniaBiome Kind;
-	FLinearColor Palette;  // vertex tint on the terrain material (alpha: 1 dry .. 0 wet)
-	FLinearColor RockA, RockB;
+	FLinearColor Palette;  // vertex tint on M_XTerrain (alpha: 1 dry .. 0 wet)
+	FLinearColor RockA;
+	FLinearColor RockB;
+	uint8 SurfaceMat;      // XeniaMatter::EMat
+	uint8 SubsoilMat;      // XeniaMatter::EMat
+};
+
+struct FXeniaClimate
+{
+	float Continent = 0.f;  // -1 (deep ocean) .. +1 (highland interior)
+	float Temp = 0.f;       // -1 (cold) .. +1 (hot)
+	float Moisture = 0.f;   // -1 (arid) .. +1 (wet)
+	float Erosion = 0.f;    // -1 (flat pan) .. +1 (rugged peaks/canyons)
+	float Weirdness = 0.f;  // -1 .. +1 (exotic crystal/mesas)
 };
 
 namespace XeniaWorld
 {
-	constexpr float WorldHalf = 500000.f;   // 5 km: the dense walkable, colliding ground
-	constexpr float FarRange = 4000000.f;   // 40 km: visual ring out to the horizon
-	constexpr float SliceKeep = 13000.f;    // inside this the old landing slice rules
-	constexpr float RealHalf = 60000.f;     // v0.23: the real, diggable ground is this square (1.2 km) around the landing
-	constexpr int32 NumSites = 9;
-	XENIA_API const FXeniaBiomeSite& Site(int32 I);
-	// height above the sphere (cm) for land north of the coast, ignoring the sea
+	constexpr float WorldHalf = 500000.f;   // 5 km radius: full walkable/diggable world
+	constexpr float FarRange = 4000000.f;   // 40 km reference
+	constexpr int32 NumBiomes = (int32)EXeniaBiome::NumBiomes;
+
+	XENIA_API void SetSeed(int32 InSeed);
+	XENIA_API int32 GetSeed();
+
+	XENIA_API const FXeniaBiomeInfo& BiomeInfo(EXeniaBiome K);
+	XENIA_API const FXeniaBiomeInfo& BiomeInfoByIndex(int32 I);
+
+	// Pure seeded 2D / 3D noise
+	XENIA_API float Fbm(float X, float Y, int32 Oct = 4);
+	XENIA_API float Fbm3(float X, float Y, float Z, int32 Oct = 3);
+	XENIA_API float Ridged(float X, float Y, int32 Oct = 4);
+
+	// Climate & biome selection from rules
+	XENIA_API FXeniaClimate ClimateAt(float X, float Y);
+	XENIA_API void BiomeWeights(float X, float Y, float OutWeights[NumBiomes]);
+	XENIA_API EXeniaBiome BiomeAt(float X, float Y);
+
+	// Surface elevation above the sphere datum (cm), surface albedo, and top matter
 	XENIA_API float LandHeight(float X, float Y);
-	// the coastline (y, cm) at a given x: straight by the slice, swinging south on the flanks
-	XENIA_API float CoastYAt(float X);
-	XENIA_API int32 NearestSite(float X, float Y);
 	XENIA_API FLinearColor Palette(float X, float Y);
-	// v0.24: the surface material for this region (XeniaMatter::EMat)
 	XENIA_API uint8 GroundMat(float X, float Y);
-	// player-facing area name ("Landing Basin" inside the slice)
 	XENIA_API FString AreaName(const FVector& P);
-	XENIA_API float Fbm(float X, float Y, int32 Oct);
+
+	// Unified 3D cave density (< 0 = carved cave air), fast solidity check, and layered material + ore-vein evaluation
+	XENIA_API float CaveDensityAt(float WX, float WY, float WZ, float SurfaceZ, float SeaZ);
+	XENIA_API bool IsSolidProcedural(int32 GZ, float WX, float WY, float WZ, float SurfaceZ, float SeaZ);
+	XENIA_API uint8 SampleVoxel(int32 GX, int32 GY, int32 GZ, float WX, float WY, float WZ, float SurfaceZ, float SeaZ, EXeniaBiome Biome, bool bShore);
+	// Coarse 3D check whether an underground chunk can intersect a procedural cave surface
+	XENIA_API bool ChunkHasCaveSurface(int32 X0, int32 Y0, int32 Z0, int32 ChunkSize, float CellCm, float OX, float OY, float OZ, const float* ColHeights, int32 ColStride, float SeaZ);
 }

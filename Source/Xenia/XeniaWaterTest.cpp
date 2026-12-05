@@ -52,23 +52,32 @@ void AXeniaWaterTest::Tick(float Dt)
 	if (Step == 0)
 	{
 		XeniaCaves::ForceDark = 0.f;
-		const FVector2D Ruin = AXeniaPlanet::RuinXY();
-		const float Sea0 = Planet->SeaZ(0.f, 0.f);
-		const float G0 = Planet->GroundZ(0.f, 0.f);
-		Check(TEXT("landing_dry"), !Planet->ColumnHasWater(0.f, 0.f) && Planet->WaterDepthAt(FVector(0, 0, 80)) < 1.f,
-			FString::Printf(TEXT("ground=%.1f sea=%.1f wet=%d depth=%.1f"), G0, Sea0, Planet->ColumnHasWater(0.f, 0.f) ? 1 : 0, Planet->WaterDepthAt(FVector(0, 0, 80))));
-		Check(TEXT("ruin_is_wet"), Planet->ColumnHasWater(Ruin.X, Ruin.Y),
-			FString::Printf(TEXT("ground=%.1f sea=%.1f"), Planet->GroundZ(Ruin.X, Ruin.Y), Planet->SeaZ(Ruin.X, Ruin.Y)));
-		const float RuinFloor = Planet->GroundZ(Ruin.X, Ruin.Y);
-		const float RuinDepth = Planet->WaterDepthAt(FVector(Ruin.X, Ruin.Y, RuinFloor + 20.f));
-		Check(TEXT("ruin_has_depth"), RuinDepth > 150.f, FString::Printf(TEXT("depth=%.0f floor=%.0f sea=%.0f"), RuinDepth, RuinFloor, Planet->SeaZ(Ruin.X, Ruin.Y)));
+		const FVector Dry0 = Planet->DryLandNear(FVector2D::ZeroVector, 80.f);
+		Check(TEXT("dry_land_dry"), !Planet->ColumnHasWater(Dry0.X, Dry0.Y) && Planet->WaterDepthAt(Dry0 + FVector(0, 0, 80)) < 1.f,
+			FString::Printf(TEXT("ground=%.1f"), Dry0.Z));
+		FVector2D DeepXY = FVector2D::ZeroVector; float DeepMax = 0.f;
+		for (float y = -200000.f; y <= 200000.f; y += 8000.f)
+			for (float x = -200000.f; x <= 200000.f; x += 8000.f)
+			{
+				const float Dp = Planet->SeaZ(x, y) - Planet->GroundZ(x, y);
+				if (Dp > DeepMax) { DeepMax = Dp; DeepXY = FVector2D(x, y); }
+			}
+		Check(TEXT("ocean_is_wet"), Planet->ColumnHasWater(DeepXY.X, DeepXY.Y),
+			FString::Printf(TEXT("ground=%.1f sea=%.1f"), Planet->GroundZ(DeepXY.X, DeepXY.Y), Planet->SeaZ(DeepXY.X, DeepXY.Y)));
+		const float RuinFloor = Planet->GroundZ(DeepXY.X, DeepXY.Y);
+		const float RuinDepth = Planet->WaterDepthAt(FVector(DeepXY.X, DeepXY.Y, RuinFloor + 20.f));
+		Check(TEXT("ocean_has_depth"), RuinDepth > 150.f, FString::Printf(TEXT("depth=%.0f floor=%.0f sea=%.0f"), RuinDepth, RuinFloor, Planet->SeaZ(DeepXY.X, DeepXY.Y)));
 		int32 WaterVerts = 0;
 		if (Planet->WaterMesh) WaterVerts = Planet->WaterMesh->GetNumSections() > 0 ? Planet->WaterMesh->GetProcMeshSection(0)->ProcVertexBuffer.Num() : 0;
 		Check(TEXT("water_mesh_built"), WaterVerts > 80, FString::Printf(TEXT("verts=%d sections=%d"), WaterVerts, Planet->WaterMesh ? Planet->WaterMesh->GetNumSections() : -1));
-		// walk the beach south of the landing: the first wet column should meet the sea almost flush (no 40 cm floating sheet)
-		float BestGap = 1e9f; int32 WetN = 0; FVector2D Shore(0, AXeniaPlanet::CoastY);
-		for (float Yp = AXeniaPlanet::CoastY + AXeniaPlanet::BeachWidth + 600.f; Yp >= AXeniaPlanet::CoastY - 4000.f; Yp -= 80.f)
-			for (float Xp = -4000.f; Xp <= 4000.f; Xp += 200.f)
+		// the coast nearest the landing: the first wet column out from the origin, then a fine walk along that shore
+		FVector2D Coast = DeepXY; float CoastD = 1e9f;
+		for (float y = -200000.f; y <= 200000.f; y += 2000.f)
+			for (float x = -200000.f; x <= 200000.f; x += 2000.f)
+				if (FVector2D(x, y).Size() < CoastD && Planet->ColumnHasWater(x, y)) { CoastD = FVector2D(x, y).Size(); Coast = FVector2D(x, y); }
+		float BestGap = 1e9f; int32 WetN = 0; FVector2D Shore = Coast;
+		for (float Yp = Coast.Y - 4000.f; Yp <= Coast.Y + 4000.f; Yp += 80.f)
+			for (float Xp = Coast.X - 4000.f; Xp <= Coast.X + 4000.f; Xp += 80.f)
 			{
 				if (!Planet->ColumnHasWater(Xp, Yp)) continue;
 				++WetN;
@@ -76,7 +85,6 @@ void AXeniaWaterTest::Tick(float Dt)
 				if (Gap < BestGap) { BestGap = Gap; Shore = FVector2D(Xp, Yp); }
 			}
 		Check(TEXT("shore_exists"), WetN > 0, FString::Printf(TEXT("wet=%d best_gap=%.1f at=%s"), WetN, BestGap, *Shore.ToString()));
-		// a flush shore: some wet column is only a step below the sea, not a painted sheet hovering far above the sand
 		Check(TEXT("shore_meets_ground"), BestGap < 250.f, FString::Printf(TEXT("gap=%.1f cm at=%s"), BestGap, *Shore.ToString()));
 		if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
 			Check(TEXT("voxels_ready"), V->IsReady(), TEXT(""));
@@ -87,23 +95,23 @@ void AXeniaWaterTest::Tick(float Dt)
 	}
 
 	struct FView { FVector From, To; const TCHAR* Name; };
-	const FVector2D Ruin = AXeniaPlanet::RuinXY();
-	const float Coast = AXeniaPlanet::CoastY;
-	const float Beach = AXeniaPlanet::BeachWidth;
+	FVector2D Ruin = FVector2D::ZeroVector;
+	for (float y = -200000.f; y <= 200000.f; y += 10000.f)
+		for (float x = -200000.f; x <= 200000.f; x += 10000.f)
+			if (Planet->SeaZ(x, y) - Planet->GroundZ(x, y) > 200.f) { Ruin = FVector2D(x, y); break; }
 	const float SeaR = Planet->SeaZ(Ruin.X, Ruin.Y);
 	const float FloorR = Planet->GroundZ(Ruin.X, Ruin.Y);
-	// shore: standing on the sand just north of the water, looking out at the lagoon at eye height (Brock's view)
-	const float ShoreY = Coast + Beach + 200.f;
-	const float ShoreX = Ruin.X * 0.35f;
+	const float ShoreY = Ruin.Y + 4000.f;
+	const float ShoreX = Ruin.X;
 	const float ShoreZ = Planet->GroundZ(ShoreX, ShoreY) + 90.f;
-	const float WetY = Coast - 800.f;
-	const float WadeX = Ruin.X * 0.2f;
-	const float WadeY = Coast + 200.f;
+	const float WetY = Ruin.Y + 500.f;
+	const float WadeX = Ruin.X + 500.f;
+	const float WadeY = Ruin.Y + 1500.f;
 	const float WadeSea = Planet->SeaZ(WadeX, WadeY);
 	const float UnderZ = FMath::Lerp(FloorR, SeaR, 0.45f);
 	const FView Views[] = {
 		{ FVector(ShoreX, ShoreY, ShoreZ), FVector(Ruin.X, WetY, SeaR), TEXT("v024_water_shore") },
-		{ FVector(WadeX, WadeY, WadeSea + 40.f), FVector(Ruin.X, Coast - 1500.f, SeaR - 40.f), TEXT("v024_water_wading") },
+		{ FVector(WadeX, WadeY, WadeSea + 40.f), FVector(Ruin.X, Ruin.Y, SeaR - 40.f), TEXT("v024_water_wading") },
 		{ FVector(Ruin.X, Ruin.Y + 400.f, UnderZ), FVector(Ruin.X, Ruin.Y - 200.f, FloorR + 40.f), TEXT("v024_water_under") },
 		{ FVector(Ruin.X + 200.f, Ruin.Y + 200.f, UnderZ - 40.f), FVector(Ruin.X, Ruin.Y, SeaR + 80.f), TEXT("v024_water_under_up") },
 	};

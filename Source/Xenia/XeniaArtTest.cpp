@@ -86,17 +86,27 @@ void AXeniaArtTest::Tick(float Dt)
 		const bool bTerrP = Terr && Terr->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("UseVC")), V);
 		const bool bPropP = Prop && Prop->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Metallic")), V3);
 		Check(TEXT("look_materials"), bTerrP && Water && bPropP && Rock, FString::Printf(TEXT("terrain=%d water=%d prop=%d rock=%d sat=%.2f"), Terr ? 1 : 0, Water ? 1 : 0, Prop ? 1 : 0, Rock ? 1 : 0, V2));
-		// the level's baked terrain uses the textured land material
-		int32 TerrHits = 0;
-		for (TActorIterator<AStaticMeshActor> It(W); It; ++It) if (UsesMat(It->GetStaticMeshComponent(), Terr)) ++TerrHits;
-		Check(TEXT("level_terrain_textured"), TerrHits >= 1, FString::Printf(TEXT("actors=%d"), TerrHits));
+		// the ground (the matter field's meshes) uses the textured land material
+		int32 TerrHits = 0, GroundMeshes = 0;
+		if (AXeniaVoxelField* Vf = AXeniaVoxelField::Get(W))
+		{
+			TArray<UProceduralMeshComponent*> Gm; Vf->GetComponents(Gm);
+			for (UProceduralMeshComponent* M : Gm) if (M->GetNumSections() > 0) { ++GroundMeshes; if (UsesMat(M, Terr)) ++TerrHits; }
+		}
+		Check(TEXT("ground_textured"), GroundMeshes > 0 && TerrHits == GroundMeshes, FString::Printf(TEXT("textured=%d of %d"), TerrHits, GroundMeshes));
+		// v0.25: the old baked landing (terrain, caves, walls, dressing, painted sky) is gone from the level itself
+		int32 Baked = 0;
+		for (TActorIterator<AStaticMeshActor> It(W); It; ++It) ++Baked;
+		Check(TEXT("no_baked_level_meshes"), Baked == 0, FString::Printf(TEXT("static_mesh_actors=%d"), Baked));
 		if (AXeniaPlanet* Pl = AXeniaPlanet::Get(W))
 		{
-			// v0.23: the old heightmap land is gone; the walkable world is the voxel field and the fake meshes stay empty
-			Check(TEXT("planet_land_replaced"), Pl->LandMesh && Pl->LandMesh->GetNumSections() == 0 && Pl->PassMesh && Pl->PassMesh->GetNumSections() == 0 && AXeniaVoxelField::Get(W) != nullptr, TEXT(""));
+			// the walkable world is the voxel field: the planet itself builds no land mesh, only its sea
+			int32 LandSections = 0;
+			TArray<UProceduralMeshComponent*> PMs; Pl->GetComponents(PMs);
+			for (UProceduralMeshComponent* M : PMs) if (M != Pl->WaterMesh) LandSections += M->GetNumSections();
+			Check(TEXT("planet_land_replaced"), LandSections == 0 && AXeniaVoxelField::Get(W) != nullptr, FString::Printf(TEXT("land_sections=%d"), LandSections));
 			UMaterialInterface* WM = Pl->WaterMesh ? Pl->WaterMesh->GetMaterial(0) : nullptr;
 			Check(TEXT("sea_uses_water_material"), WM && Water && WM->GetBaseMaterial() == Water->GetBaseMaterial() && WM->GetBlendMode() == BLEND_Opaque, GetNameSafe(WM));
-			// v0.14: the sea colour and the grade moved to the comic look (XeniaVehicleTest checks them)
 		}
 		else Check(TEXT("planet"), false, TEXT(""));
 		// base pieces: footing + deck + trim, plated walls
@@ -137,7 +147,13 @@ void AXeniaArtTest::Tick(float Dt)
 		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(W);
 		const float WKm = float(AXeniaVoxelField::SX) * AXeniaVoxelField::CellCm / 100000.f;
 		Check(TEXT("world_ground_10km"), VF && VF->IsReady() && WKm >= 9.9f, FString::Printf(TEXT("ready=%d size_km=%.1f"), VF && VF->IsReady() ? 1 : 0, WKm));
-		Check(TEXT("no_painted_horizon"), !Pl->FarMesh || Pl->FarMesh->GetNumSections() == 0 || !Pl->FarMesh->IsVisible(), TEXT(""));   // v0.23: the far land is the voxel world, not a painted ring
+		// no painted ring out to the horizon: nothing visible on the planet but its sea and its real props
+		{
+			int32 Painted = 0;
+			TArray<UProceduralMeshComponent*> PMs; Pl->GetComponents(PMs);
+			for (UProceduralMeshComponent* M : PMs) if (M != Pl->WaterMesh && M->IsVisible() && M->GetNumSections() > 0) ++Painted;
+			Check(TEXT("no_painted_horizon"), Painted == 0, FString::Printf(TEXT("painted=%d"), Painted));
+		}
 		// you can walk out there: real collision 2 km north and 4 km east
 		int32 Hits = 0; FString HD;
 		for (const FVector2D& XY : { FVector2D(0, 200000), FVector2D(400000, 0), FVector2D(-250000, 250000), FVector2D(30000, 30000) })
@@ -148,36 +164,81 @@ void AXeniaArtTest::Tick(float Dt)
 			Hits += bHit ? 1 : 0; HD += FString::Printf(TEXT("%s=%d "), *XY.ToString(), bHit ? 1 : 0);
 		}
 		Check(TEXT("far_ground_collides"), Hits == 4, HD);
-		// the slice is untouched: landing height and the lagoon are as before
-		Check(TEXT("slice_unchanged"), FMath::IsNearlyEqual(Pl->LandZ(0, 0), Pl->SphereZ(0, 0, 0)) && Pl->WaterDepthAt(FVector(0, 0, 80)) < 1.f && Pl->WaterDepthAt(FVector(AXeniaPlanet::RuinXY(), Pl->SeaZ(AXeniaPlanet::RuinXY().X, AXeniaPlanet::RuinXY().Y) - 60.f)) > 30.f, FString::Printf(TEXT("z0=%.1f"), Pl->LandZ(0, 0)));
-		// a real sea and a real coastline
-		const float OZ = Pl->LandZ(0, -150000), OS = Pl->SeaZ(0, -150000);
-		Check(TEXT("open_ocean_south"), OZ < OS - 600.f && Pl->WaterDepthAt(FVector(0, -150000, OS - 100.f)) > 50.f, FString::Printf(TEXT("seabed=%.0f sea=%.0f"), OZ, OS));
-		int32 Coast = 0;
-		for (float X : { -300000.f, -150000.f, 150000.f, 300000.f })
+		Check(TEXT("no_safe_zone"), !Xenia::SafeZoneOn(), TEXT(""));
+		// a real sea and real coastlines: open water somewhere, and land-to-sea crossings in most directions from the landing
 		{
-			bool bLand = false, bSea = false;
-			for (float Y = 200000.f; Y > -400000.f; Y -= 10000.f) { const float Z = Pl->LandZ(X, Y); if (Z > Pl->SeaZ(X, Y) + 100.f) bLand = true; else if (bLand && Z < Pl->SeaZ(X, Y) - 200.f) { bSea = true; break; } }
-			Coast += (bLand && bSea) ? 1 : 0;
+			float Deepest = 0.f;
+			for (float X = -480000.f; X <= 480000.f; X += 20000.f) for (float Y = -480000.f; Y <= 480000.f; Y += 20000.f)
+				Deepest = FMath::Max(Deepest, Pl->SeaZ(X, Y) - Pl->LandZ(X, Y));
+			Check(TEXT("open_ocean"), Deepest > 600.f, FString::Printf(TEXT("deepest_m=%.0f"), Deepest / 100.f));
+			int32 Coast = 0;
+			for (int32 a = 0; a < 8; ++a)
+			{
+				const FVector2D Dir(FMath::Cos(a * PI / 4.f), FMath::Sin(a * PI / 4.f));
+				bool bLand = false, bSea = false;
+				for (float R = 0.f; R < 480000.f; R += 5000.f)
+				{
+					const FVector2D Q = Dir * R; const float Z = Pl->LandZ(Q.X, Q.Y), S = Pl->SeaZ(Q.X, Q.Y);
+					if (Z > S + 100.f) bLand = true; else if (bLand && Z < S - 200.f) { bSea = true; break; }
+				}
+				Coast += (bLand && bSea) ? 1 : 0;
+			}
+			Check(TEXT("coastlines"), Coast >= 4, FString::Printf(TEXT("transects=%d of 8"), Coast));
 		}
-		Check(TEXT("coastlines"), Coast >= 4, FString::Printf(TEXT("transects=%d"), Coast));
-		// many regions, each its own look and shape
 		TSet<int32> Seen; float MinZ = 1e9f, MaxZ = -1e9f;
 		for (float X = -480000.f; X <= 480000.f; X += 40000.f) for (float Y = -480000.f; Y <= 480000.f; Y += 40000.f)
 		{
 			const float Z = Pl->LandZ(X, Y) - Pl->SphereZ(X, Y, 0);
-			if (Pl->LandZ(X, Y) > Pl->SeaZ(X, Y)) Seen.Add(XeniaWorld::NearestSite(X, Y));
+			if (Pl->LandZ(X, Y) > Pl->SeaZ(X, Y)) Seen.Add((int32)XeniaWorld::BiomeAt(X, Y));
 			MinZ = FMath::Min(MinZ, Z); MaxZ = FMath::Max(MaxZ, Z);
 		}
-		Check(TEXT("regions_varied"), Seen.Num() >= 7 && MaxZ - MinZ > 15000.f, FString::Printf(TEXT("regions=%d relief_m=%.0f"), Seen.Num(), (MaxZ - MinZ) / 100.f));
-		TSet<uint32> Pals; for (int32 i = 0; i < XeniaWorld::NumSites; ++i) Pals.Add(GetTypeHash(XeniaWorld::Site(i).Palette.ToFColor(false)));
-		Check(TEXT("signature_palettes"), Pals.Num() >= XeniaWorld::NumSites - 1, FString::Printf(TEXT("%d"), Pals.Num()));
-		Check(TEXT("area_names"), XeniaWorld::AreaName(FVector(0, 0, 0)) == TEXT("Landing Basin") && XeniaWorld::AreaName(FVector(XeniaWorld::Site(2).Center, 0)) == XeniaWorld::Site(2).Name, XeniaWorld::AreaName(FVector(XeniaWorld::Site(2).Center, 0)));
-		int32 Rr = 0; float FarRuin = 0.f;
-		for (TActorIterator<AXeniaRuinKit> It(W); It; ++It) if (It->Tags.Contains(TEXT("XeniaRegionRuin"))) { ++Rr; FarRuin = FMath::Max(FarRuin, FVector2D(It->GetActorLocation()).Size()); }
-		Check(TEXT("region_pois"), Rr >= XeniaWorld::NumSites - 1 && FarRuin > 150000.f, FString::Printf(TEXT("ruins=%d farthest_m=%.0f"), Rr, FarRuin / 100.f));
+		// relief: a real peak and trough search (20 m grid over the world, then climb to the exact top and bottom)
+		{
+			auto H = [&](float X, float Y) { return Pl->LandZ(X, Y) - Pl->SphereZ(X, Y, 0); };
+			const float Lim = XeniaWorld::WorldHalf;
+			FVector2D Hi(0, 0), Lo(0, 0); float HiZ = -1e9f, LoZ = 1e9f;
+			for (float X = -Lim; X <= Lim; X += 2000.f) for (float Y = -Lim; Y <= Lim; Y += 2000.f)
+			{
+				if (X * X + Y * Y > Lim * Lim) continue;
+				const float Z = H(X, Y);
+				if (Z > HiZ) { HiZ = Z; Hi = FVector2D(X, Y); }
+				if (Z < LoZ) { LoZ = Z; Lo = FVector2D(X, Y); }
+			}
+			auto Climb = [&](FVector2D& At, float& Z, float Sign)
+			{
+				for (float Stp = 1000.f; Stp >= 50.f; Stp *= 0.5f)
+					for (bool bMoved = true; bMoved;)
+					{
+						bMoved = false;
+						for (int32 a = 0; a < 8; ++a)
+						{
+							const FVector2D N = At + FVector2D(FMath::Cos(a * PI / 4.f), FMath::Sin(a * PI / 4.f)) * Stp;
+							const float Zn = H(N.X, N.Y);
+							if (Sign * (Zn - Z) > 0.5f) { At = N; Z = Zn; bMoved = true; }
+						}
+					}
+			};
+			Climb(Hi, HiZ, 1.f); Climb(Lo, LoZ, -1.f);
+			XENIA_TLOG(LogXeniaTest13, Log, TEXT("XeniaArtTest relief peak=%s %.0f m trough=%s %.0f m (coarse grid said %.0f m)"),
+				*Hi.ToString(), HiZ / 100.f, *Lo.ToString(), LoZ / 100.f, (MaxZ - MinZ) / 100.f);
+			MinZ = FMath::Min(MinZ, LoZ); MaxZ = FMath::Max(MaxZ, HiZ);
+		}
+		Check(TEXT("regions_varied"), Seen.Num() >= 7 && MaxZ - MinZ > 15000.f, FString::Printf(TEXT("biomes=%d relief_m=%.0f"), Seen.Num(), (MaxZ - MinZ) / 100.f));
+		TSet<uint32> Pals; for (int32 i = 0; i < XeniaWorld::NumBiomes; ++i) Pals.Add(GetTypeHash(XeniaWorld::BiomeInfoByIndex(i).Palette.ToFColor(false)));
+		Check(TEXT("signature_palettes"), Pals.Num() >= XeniaWorld::NumBiomes - 1, FString::Printf(TEXT("%d"), Pals.Num()));
+		// the area name is the biome you are standing in, wherever that is
+		{
+			int32 Named = 0, Tried = 0; FString Bad;
+			for (float X = -400000.f; X <= 400000.f; X += 100000.f) for (float Y = -400000.f; Y <= 400000.f; Y += 100000.f)
+			{
+				++Tried;
+				const EXeniaBiome Bm = XeniaWorld::BiomeAt(X, Y);
+				const FString Want = Bm == EXeniaBiome::Ocean ? FString(TEXT("Open Sea")) : FString(XeniaWorld::BiomeInfo(Bm).Name);
+				if (XeniaWorld::AreaName(FVector(X, Y, 0)) == Want && Want.Len() > 3) ++Named; else Bad = XeniaWorld::AreaName(FVector(X, Y, 0));
+			}
+			Check(TEXT("area_names"), Named == Tried, FString::Printf(TEXT("%d/%d %s"), Named, Tried, *Bad));
+		}
 		Check(TEXT("landmarks"), Pl->LandmarkCount > 500, FString::Printf(TEXT("%d"), Pl->LandmarkCount));
-		Check(TEXT("slice_walls_open"), Pl->WallsOpened >= 4, FString::Printf(TEXT("%d"), Pl->WallsOpened));
 		Step = 2; return;
 	}
 	if (Step == 2)

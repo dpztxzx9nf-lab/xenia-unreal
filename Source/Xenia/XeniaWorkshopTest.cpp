@@ -6,6 +6,7 @@
 #include "XeniaBase.h"
 #include "XeniaTypes.h"
 #include "XeniaItems.h"
+#include "XeniaVoxels.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/HUD.h"
@@ -69,11 +70,12 @@ void AXeniaWorkshopTest::Tick(float Dt)
 		AXeniaSite* Gilder = AXeniaSite::Find(W, 1);
 		const AXeniaBase* B = AXeniaBase::Get(W);
 		Check(TEXT("two_workshops"), Land && Town, FString::Printf(TEXT("land=%d town=%d"), Land ? 1 : 0, Town ? 1 : 0));
-		Check(TEXT("landing_near_spawn"), Land && FVector2D(Land->GetActorLocation()).Size() < 3200.f && Xenia::InSafeZone(Land->GetActorLocation()),
-			Land ? FString::Printf(TEXT("at=%s dist=%.0f"), *Land->GetActorLocation().ToCompactString(), FVector2D(Land->GetActorLocation()).Size()) : FString(TEXT("missing")));
+		const AXeniaSite* Spire = AXeniaSite::Find(W, 2);   // Step 2: the first workshop is the outpost at the foot of Echo Spire
+		const float SpireD = Land && Spire ? FVector::Dist2D(Land->GetActorLocation(), Spire->GetActorLocation()) : -1.f;
+		Check(TEXT("outpost_at_the_spire"), SpireD > 0.f && SpireD < 4000.f, FString::Printf(TEXT("dist=%.0f"), SpireD));
 		Check(TEXT("town_at_gilders"), Town && Gilder && FVector::Dist(Town->GetActorLocation(), Gilder->GetActorLocation()) < Gilder->Radius(),
 			Town && Gilder ? FString::Printf(TEXT("dist=%.0f rad=%.0f"), FVector::Dist(Town->GetActorLocation(), Gilder->GetActorLocation()), Gilder->Radius()) : FString(TEXT("missing")));
-		Check(TEXT("landing_readable"), Land && Land->NumBoxes >= 10, Land ? FString::Printf(TEXT("boxes=%d"), Land->NumBoxes) : FString(TEXT("missing")));
+		Check(TEXT("outpost_readable"), Land && Land->NumBoxes >= 10, Land ? FString::Printf(TEXT("boxes=%d"), Land->NumBoxes) : FString(TEXT("missing")));
 		Check(TEXT("town_readable"), Town && Town->NumBoxes >= 10, Town ? FString::Printf(TEXT("boxes=%d"), Town->NumBoxes) : FString(TEXT("missing")));
 		auto Stations = [&](AXeniaWorkshop* S, const TCHAR* Prefix)
 		{
@@ -85,7 +87,7 @@ void AXeniaWorkshopTest::Tick(float Dt)
 			Check(*FString::Printf(TEXT("%s_bench_and_crate"), Prefix), Bench >= 1 && Crate >= 1, FString::Printf(TEXT("bench=%d crate=%d weapon=%d"), Bench, Crate, Weapon));
 			Check(*FString::Printf(TEXT("%s_weapon_bench"), Prefix), Weapon >= 1, FString::Printf(TEXT("weapon=%d"), Weapon));
 		};
-		Stations(Land, TEXT("landing"));
+		Stations(Land, TEXT("outpost"));
 		Stations(Town, TEXT("town"));
 		Check(TEXT("plot_unclaimed"), !B || !B->bClaimed, B && B->bClaimed ? TEXT("claimed") : TEXT("open"));
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaShots"))) { Step = 40; Wait = 0.4f; return; }
@@ -95,7 +97,7 @@ void AXeniaWorkshopTest::Tick(float Dt)
 	if (Step == 10)
 	{
 		AXeniaWorkshop* Land = AXeniaWorkshop::Find(W, 0);
-		if (!Land) { Check(TEXT("landing_gone"), false, TEXT("")); Step = 1000; return; }
+		if (!Land) { Check(TEXT("outpost_gone"), false, TEXT("")); Step = 1000; return; }
 		// solo tests start without the live-server item bag; turn it on like the v0.18 loot checks
 		P->bItems = true;
 		P->Inv.Reset();
@@ -105,6 +107,7 @@ void AXeniaWorkshopTest::Tick(float Dt)
 		P->AddItem(Xenia::MakeItem(Xenia::IT_MedKit, 1), TEXT("test"));
 		AXeniaPiece* Bench = Land->StationOf(XeniaBase::P_Workbench);
 		const FVector At = Bench ? Bench->GetActorLocation() : Land->GetActorLocation();
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(At, 3000.f);   // far off now: bring its ground in first
 		P->TeleportTo(At + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		Step = 11; Wait = 0.8f; return;
 	}
@@ -112,7 +115,7 @@ void AXeniaWorkshopTest::Tick(float Dt)
 	{
 		FString Why;
 		const bool bReady = P->CraftReady(Why);
-		Check(TEXT("craft_ready_at_landing"), bReady, Why);
+		Check(TEXT("craft_ready_at_outpost"), bReady, Why);
 		int32 Free = -1;
 		for (int32 i = 0; i < P->Inv.Num(); ++i) if (P->Inv[i].IsEmpty()) { Free = i; break; }
 		if (Free < 0)
@@ -138,7 +141,7 @@ void AXeniaWorkshopTest::Tick(float Dt)
 			for (int32 i = 0; i < P->Inv.Num(); ++i) if (!P->Inv[i].IsEmpty()) { StoreSlot = i; break; }
 		const int32 StashBefore = P->Stash.Num();
 		if (StoreSlot >= 0) P->ServerStoreItem((uint8)StoreSlot);
-		Check(TEXT("stash_at_landing"), P->Stash.Num() > StashBefore, FString::Printf(TEXT("slot=%d before=%d after=%d"), StoreSlot, StashBefore, P->Stash.Num()));
+		Check(TEXT("stash_at_outpost"), P->Stash.Num() > StashBefore, FString::Printf(TEXT("slot=%d before=%d after=%d"), StoreSlot, StashBefore, P->Stash.Num()));
 		Step = 12; Wait = 0.3f; return;
 	}
 	if (Step == 12)
@@ -147,6 +150,7 @@ void AXeniaWorkshopTest::Tick(float Dt)
 		if (!Town) { Check(TEXT("town_gone"), false, TEXT("")); Step = 1000; return; }
 		AXeniaPiece* Crate = Town->StationOf(XeniaBase::P_Crate);
 		const FVector At = Crate ? Crate->GetActorLocation() : Town->GetActorLocation();
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(At, 3000.f);   // far off now: bring its ground in first
 		P->TeleportTo(At + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		Step = 13; Wait = 0.8f; return;
 	}

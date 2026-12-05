@@ -19,7 +19,6 @@
 #include "XeniaRattler.h"
 #include "XeniaCamp.h"
 #include "XeniaCave.h"
-#include "XeniaCaveData.h"
 #include "XeniaBase.h"
 #include "XeniaFeel.h"
 #include "Engine/Canvas.h"
@@ -82,7 +81,8 @@ void AXeniaHUD::DrawHUD()
 	{
 		const float Al = FMath::Clamp(FMath::Min(AreaT / 0.6f, (5.f - AreaT) / 1.2f), 0.f, 1.f);
 		DrawCentered(AreaNow.ToUpper(), H * 0.16f, Big, S * 1.25f, FLinearColor(0.92f, 0.88f, 0.8f, Al));
-		DrawCentered(FString::Printf(TEXT("%.1f km from the landing"), FVector2D(P->GetActorLocation()).Size() / 100000.f), H * 0.16f + 44 * S, Med, S * 0.95f, FLinearColor(0.8f, 0.78f, 0.72f, Al * 0.85f));
+		const AXeniaSite* Town = AXeniaSite::Find(GetWorld(), 1);   // no landing any more: distances are to the town
+		if (Town) DrawCentered(FString::Printf(TEXT("%.1f km from Gilder's Rest"), FVector::Dist2D(P->GetActorLocation(), Town->GetActorLocation()) / 100000.f), H * 0.16f + 44 * S, Med, S * 0.95f, FLinearColor(0.8f, 0.78f, 0.72f, Al * 0.85f));
 	}
 	const float Now = GS ? GS->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
 	// open PvP: always show whether other players can hurt you right here
@@ -219,6 +219,13 @@ void AXeniaHUD::DrawHUD()
 			DrawRect(FLinearColor(0.35f, 1.f, 0.6f, 0.95f), CX - 90 * S, CY + 70 * S, 180 * S * FMath::Clamp(F2, 0.f, 1.f), 9 * S);
 			DrawCentered(P->UseKind == Xenia::IT_Shield || (P->Held() && P->Held()->Kind == Xenia::IT_Shield) ? TEXT("CHARGING SHIELD") : TEXT("HEALING"), CY + 84 * S, Med, S * 0.9f, FLinearColor(0.35f, 1.f, 0.6f));
 		}
+		else if (!P->HoldingGun() && P->Held() && P->Held()->Kind == Xenia::IT_Plasma && !P->bBuild)
+		{
+			// Step 3: the plasma tool in hand - its level, which arc is live, its condition
+			const float Beam = P->BeamWear;
+			DrawCentered(FString::Printf(TEXT("%s   %s ARC  %d%%   [G] %s"), *Xenia::PlasmaName(P->Held()->Mk).ToUpper(), P->bFuseArc ? TEXT("FUSING") : TEXT("CUTTING"), FMath::RoundToInt(Beam), P->bFuseArc ? TEXT("cut") : TEXT("fuse")), CY + 46 * S, Med, S * 0.85f,
+				Beam <= 0.f ? FLinearColor(1.f, 0.3f, 0.25f) : (P->bFuseArc ? FLinearColor(0.55f, 0.8f, 1.f, 0.9f) : FLinearColor(1.f, 0.6f, 0.25f, 0.9f)));
+		}
 		else if (!P->HoldingGun() && P->Held() && !P->bBuild)
 			DrawCentered(FString::Printf(TEXT("Click to use: %s"), Xenia::ItemBlurb(P->Held()->Kind)), CY + 46 * S, Med, S * 0.85f, FLinearColor(0.35f, 1.f, 0.6f, 0.9f));
 		if (P->IsProtected())
@@ -247,7 +254,7 @@ void AXeniaHUD::DrawHUD()
 		else { DrawRect(FLinearColor(1, 1, 1, 0.15f), AX, PipY, PipW, 6 * S); DrawRect(MC, AX, PipY, PipW * MagNow / FMath::Max(1, MagMax), 6 * S); }
 		const float Beam = P->BeamWear;
 		// v0.25: the one plasma tool - which arc is live and its condition
-		DrawText(FString::Printf(TEXT("PLASMA %s  %d%%   [G] %s"), P->bFuseArc ? TEXT("FUSE") : TEXT("CUT"), FMath::RoundToInt(Beam), P->bFuseArc ? TEXT("cut") : TEXT("fuse")),
+		if (P->Tool().bPlasma) DrawText(FString::Printf(TEXT("PLASMA %s  %d%%   [G] %s"), P->bFuseArc ? TEXT("FUSE") : TEXT("CUT"), FMath::RoundToInt(Beam), P->bFuseArc ? TEXT("cut") : TEXT("fuse")),
 			Beam <= 0.f ? FLinearColor(1.f, 0.3f, 0.25f) : (P->bFuseArc ? FLinearColor(0.55f, 0.8f, 1.f, 0.9f) : (Beam < 25.f ? FLinearColor(1.f, 0.7f, 0.25f) : FLinearColor(1.f, 0.6f, 0.25f, 0.8f))), AX, PipY + 12 * S, Med, S * 0.85f);
 		// under the crosshair: the reload bar, or what to press
 		if (P->LocalReloadT > 0.f || P->bReloading)
@@ -311,17 +318,11 @@ void AXeniaHUD::DrawHUD()
 	// v0.24: one clean layout. Cave depth is a short top line; only actionable prompts stay near the crosshair.
 	if (P->CaveT > 0.5f)
 	{
-		const int32 Ci = XeniaCaves::NearestCave(P->GetActorLocation(), 6000.f);
 		const float Depth = XeniaCaves::DepthBelowSurface(GetWorld(), P->GetActorLocation() - FVector(0, 0, 90)) / 100.f;
 		const int32 Tier = Xenia::OreTierForDepth(Depth * 100.f);
 		FLinearColor DC = Xenia::OreColor(Tier); DC.A = FMath::Clamp((P->CaveT - 0.5f) * 3.f, 0.f, 1.f);
-		const FString Where = FString::Printf(TEXT("%s   DEPTH %d m   %s"), Ci >= 0 ? *FString(XeniaCaveData::Caves[Ci].Name).ToUpper() : TEXT("UNDERGROUND"), FMath::RoundToInt(Depth), *FString(Xenia::OreName(Tier)).ToUpper());
+		const FString Where = FString::Printf(TEXT("UNDERGROUND   DEPTH %d m   %s"), FMath::RoundToInt(Depth), *FString(Xenia::OreName(Tier)).ToUpper());
 		DrawText(Where, DC, 20 * S, 44 * S, Med, S * 0.95f);
-		for (TActorIterator<AXeniaDigPlug> It(GetWorld()); It; ++It)
-			if (!It->bBroken && FVector::Dist(It->GetActorLocation(), P->GetActorLocation()) < 900.f)
-				DrawCentered(FString::Printf(TEXT("CRACKED FLOOR  -  mine it (mining beam, %s) to dig deeper"), *XeniaSettings::KeyLabel(XeniaSettings::Beam)), H * 0.62f, Med, S * 1.1f, Xenia::OreColor(2));
-		if (Ci >= 0 && XeniaCaveData::Caves[Ci].bPlug && FVector::Dist2D(XeniaCaveData::Caves[Ci].Updraft, P->GetActorLocation()) < 600.f && P->GetActorLocation().Z < XeniaCaveData::Caves[Ci].Updraft.Z + 400.f)
-			DrawCentered(TEXT("UPDRAFT  -  jump in to ride it back up"), H * 0.62f, Med, S * 1.1f, FLinearColor(0.5f, 0.9f, 1.f));
 	}
 	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
 	{
@@ -554,7 +555,7 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		const FVector2D M = ToScreen(It->GetActorLocation());
 		const FLinearColor C(1.f, 0.55f, 0.15f);
 		DrawRect(C, M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
-		DrawText(It->Kind == 1 ? TEXT("workshop") : TEXT("landing workshop"), C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.85f);
+		DrawText(It->Kind == 1 ? TEXT("town workshop") : TEXT("outpost workshop"), C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.85f);
 	}
 	// Rattler camps: red ring while occupied (pulsing when awake), grey when cleared
 	for (TActorIterator<AXeniaCamp> It(GetWorld()); It; ++It)
@@ -572,33 +573,7 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 		const FString N = It->bCleared ? FString::Printf(TEXT("%s (cleared)"), Xenia::CampName(It->CampIndex)) : FString::Printf(TEXT("%s  %d"), Xenia::CampName(It->CampIndex), It->Alive);
 		DrawText(N, C, M.X + 17 * S, M.Y - 9 * S, Med, S * 0.95f);
 	}
-	// cave entrances: a dark arch with the cave's deepest ore colour
-	for (int32 c = 0; c < XeniaCaveData::NumCaves; ++c)
-	{
-		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[c];
-		const FVector2D M = ToScreen(Cv.Mouth);
-		const FLinearColor CC = Xenia::OreColor(Xenia::OreTierForDepth(XeniaCaves::DepthBelowSurface(GetWorld(), Cv.Chamber - FVector(0, 0, 100))));
-		DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.9f), M.X - 9 * S, M.Y - 7 * S, 18 * S, 14 * S);
-		for (int32 k = 0; k < 8; ++k)
-		{
-			const float A0 = PI + k * PI / 8, A1 = PI + (k + 1) * PI / 8;
-			DrawLine(M.X + FMath::Cos(A0) * 11 * S, M.Y + 4 * S + FMath::Sin(A0) * 11 * S, M.X + FMath::Cos(A1) * 11 * S, M.Y + 4 * S + FMath::Sin(A1) * 11 * S, CC, 3 * S);
-		}
-		DrawLine(M.X - 11 * S, M.Y + 4 * S, M.X - 11 * S, M.Y + 9 * S, CC, 3 * S); DrawLine(M.X + 11 * S, M.Y + 4 * S, M.X + 11 * S, M.Y + 9 * S, CC, 3 * S);
-		DrawText(FString::Printf(TEXT("%s (cave)"), Cv.Name), CC, M.X + 15 * S, M.Y - 2 * S, Med, S * 0.9f);
-	}
-	if (AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld()))
-	{
-		auto Mark = [&](const FVector& Wp, const FLinearColor& C, const TCHAR* Lab)
-		{
-			const FVector2D M = ToScreen(Wp);
-			DrawRect(C, M.X - 6 * S, M.Y - 6 * S, 12 * S, 12 * S);
-			DrawText(Lab, C, M.X + 10 * S, M.Y - 8 * S, Med, S * 0.9f);
-		};
-		Mark(Planet->RuinLootAt(), FLinearColor(0.95f, 0.8f, 0.3f), TEXT("deep lagoon"));
-		Mark(Planet->PassCenter(), FLinearColor(0.85f, 0.55f, 0.3f), TEXT("mountain pass"));
-		Mark(Planet->ShaftMouth(), FLinearColor(0.55f, 0.8f, 1.f), TEXT("mesa shaft"));
-	}
+	// Procedural world: no hardcoded cave mouths or static lagoon/pass/shaft landmarks
 	if (const AXeniaBase* Bs = AXeniaBase::Get(GetWorld()))
 	{
 		if (Bs->bClaimed)
@@ -653,25 +628,12 @@ void AXeniaHUD::DrawMapOverlay(AXeniaCharacter* P, float S)
 	// v0.13: the map shows the landing basin; the wider world is listed by direction and distance
 	{
 		const FVector Me = P->GetActorLocation();
-		float Yl = Y0 + Sz + 10 * S;
-		DrawText(FString::Printf(TEXT("YOU ARE IN: %s   (%.1f km from the landing)"), *XeniaWorld::AreaName(Me).ToUpper(), FVector2D(Me).Size() / 100000.f), FLinearColor(1.f, 0.9f, 0.6f), X0, Yl, Med, S); Yl += 22 * S;
-		FString Line;
-		static const TCHAR* Dir[8] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
-		for (int32 i = 1; i < XeniaWorld::NumSites; ++i)
-		{
-			const FXeniaBiomeSite& St = XeniaWorld::Site(i);
-			const FVector2D D = St.Center - FVector2D(Me);
-			// +X is up (north) on the map
-			const float Ang = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
-			const int32 Oct = ((FMath::RoundToInt(Ang / 45.f) % 8) + 8) % 8;
-			Line += FString::Printf(TEXT("%s %s %.1f km   "), St.Name, Dir[Oct], D.Size() / 100000.f);
-			if (i % 4 == 0) { DrawText(Line, FLinearColor(0.85f, 0.85f, 0.9f), X0, Yl, Med, S * 0.85f); Yl += 20 * S; Line.Reset(); }
-		}
-		if (!Line.IsEmpty()) DrawText(Line, FLinearColor(0.85f, 0.85f, 0.9f), X0, Yl, Med, S * 0.85f);
+		const float Yl = Y0 + Sz + 10 * S;
+		DrawText(FString::Printf(TEXT("YOU ARE IN: %s"), *XeniaWorld::AreaName(Me).ToUpper()), FLinearColor(1.f, 0.9f, 0.6f), X0, Yl, Med, S);
 	}
 }
 
-// v0.14: the whole world (10 x 10 km): regions, sea, region ruins, richer ore, your base and you
+// Procedural world map (Step 5 replaces this with the pannable/zoomable fog-of-war Globe Map)
 void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 {
 	AXeniaPlayerController* PC = Cast<AXeniaPlayerController>(GetOwningPlayerController());
@@ -682,65 +644,12 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 	if (!Tex) { DrawCentered(TEXT("drawing the world map..."), Canvas->ClipY * 0.5f, Med, S * 1.2f, FLinearColor::White); return; }
 	DrawTexture(Tex, X0, Y0, Sz, Sz, 0, 0, 1, 1, FLinearColor::White);
 	auto ToScreen = [&](const FVector& Wp) { const FVector2D U = Xenia::WorldMapUV(Wp); return FVector2D(X0 + FMath::Clamp(U.X, 0.f, 1.f) * Sz, Y0 + FMath::Clamp(U.Y, 0.f, 1.f) * Sz); };
-	// region names
-	for (int32 i = 1; i < XeniaWorld::NumSites; ++i)
-	{
-		const FXeniaBiomeSite& St = XeniaWorld::Site(i);
-		const FVector2D M = ToScreen(FVector(St.Center, 0.f));
-		float TW, TH; const FString N = FString(St.Name).ToUpper(); GetTextSize(N, TW, TH, Med, S * 1.05f);
-		DrawText(N, FLinearColor(0, 0, 0, 0.7f), M.X - TW * 0.5f + 2 * S, M.Y - 26 * S + 2 * S, Med, S * 1.05f);
-		DrawText(N, FLinearColor::White, M.X - TW * 0.5f, M.Y - 26 * S, Med, S * 1.05f);
-	}
-	// the region ruins and the richer ore fields
-	for (TActorIterator<AXeniaRuinKit> It(GetWorld()); It; ++It)
-	{
-		if (!It->Tags.Contains(TEXT("XeniaRegionRuin"))) continue;
-		const FVector2D M = ToScreen(It->GetActorLocation());
-		const FLinearColor C(0.95f, 0.8f, 0.3f);
-		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
-		DrawText(TEXT("ruin"), C, M.X + 8 * S, M.Y - 7 * S, Med, S * 0.8f);
-	}
-	// v0.18: the hand-designed places
-	for (TActorIterator<AXeniaSite> It(GetWorld()); It; ++It)
-	{
-		const FVector2D M = ToScreen(It->GetActorLocation());
-		const FLinearColor C = It->Kind == 0 ? FLinearColor(1.f, 0.6f, 0.3f) : (It->Kind == 1 ? FLinearColor(1.f, 0.85f, 0.35f) : FLinearColor(0.3f, 0.95f, 1.f));
-		DrawRect(FLinearColor(0, 0, 0, 0.8f), M.X - 7 * S, M.Y - 7 * S, 14 * S, 14 * S);
-		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
-		FString N = FString(AXeniaSite::KindName(It->Kind)).ToUpper();
-		if (It->LiveGuards > 0) N += TEXT("  · guarded");
-		DrawText(N, FLinearColor(0, 0, 0, 0.7f), M.X + 10 * S + 1 * S, M.Y - 9 * S + 1 * S, Med, S * 0.85f);
-		DrawText(N, C, M.X + 10 * S, M.Y - 9 * S, Med, S * 0.85f);
-	}
-	// v0.20: public workshops
-	for (TActorIterator<AXeniaWorkshop> It(GetWorld()); It; ++It)
-	{
-		const FVector2D M = ToScreen(It->GetActorLocation());
-		const FLinearColor C(1.f, 0.55f, 0.15f);
-		DrawRect(C, M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);
-		DrawText(It->Kind == 1 ? TEXT("workshop") : TEXT("landing workshop"), C, M.X + 8 * S, M.Y - 7 * S, Med, S * 0.8f);
-	}
-	for (TActorIterator<AXeniaOreNode> It(GetWorld()); It; ++It)
-		if (It->Tier > 0 && FVector2D(It->GetActorLocation()).Size() > 20000.f) { const FVector2D M = ToScreen(It->GetActorLocation()); DrawRect(It->Tint, M.X - 2.5f * S, M.Y - 2.5f * S, 5 * S, 5 * S); }
-	for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It)
-	{
-		const FVector2D M = ToScreen(It->GetActorLocation());
-		if (It->IsDart()) DrawRect(FLinearColor(1.f, 0.2f, 0.2f), M.X - 5 * S, M.Y - 5 * S, 10 * S, 10 * S);   // v0.17: darts are red
-		else if (It->IsBoat()) DrawRect(FLinearColor(1.f, 0.75f, 0.25f), M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S);   // v0.16: skiffs are orange
-		else DrawRect(FLinearColor(0.3f, 0.85f, 1.f), M.X - 4 * S, M.Y - 3 * S, 8 * S, 6 * S);
-	}
-	// the landing and your base
-	{
-		const FVector2D M = ToScreen(FVector::ZeroVector);
-		DrawText(TEXT("LANDING"), FLinearColor(1.f, 0.9f, 0.6f), M.X + 8 * S, M.Y + 4 * S, Med, S * 0.85f);
-	}
 	if (const AXeniaBase* Bs = AXeniaBase::Get(GetWorld())) if (Bs->bClaimed)
 	{
 		const FVector2D M = ToScreen(Bs->Center);
 		DrawRect(FLinearColor(0.3f, 1.f, 0.6f), M.X - 4 * S, M.Y - 4 * S, 8 * S, 8 * S);
 		DrawText(TEXT("YOUR BASE"), FLinearColor(0.3f, 1.f, 0.6f), M.X + 8 * S, M.Y - 20 * S, Med, S * 0.85f);
 	}
-	// you
 	{
 		const FVector2D M = ToScreen(P->GetActorLocation());
 		const float Yaw = FMath::DegreesToRadians(P->GetActorRotation().Yaw);
@@ -750,14 +659,13 @@ void AXeniaHUD::DrawWorldMap(AXeniaCharacter* P, float S)
 		const FLinearColor C(1, 0.55f, 0.1f);
 		DrawLine(Tip.X, Tip.Y, A.X, A.Y, C, 3 * S); DrawLine(Tip.X, Tip.Y, B.X, B.Y, C, 3 * S); DrawLine(A.X, A.Y, B.X, B.Y, C, 3 * S);
 	}
-	// 1 km scale bar
 	{
 		const float Km = Sz * (100000.f / (2.f * Xenia::WorldMapHalf));
 		DrawLine(X0 + 12 * S, Y0 + Sz - 14 * S, X0 + 12 * S + Km, Y0 + Sz - 14 * S, FLinearColor::White, 3 * S);
 		DrawText(TEXT("1 km"), FLinearColor::White, X0 + 16 * S + Km, Y0 + Sz - 24 * S, Med, S * 0.8f);
 	}
 	DrawText(TEXT("WORLD MAP  (M: close)"), FLinearColor::White, X0, Y0 - 34 * S, Med, S * 1.3f);
-	DrawText(FString::Printf(TEXT("YOU ARE IN: %s   (%.1f km from the landing)"), *XeniaWorld::AreaName(P->GetActorLocation()).ToUpper(), FVector2D(P->GetActorLocation()).Size() / 100000.f), FLinearColor(1.f, 0.9f, 0.6f), X0, Y0 + Sz + 10 * S, Med, S);
+	DrawText(FString::Printf(TEXT("YOU ARE IN: %s"), *XeniaWorld::AreaName(P->GetActorLocation()).ToUpper()), FLinearColor(1.f, 0.9f, 0.6f), X0, Y0 + Sz + 10 * S, Med, S);
 }
 
 // claims, building and the base economy
@@ -772,7 +680,7 @@ void AXeniaHUD::DrawDeathRules(AXeniaCharacter* P, float S, float A)
 	if (!P->DeathKept.IsEmpty()) { DrawCentered(TEXT("KEPT: ") + P->DeathKept, Y, Med, S * 1.1f, FLinearColor(0.55f, 1.f, 0.65f, A)); Y += 34 * S; }
 	const AXeniaBase* B = AXeniaBase::Get(GetWorld());
 	const bool bBase = B && B->bClaimed;
-	FString Opts = FString::Printf(TEXT("COME BACK AT:   [1] %s%s   [2] %sLANDING SITE%s"), P->SpawnPick == 0 ? TEXT("> ") : TEXT(""), bBase ? TEXT("YOUR BASE") : TEXT("LANDING SITE"), P->SpawnPick == 1 ? TEXT("> ") : TEXT(""), TEXT(""));
+	FString Opts = FString::Printf(TEXT("COME BACK AT:   [1] %s%s   [2] %sSOMEWHERE WILD%s"), P->SpawnPick == 0 ? TEXT("> ") : TEXT(""), bBase ? TEXT("YOUR BASE") : TEXT("NEAR A FRIEND, OR WILD"), P->SpawnPick == 1 ? TEXT("> ") : TEXT(""), TEXT(""));
 	if (P->bHasBedroll) Opts += FString::Printf(TEXT("   [3] %sSLEEPING BAG (%.0f m)"), P->SpawnPick == 2 ? TEXT("> ") : TEXT(""), FVector::Dist((FVector)P->BedrollAt, P->GetActorLocation()) / 100.f);
 	else Opts += TEXT("   (craft a Sleeping Bag at the Workbench for a third spot)");
 	DrawCentered(Opts, Y, Med, S * 1.1f, FLinearColor(1.f, 0.9f, 0.6f, A));

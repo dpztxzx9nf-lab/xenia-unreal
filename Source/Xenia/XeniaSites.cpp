@@ -58,9 +58,9 @@ const TCHAR* AXeniaSite::KindBlurb(int32 K)
 {
 	static const TCHAR* N[NumKinds] =
 	{
-		TEXT("A trader's ship wrecked in the southern shallows. The captain's cabin still holds a chest, and the old pier is a dock for boats."),
-		TEXT("A frontier town in the Ash Dunes: clinic, garage, diner, the marshal's safe and a water tower you can climb."),
-		TEXT("A black tower by the landing. Climb the ramp to the top for the best view and the best loot nearby."),
+		TEXT("A trader's ship wrecked in the shallows off a beach. The captain's cabin still holds a chest, and the old pier is a dock for boats."),
+		TEXT("A frontier town near the coast: clinic, garage, diner, the marshal's safe and a water tower you can climb."),
+		TEXT("A black tower on the high ground, seen from far off. Climb the ramp to the top for the best view and the best loot nearby."),
 	};
 	return N[FMath::Clamp(K, 0, NumKinds - 1)];
 }
@@ -329,6 +329,7 @@ void AXeniaSite::SpawnLoot()
 	{
 		Item(FVector(0, 2000, 40), Xenia::IT_MedKit, 2); Item(FVector(250, 2200, 140), Xenia::IT_Stim, 1); Item(FVector(-250, 2250, 40), Xenia::IT_Shield, 1);
 		Item(FVector(-2300, 450, 40), Xenia::IT_AmmoHeavy, 40); Item(FVector(-2700, -300, 40), Xenia::IT_AmmoShells, 24); Item(FVector(-1800, -400, 40), Xenia::IT_Grenade, 2);
+		Item(FVector(-2500, 300, 40), Xenia::IT_Plasma, 1);   // Step 3: a worn Plasma Tool Mk I in the garage
 		Item(FVector(1900, -1600, 40), Xenia::IT_Meat, 3); Item(FVector(2100, -1600, 40), Xenia::IT_AmmoLight, 60);
 		Gun(FVector(-600, -2000, 40), 2); Part(FVector(-900, -2150, 40));
 		Part(FVector(2300, 1620, 745)); Item(FVector(2700, 1620, 745), Xenia::IT_Smoke, 2);
@@ -336,7 +337,7 @@ void AXeniaSite::SpawnLoot()
 	}
 	else   // Echo Spire: a cache at the foot, supplies half way, the best gun at the top
 	{
-		Item(FVector(-650, -1350, 150), Xenia::IT_Smoke, 2);
+		Item(FVector(-650, -1350, 150), Xenia::IT_Smoke, 2); Item(FVector(-450, -1350, 150), Xenia::IT_Plasma, 1);   // Step 3: a Mk I at the foot
 		Item(FVector(SpireHalf, -SpireHalf, 5 * RampRise + 40.f), Xenia::IT_AmmoCells, 40); Item(FVector(SpireHalf + 40.f, -SpireHalf + 80.f, 5 * RampRise + 40.f), Xenia::IT_MedKit, 2);
 		Gun(FVector(-300, -300, SpireFlights * RampRise + 60.f), 3); Part(FVector(350, -350, SpireFlights * RampRise + 40.f)); Part(FVector(-350, 350, SpireFlights * RampRise + 40.f));
 	}
@@ -394,24 +395,16 @@ void AXeniaSite::Tick(float Dt)
 // ------------------------------------------------------------------ placement
 namespace
 {
-	bool GroundHit(UWorld* W, float X, float Y, float& Z)
-	{
-		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaSiteGround"), false);
-		if (!W->LineTraceSingleByChannel(H, FVector(X, Y, 20000.f), FVector(X, Y, -20000.f), ECC_WorldStatic, Q)) return false;
-		Z = H.ImpactPoint.Z; return true;
-	}
-	// the ground under (X, Y): the real collision where it exists (the landing slice), else the planet's own height (the far regions only collide near players)
+	// Step 2: the ground comes from the world rules themselves (the voxel surface), the same before and after it streams in:
+	// a trace would depend on what happens to be loaded, and could land on the coarse far surface
 	bool GroundOrPlanet(UWorld* W, const AXeniaPlanet* Pl, float X, float Y, float& Z)
 	{
-		if (GroundHit(W, X, Y, Z)) return true;
-		if (FVector2D(X, Y).Size() < 20000.f) return false;
-		Z = Pl->LandZ(X, Y); return true;
+		Z = Pl->GroundZ(X, Y); return true;
 	}
 	float Seabed(UWorld* W, float X, float Y, float Sea)
 	{
-		FHitResult H; FCollisionQueryParams Q(TEXT("XeniaSiteBed"), false);
-		if (W->LineTraceSingleByObjectType(H, FVector(X, Y, Sea + 90.f), FVector(X, Y, Sea - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !H.bStartPenetrating) return H.ImpactPoint.Z;
-		return Sea - 4000.f;
+		const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+		return Pl ? Pl->GroundZ(X, Y) : Sea - 4000.f;
 	}
 
 	// a flat, dry patch near Target big enough for a HalfX x HalfY footprint; relaxes the flatness limit if it has to
@@ -442,12 +435,12 @@ namespace
 	}
 
 	// open water for the wreck: deep enough along the whole ship and pier. Local +X is the ship's length; yaw -90 turns the pier toward the beach.
-	bool FindWreck(UWorld* W, const AXeniaPlanet* Pl, const FVector2D& Target, float Yaw, FVector& OutOrigin, float& OutFoot, FVector2D& Info)
+	bool FindWreck(UWorld* W, const AXeniaPlanet* Pl, const FVector2D& Target, float Yaw, FVector& OutOrigin, float& OutFoot, FVector2D& Info, int32 MaxRing = 30)
 	{
 		const float Lims[2][2] = { { 190.f, 900.f }, { 110.f, 1500.f } };
 		const FVector2D Local[] = { {-5200, 0}, {-3800, 0}, {-2400, 0}, {-1200, 0}, {0, 0}, {1200, 0}, {2200, 0}, {-800, 560}, {-800, -560}, {1400, 480}, {1400, -480} };
 		for (int32 lim = 0; lim < 2; ++lim)
-			for (int32 Ring = 0; Ring < 30; ++Ring)
+			for (int32 Ring = 0; Ring < MaxRing; ++Ring)
 				for (int32 k = 0; k < (Ring == 0 ? 1 : 12); ++k)
 				{
 					const float A = k * (2.f * PI / 12.f) + Ring * 0.37f, Rad = Ring * 700.f;
@@ -550,16 +543,89 @@ int32 AXeniaSite::SpawnAll(UWorld* W)
 			UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite placed %s at=%s yaw=%.0f foot=%.0f info=%s"), KindName(Kind), *At.ToCompactString(), Yaw, Foot, *Info.ToString());
 		}
 	};
+	// Step 2: every place comes from the world rules (seeded), none from fixed coordinates
 	FVector At; float Lo = 0.f, Foot = 0.f; FVector2D Info;
-	// Echo Spire: a few tens of metres from the landing
-	if (FindFlat(W, Pl, FVector2D(-7500.f, 3500.f), 1300.f, 1300.f, 9, At, Lo, Info)) Place(2, At, 0.f, At.Z - Lo + 50.f, Info);
-	else UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for Echo Spire"));
-	// Gilder's Rest: the Ash Dunes
-	if (FindFlat(W, Pl, XeniaWorld::Site(1).Center + FVector2D(0.f, -12000.f), 3200.f, 2800.f, 40, At, Lo, Info)) Place(1, At, 17.f, At.Z - Lo + 50.f, Info);
-	else UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for Gilder's Rest"));
-	// the Marigold: in the lagoon south of the landing, pier toward the beach
-	if (FindWreck(W, Pl, FVector2D(3000.f, -10200.f), -90.f, At, Foot, Info)) Place(0, At, -90.f, Foot, Info);
-	else UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for the Marigold"));
+	FRandomStream R(XeniaWorld::GetSeed() ^ 0x517E5);
+	const float Lim = XeniaWorld::WorldHalf * 0.85f;
+	auto Rand = [&]() { const float A = R.FRandRange(0.f, 2.f * PI), Rad = FMath::Sqrt(R.FRandRange(0.01f, 1.f)) * Lim; return FVector2D(FMath::Cos(A) * Rad, FMath::Sin(A) * Rad); };
+	auto Sea = [&](const FVector2D& P) { return Pl->LandZ(P.X, P.Y) < Pl->SeaZ(P.X, P.Y) - 150.f; };
+	// spread of the ground over a footprint (9 points); 1e9 if any of it is wet or low
+	auto Spread = [&](const FVector2D& C, float HX, float HY)
+	{
+		float Lo2 = 1e9f, Hi2 = -1e9f;
+		for (int32 j = 0; j < 9; ++j)
+		{
+			const float Z = Pl->LandZ(C.X + ((j % 3) - 1) * HX, C.Y + ((j / 3) - 1) * HY);
+			if (Z < Pl->SeaZ(C.X, C.Y) + 150.f) return 1e9f;
+			Lo2 = FMath::Min(Lo2, Z); Hi2 = FMath::Max(Hi2, Z);
+		}
+		return Hi2 - Lo2;
+	};
+	auto NearSea = [&](const FVector2D& C, float Rr, FVector2D* Dir)
+	{
+		for (int32 d = 0; d < 16; ++d)
+		{
+			const FVector2D U(FMath::Cos(d * PI / 8.f), FMath::Sin(d * PI / 8.f));
+			if (Sea(C + U * Rr)) { if (Dir) *Dir = U; return true; }
+		}
+		return false;
+	};
+	TArray<FVector2D> Taken;
+	auto Clear = [&](const FVector2D& C, float Gap) { for (const FVector2D& T : Taken) if (FVector2D::Distance(T, C) < Gap) return false; return true; };
+
+	// Gilder's Rest: a frontier town grows on flat, dry, open country within a short walk of the sea
+	{
+		FVector2D Best = FVector2D::ZeroVector; float BestS = 1e9f;
+		for (int32 k = 0; k < 900; ++k)
+		{
+			const FVector2D C = Rand();
+			const EXeniaBiome B = XeniaWorld::BiomeAt(C.X, C.Y);
+			if (B == EXeniaBiome::Ocean || B == EXeniaBiome::GlassBarrens || B == EXeniaBiome::BasaltHighlands) continue;
+			if (!NearSea(C, 6500.f, nullptr) && !NearSea(C, 9000.f, nullptr)) continue;
+			const float S = Spread(C, 3200.f, 2800.f);
+			if (S < BestS) { BestS = S; Best = C; }
+			if (BestS < 120.f) break;
+		}
+		if (BestS < 600.f && FindFlat(W, Pl, Best, 3200.f, 2800.f, 6, At, Lo, Info)) { Place(1, At, R.FRandRange(0.f, 360.f), At.Z - Lo + 50.f, Info); Taken.Add(FVector2D(At)); }
+		else UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for Gilder's Rest (best spread %.0f)"), BestS);
+	}
+	// Echo Spire: a landmark tower raised on the highest ground with a flat enough footing, to be seen from far off
+	{
+		TArray<FVector> Highs;
+		for (int32 k = 0; k < 600; ++k) { const FVector2D C = Rand(); Highs.Add(FVector(C, Pl->LandZ(C.X, C.Y))); }
+		Highs.Sort([](const FVector& A, const FVector& B) { return A.Z > B.Z; });
+		bool bDone = false; int32 Fits = 0;
+		for (const FVector& H : Highs)
+		{
+			if (!Clear(FVector2D(H), 20000.f) || Spread(FVector2D(H), 1300.f, 1300.f) > 380.f) continue;
+			if (++Fits > 12) break;   // the exact fit is the costly part: a dozen of the highest candidates is plenty
+			if (FindFlat(W, Pl, FVector2D(H), 1300.f, 1300.f, 3, At, Lo, Info)) { Place(2, At, 0.f, At.Z - Lo + 50.f, Info); Taken.Add(FVector2D(At)); bDone = true; break; }
+		}
+		if (!bDone) UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for Echo Spire"));
+	}
+	// the Marigold: a ship wrecked in sheltered water just off a real beach, its pier reaching toward the shore
+	{
+		bool bDone = false; int32 Wrecks = 0;
+		for (int32 k = 0; k < 2500 && !bDone; ++k)
+		{
+			const FVector2D C = Rand();
+			if (!Sea(C) || !Clear(C, 15000.f)) continue;
+			FVector2D ToBeach = FVector2D::ZeroVector;
+			bool bBeach = false;
+			for (float Rr = 4000.f; Rr <= 7000.f && !bBeach; Rr += 1500.f)
+				for (int32 d = 0; d < 16 && !bBeach; ++d)
+				{
+					const FVector2D U(FMath::Cos(d * PI / 8.f), FMath::Sin(d * PI / 8.f));
+					const FVector2D Q = C + U * Rr;
+					if (Pl->LandZ(Q.X, Q.Y) > Pl->SeaZ(Q.X, Q.Y) + 60.f) { ToBeach = U; bBeach = true; }
+				}
+			if (!bBeach) continue;
+			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(ToBeach.Y, ToBeach.X)) + 180.f;   // local -X (the pier) points at the beach
+			if (++Wrecks > 40) break;
+			if (FindWreck(W, Pl, C, Yaw, At, Foot, Info, 4)) { Place(0, At, Yaw, Foot, Info); Taken.Add(FVector2D(At)); bDone = true; }
+		}
+		if (!bDone) UE_LOG(LogXeniaSite, Warning, TEXT("XeniaSite no spot for the Marigold"));
+	}
 	UE_LOG(LogXeniaSite, Log, TEXT("XeniaSites placed=%d"), N);
 	return N;
 }
@@ -578,6 +644,8 @@ void AXeniaSite::BuildStreets()
 			{
 				const float CX = Ox + (i - 1) * Step, CY = Oy + (j - 1) * Step;
 				const float SX = 500.f + ((i + j) % 2) * 80.f, SY = 400.f, H = 300.f + (i % 2) * 50.f;
+				// keep the water tower and its ramp clear (the ramp runs x 2360..2640, y -1000..1550; the tower to y 2450)
+				if (CX + SX * 0.5f > 2200.f && CX - SX * 0.5f < 2800.f && CY + SY * 0.5f > -1100.f && CY - SY * 0.5f < 2500.f) continue;
 				Hut(CX, CY, SX, SY, H, i % 4, 140.f, Wall, Tin);
 			}
 	}

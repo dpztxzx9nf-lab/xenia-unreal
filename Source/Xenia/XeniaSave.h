@@ -74,6 +74,7 @@ public:
 	UPROPERTY() TArray<FXeniaGun> BagGuns;
 	UPROPERTY() FVector BagLoc = FVector::ZeroVector;
 	UPROPERTY() float BagLeft = 0.f;
+	UPROPERTY() bool bBagFromOldWorld = false;   // that bag lies in an older generated world: it is dropped at your next spawn instead
 	// first-session objective chain: 0 mine, 1 camp, 2 claim, 3 build, 4 survive a raid, 5 done
 	UPROPERTY() uint8 Tut = 0;
 	// integrity seal over the economy fields (see Xenia::SealOf). "" = saved by v0.3 (legacy), "TAMPERED" = edited by hand once
@@ -85,7 +86,12 @@ public:
 	UPROPERTY() TArray<FXeniaObjSave> WorldObjects;   // v0.21 server: world objects that are damaged or gone, until they regrow
 	UPROPERTY() TMap<FString, FVector> Bedrolls;      // v0.12 server: account id -> where that player's Sleeping Bag lies
 	UPROPERTY() TArray<FXeniaRaidNews> RaidNews;      // v0.12 server: recent raids, newest last (max 12, 24 h)
-	UPROPERTY() TMap<FString, int64> LastSeen;        // v0.12 server: account id -> UTC unix seconds they were last online    // v0.9 starter dig site (seed + edits); empty until first spawn
+	UPROPERTY() TMap<FString, int64> LastSeen;        // v0.12 server: account id -> UTC unix seconds they were last online
+	// which generated world the world-tied data above (VoxelWorld, WorldObjects, Bedrolls, Base) belongs to.
+	// A save from an older world drops that data on load; accounts, ledgers, inventories and stashes are kept.
+	UPROPERTY() int32 WorldVersion = 0;
+	static constexpr int32 CurrentWorldVersion = 1;   // 1: gemini-work Step 1, one procedural planet generator
+	bool bWorldReset = false;   // this session: world-tied data from an older world was dropped on load
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host
 	FString CurrentSeal() const;                    // sent along with the claim
