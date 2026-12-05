@@ -5,6 +5,8 @@
 #include "XeniaSites.h"
 #include "XeniaTypes.h"
 #include "XeniaLoot.h"
+#include "XeniaVoxels.h"
+#include "XeniaPlanet.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/HUD.h"
@@ -79,10 +81,9 @@ void AXeniaGuardsTest::Tick(float Dt)
 			Check(Names[k], N >= Want[k], FString::Printf(TEXT("n=%d live=%d"), N, Live));
 			Check(*FString::Printf(TEXT("%s_live_guards"), Names[k]), S[k] && Live >= Want[k], FString::Printf(TEXT("live=%d n=%d"), Live, N));
 		}
-		int32 InSafe = 0, Posted = 0;
-		for (TActorIterator<AXeniaRattler> It(W); It; ++It)
-			if (It->IsPosted()) { ++Posted; if (Xenia::InSafeZone(It->GetActorLocation())) ++InSafe; }
-		Check(TEXT("no_guard_in_safe_zone"), InSafe == 0 && Posted >= 8, FString::Printf(TEXT("in_safe=%d posted=%d"), InSafe, Posted));
+		int32 Posted = 0;
+		for (TActorIterator<AXeniaRattler> It(W); It; ++It) if (It->IsPosted()) ++Posted;
+		Check(TEXT("guards_posted"), Posted >= 8, FString::Printf(TEXT("posted=%d"), Posted));
 		// shots first, while the guards are still standing
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaShots"))) { Step = 40; Wait = 0.4f; return; }
 		SiteI = 0; Phase = 0; PhaseT = 0.f; Step = 10; Wait = 0.3f; return;
@@ -100,7 +101,11 @@ void AXeniaGuardsTest::Tick(float Dt)
 		{
 			// stand well outside the place: the posted pack should not be chasing yet
 			const FVector Away = C + FVector(Rad + 4500.f, 0, 200.f);
-			P->TeleportTo(FVector(Away.X, Away.Y, C.Z + 200.f), FRotator::ZeroRotator, false, true);
+			// Step 2: the places are far off now: stream the whole place in first, and stand on the real ground
+			if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W)) VF->EnsureLoadedAround(C, Rad + 5000.f);
+			float Gz = C.Z;
+			if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(W)) Gz = FMath::Max(Pl->GroundZ(Away.X, Away.Y), Pl->SeaZ(Away.X, Away.Y));
+			P->TeleportTo(FVector(Away.X, Away.Y, Gz + 150.f), FRotator::ZeroRotator, false, true);
 			Phase = 1; PhaseT = 0.f; Wait = 1.4f; return;
 		}
 		if (Phase == 1)
@@ -147,20 +152,7 @@ void AXeniaGuardsTest::Tick(float Dt)
 		return;
 	}
 
-	if (Step == 20)
-	{
-		// after the Spire fight, stand in the spawn safe zone and make sure no leftover posted guard (there should be none) would hunt you
-		P->TeleportTo(FVector(0, 0, 120.f), FRotator::ZeroRotator, false, true);
-		Wait = 1.0f; Step = 21; return;
-	}
-	if (Step == 21)
-	{
-		int32 Hunt = 0;
-		for (TActorIterator<AXeniaRattler> It(W); It; ++It)
-			if (It->IsPosted() && It->Health > 0.f && It->bChasing && Xenia::InSafeZone(P->GetActorLocation())) ++Hunt;
-		Check(TEXT("guards_ignore_safe_zone"), Hunt == 0, FString::Printf(TEXT("hunting=%d"), Hunt));
-		Step = 1000; return;
-	}
+	if (Step == 20) { Step = 1000; return; }   // no safe zone: nothing to check about guards near the spawn
 
 	if (Step >= 40 && Step < 50)
 	{

@@ -67,7 +67,7 @@ namespace
 		FTSTicker::FDelegateHandle Ticker;
 		bool bInit = false;
 	};
-	FUpd G;
+	FUpd UpdState;
 
 	bool UpdDisabled()
 	{
@@ -92,8 +92,8 @@ namespace
 	// "playing" = in the server world, or in some other world (the test range): not on the menu, so an update waits for its moment
 	bool Playing()
 	{
-		if (G.bInServer) return true;
-		const AXeniaPlayerController* PC = G.PC.Get();
+		if (UpdState.bInServer) return true;
+		const AXeniaPlayerController* PC = UpdState.PC.Get();
 		return PC && PC->GetWorld() && PC->CurrentMode() != EXeniaMode::Menu;
 	}
 
@@ -126,30 +126,30 @@ namespace
 
 	void SetOverlay(EOverlay M)
 	{
-		if (G.Overlay != M) { G.Overlay = M; UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate screen %d"), (int32)M); }
+		if (UpdState.Overlay != M) { UpdState.Overlay = M; UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate screen %d"), (int32)M); }
 	}
 
 	FString OverlayTitle()
 	{
-		return G.Overlay == EOverlay::Updating ? TEXT("Updating Xenia") : TEXT("Reconnecting to Xenia");
+		return UpdState.Overlay == EOverlay::Updating ? TEXT("Updating Xenia") : TEXT("Reconnecting to Xenia");
 	}
 	FString OverlayDetail()
 	{
 		const int32 Dots = (int32)(FPlatformTime::Seconds() * 2.0) % 4;
 		const FString D = FString::ChrN(Dots, TEXT('.'));
-		if (G.Overlay == EOverlay::Updating)
+		if (UpdState.Overlay == EOverlay::Updating)
 		{
-			if (G.State == EState::Prefetching) return FString::Printf(TEXT("Downloading %s%s"), *G.Tag, *D);
-			return FString::Printf(TEXT("Installing %s. Xenia opens again and joins the server by itself%s"), *G.Tag, *D);
+			if (UpdState.State == EState::Prefetching) return FString::Printf(TEXT("Downloading %s%s"), *UpdState.Tag, *D);
+			return FString::Printf(TEXT("Installing %s. Xenia opens again and joins the server by itself%s"), *UpdState.Tag, *D);
 		}
-		if (G.bVersionWait) return FString::Printf(TEXT("The server is getting its update. Joining again as soon as it's ready%s"), *D);
-		return FString::Printf(TEXT("The server is restarting. Joining again by itself%s  (try %d)"), *D, FMath::Max(1, G.RejoinAttempt));
+		if (UpdState.bVersionWait) return FString::Printf(TEXT("The server is getting its update. Joining again as soon as it's ready%s"), *D);
+		return FString::Printf(TEXT("The server is restarting. Joining again by itself%s  (try %d)"), *D, FMath::Max(1, UpdState.RejoinAttempt));
 	}
 
 	void BuildOverlay()
 	{
 		const FLinearColor Cyan(0.25f, 0.95f, 1.f), Txt(0.93f, 0.95f, 0.98f), Dim(0.62f, 0.67f, 0.74f);
-		G.OverlayWidget = SNew(SBorder)
+		UpdState.OverlayWidget = SNew(SBorder)
 			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
 			.BorderBackgroundColor(FLinearColor(0.012f, 0.016f, 0.03f, 0.97f))
 			.HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -160,7 +160,7 @@ namespace
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ SNew(STextBlock).Font(XeniaFeel::MenuFont(20, false)).ColorAndOpacity(FSlateColor(Dim)).Text_Lambda([]() { return FText::FromString(OverlayDetail()); }) ]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 28, 0, 0)
 				[
-					SNew(SButton).Visibility_Lambda([]() { return G.Overlay == EOverlay::Reconnecting ? EVisibility::Visible : EVisibility::Collapsed; })
+					SNew(SButton).Visibility_Lambda([]() { return UpdState.Overlay == EOverlay::Reconnecting ? EVisibility::Visible : EVisibility::Collapsed; })
 					.OnClicked_Lambda([]() { XeniaUpdate::NoteLeft(); return FReply::Handled(); })
 					.ContentPadding(FMargin(26, 10))
 					[ SNew(STextBlock).Text(FText::FromString(TEXT("CANCEL"))).Font(XeniaFeel::MenuFont(18)) ]
@@ -171,82 +171,82 @@ namespace
 	void SyncOverlay()
 	{
 		if (!GEngine || !GEngine->GameViewport) return;
-		if (G.Overlay == EOverlay::None)
+		if (UpdState.Overlay == EOverlay::None)
 		{
-			if (G.OverlayHost.IsValid()) { GEngine->GameViewport->RemoveViewportWidgetContent(G.OverlayHost.ToSharedRef()); G.OverlayHost.Reset(); }
+			if (UpdState.OverlayHost.IsValid()) { GEngine->GameViewport->RemoveViewportWidgetContent(UpdState.OverlayHost.ToSharedRef()); UpdState.OverlayHost.Reset(); }
 			return;
 		}
-		if (!G.OverlayWidget.IsValid()) BuildOverlay();
+		if (!UpdState.OverlayWidget.IsValid()) BuildOverlay();
 		// the game viewport can drop its widgets on a level change: put the screen back when its host lost its parent
-		if (G.OverlayHost.IsValid() && !G.OverlayHost->GetParentWidget().IsValid())
+		if (UpdState.OverlayHost.IsValid() && !UpdState.OverlayHost->GetParentWidget().IsValid())
 		{
-			GEngine->GameViewport->RemoveViewportWidgetContent(G.OverlayHost.ToSharedRef()); G.OverlayHost.Reset();
+			GEngine->GameViewport->RemoveViewportWidgetContent(UpdState.OverlayHost.ToSharedRef()); UpdState.OverlayHost.Reset();
 		}
-		if (!G.OverlayHost.IsValid())
+		if (!UpdState.OverlayHost.IsValid())
 		{
-			G.OverlayHost = SNew(SWeakWidget).PossiblyNullContent(G.OverlayWidget);
-			GEngine->GameViewport->AddViewportWidgetContent(G.OverlayHost.ToSharedRef(), 200);
+			UpdState.OverlayHost = SNew(SWeakWidget).PossiblyNullContent(UpdState.OverlayWidget);
+			GEngine->GameViewport->AddViewportWidgetContent(UpdState.OverlayHost.ToSharedRef(), 200);
 		}
 	}
 
 	void RequestApply(const char* Why)
 	{
-		if (G.bApplyRequested || G.bApplied) return;
-		G.bApplyRequested = true; G.ApplyAsked = Now();
-		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate apply requested (%s) state=%d"), ANSI_TO_TCHAR(Why), (int32)G.State);
+		if (UpdState.bApplyRequested || UpdState.bApplied) return;
+		UpdState.bApplyRequested = true; UpdState.ApplyAsked = Now();
+		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate apply requested (%s) state=%d"), ANSI_TO_TCHAR(Why), (int32)UpdState.State);
 	}
 
 	void StartPrefetch()
 	{
-		if (G.State == EState::Prefetching || G.State == EState::Ready) return;
-		G.State = EState::Prefetching;
+		if (UpdState.State == EState::Prefetching || UpdState.State == EState::Ready) return;
+		UpdState.State = EState::Prefetching;
 		XeniaUpdate::PrepareRunner();
-		const FString Args = XeniaUpdate::BuildCommandLineEx(TEXT("Prefetch"), G.Tag, G.Zip, G.Sha, SavedDirFull(), ArgsFilePath());
-		XeniaTelemetry::Event(TEXT("update_prefetch"), { { TEXT("to"), G.Tag } });
+		const FString Args = XeniaUpdate::BuildCommandLineEx(TEXT("Prefetch"), UpdState.Tag, UpdState.Zip, UpdState.Sha, SavedDirFull(), ArgsFilePath());
+		XeniaTelemetry::Event(TEXT("update_prefetch"), { { TEXT("to"), UpdState.Tag } });
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaUpdateDryRun")))
 		{
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate dry run prefetch: powershell.exe %s"), *Args);
-			G.State = EState::Ready; return;
+			UpdState.State = EState::Ready; return;
 		}
 		uint32 Pid = 0;
-		G.PrefetchProc = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, *XeniaUpdate::RunnerDir(), nullptr);
-		if (!G.PrefetchProc.IsValid()) { G.State = EState::Failed; G.Why = TEXT("couldn't start the updater"); G.BackoffUntil = Now() + 600.0; return; }
-		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate downloading %s in the background (pid %u)"), *G.Tag, Pid);
+		UpdState.PrefetchProc = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, *XeniaUpdate::RunnerDir(), nullptr);
+		if (!UpdState.PrefetchProc.IsValid()) { UpdState.State = EState::Failed; UpdState.Why = TEXT("couldn't start the updater"); UpdState.BackoffUntil = Now() + 600.0; return; }
+		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate downloading %s in the background (pid %u)"), *UpdState.Tag, Pid);
 	}
 
 	void PollPrefetch()
 	{
-		if (G.State != EState::Prefetching || !G.PrefetchProc.IsValid()) return;
-		if (FPlatformProcess::IsProcRunning(G.PrefetchProc)) return;
-		int32 Code = -1; FPlatformProcess::GetProcReturnCode(G.PrefetchProc, &Code);
-		FPlatformProcess::CloseProc(G.PrefetchProc);
+		if (UpdState.State != EState::Prefetching || !UpdState.PrefetchProc.IsValid()) return;
+		if (FPlatformProcess::IsProcRunning(UpdState.PrefetchProc)) return;
+		int32 Code = -1; FPlatformProcess::GetProcReturnCode(UpdState.PrefetchProc, &Code);
+		FPlatformProcess::CloseProc(UpdState.PrefetchProc);
 		if (Code == 0)
 		{
-			G.State = EState::Ready;
-			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate %s downloaded and verified (sha256 ok)"), *G.Tag);
-			XeniaTelemetry::Event(TEXT("update_ready"), { { TEXT("to"), G.Tag } });
+			UpdState.State = EState::Ready;
+			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate %s downloaded and verified (sha256 ok)"), *UpdState.Tag);
+			XeniaTelemetry::Event(TEXT("update_ready"), { { TEXT("to"), UpdState.Tag } });
 		}
 		else
 		{
-			G.State = EState::Failed; G.Why = FString::Printf(TEXT("download failed (%d)"), Code); G.BackoffUntil = Now() + 600.0;
-			UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate download of %s failed (exit %d); trying again in 10 minutes"), *G.Tag, Code);
+			UpdState.State = EState::Failed; UpdState.Why = FString::Printf(TEXT("download failed (%d)"), Code); UpdState.BackoffUntil = Now() + 600.0;
+			UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate download of %s failed (exit %d); trying again in 10 minutes"), *UpdState.Tag, Code);
 			XeniaTelemetry::Event(TEXT("update_prefetch_failed"), { { TEXT("code"), FString::FromInt(Code) } });
-			G.bApplyRequested = false;   // nothing to apply: the player carries on (or keeps reconnecting)
+			UpdState.bApplyRequested = false;   // nothing to apply: the player carries on (or keeps reconnecting)
 		}
 	}
 
 	void CheckNow(bool bForce)
 	{
-		if (G.State == EState::Checking || G.State == EState::Prefetching || G.State == EState::Ready || G.State == EState::Starting) return;
-		if (!bForce && Now() < G.BackoffUntil) return;
-		if (bForce && Now() - G.LastCheck < 8.0) return;   // a burst of triggers is one check
-		G.LastCheck = Now();
+		if (UpdState.State == EState::Checking || UpdState.State == EState::Prefetching || UpdState.State == EState::Ready || UpdState.State == EState::Starting) return;
+		if (!bForce && Now() < UpdState.BackoffUntil) return;
+		if (bForce && Now() - UpdState.LastCheck < 8.0) return;   // a burst of triggers is one check
+		UpdState.LastCheck = Now();
 		FString Feed = UpdDefaultFeed;
 #if !UE_BUILD_SHIPPING
 		FParse::Value(FCommandLine::Get(), TEXT("XeniaUpdateFeed="), Feed);   // dev builds only: a shipped game always asks the official repo
 #endif
-		const EState Before = G.State;
-		G.State = EState::Checking;
+		const EState Before = UpdState.State;
+		UpdState.State = EState::Checking;
 		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate checking %s (this build %s)"), *Feed, *XeniaUpdate::MyVersion());
 		TSharedRef<IHttpRequest, ESPMode::ThreadSafe> R = FHttpModule::Get().CreateRequest();
 		R->SetURL(Feed); R->SetVerb(TEXT("GET"));
@@ -258,24 +258,24 @@ namespace
 			if (!bOk || !Resp.IsValid() || Resp->GetResponseCode() != 200)
 			{
 				const int32 Code = Resp.IsValid() ? Resp->GetResponseCode() : 0;
-				G.State = Before == EState::Failed ? EState::Failed : EState::UpToDate;
-				G.Why = Code ? FString::Printf(TEXT("HTTP %d"), Code) : FString(TEXT("offline"));
-				if (Code == 403 || Code == 429) G.BackoffUntil = Now() + 900.0;   // GitHub's rate limit: be gentle
-				UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate check failed: %s"), *G.Why);
-				XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), TEXT("failed") }, { TEXT("why"), G.Why } });
+				UpdState.State = Before == EState::Failed ? EState::Failed : EState::UpToDate;
+				UpdState.Why = Code ? FString::Printf(TEXT("HTTP %d"), Code) : FString(TEXT("offline"));
+				if (Code == 403 || Code == 429) UpdState.BackoffUntil = Now() + 900.0;   // GitHub's rate limit: be gentle
+				UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate check failed: %s"), *UpdState.Why);
+				XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), TEXT("failed") }, { TEXT("why"), UpdState.Why } });
 				return;
 			}
 			FString Tag, Zip, Sha;
 			if (!XeniaUpdate::ParseLatest(Resp->GetContentAsString(), Tag, Zip, Sha))
 			{
-				G.State = EState::UpToDate;   // a release without the zip + checksum pair isn't one we can install
+				UpdState.State = EState::UpToDate;   // a release without the zip + checksum pair isn't one we can install
 				UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate latest release %s has no Xenia-*.zip + .sha256 pair"), *Tag);
 				return;
 			}
 #if UE_BUILD_SHIPPING
 			if (!XeniaUpdate::IsOfficialUrl(Zip) || !XeniaUpdate::IsOfficialUrl(Sha))
 			{
-				G.State = EState::UpToDate;
+				UpdState.State = EState::UpToDate;
 				UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate ignored %s: its files aren't on the official Xenia releases page"), *Tag);
 				return;
 			}
@@ -284,79 +284,79 @@ namespace
 			XeniaTelemetry::Event(TEXT("update_check"), { { TEXT("result"), Cmp < 0 ? TEXT("newer") : TEXT("current") }, { TEXT("latest"), Tag } });
 			if (Cmp >= 0)
 			{
-				G.State = EState::UpToDate; SetAttempts(Tag, 0);
-				if (G.bApplyRequested && !G.bApplied) { G.bApplyRequested = false; }   // nothing newer after all: just reconnect
+				UpdState.State = EState::UpToDate; SetAttempts(Tag, 0);
+				if (UpdState.bApplyRequested && !UpdState.bApplied) { UpdState.bApplyRequested = false; }   // nothing newer after all: just reconnect
 				UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate up to date (latest %s)"), *Tag);
 				return;
 			}
-			G.Tag = Tag; G.Zip = Zip; G.Sha = Sha;
+			UpdState.Tag = Tag; UpdState.Zip = Zip; UpdState.Sha = Sha;
 			if (!IFileManager::Get().FileExists(*XeniaUpdate::ScriptPath()))
 			{
-				G.State = EState::Manual;
+				UpdState.State = EState::Manual;
 				UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate %s is out but %s is missing: manual download"), *Tag, *XeniaUpdate::ScriptPath());
 				return;
 			}
 			if (AttemptsFor(Tag) >= (int32)UpdMaxApplyAttempts)
 			{
-				G.State = EState::Manual;
+				UpdState.State = EState::Manual;
 				UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate %s didn't take after %d tries: manual download"), *Tag, (int32)UpdMaxApplyAttempts);
 				return;
 			}
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate found %s zip=%s"), *Tag, *Zip);
-			G.State = EState::Found;
+			UpdState.State = EState::Found;
 			StartPrefetch();
 			// not in the world (menu), or the server is already down / newer: this update installs as soon as it's ready
-			if (XeniaUpdate::ShouldApplyNow(true, Playing(), G.bLost, G.RestartSecs, G.bServerNewer)) RequestApply("update found while out of the server");
+			if (XeniaUpdate::ShouldApplyNow(true, Playing(), UpdState.bLost, UpdState.RestartSecs, UpdState.bServerNewer)) RequestApply("update found while out of the server");
 		});
 		R->ProcessRequest();
 	}
 
 	void BeginApply()
 	{
-		if (G.bApplied) return;
-		G.bApplied = true;
-		const int32 N = AttemptsFor(G.Tag) + 1;
-		SetAttempts(G.Tag, N);
+		if (UpdState.bApplied) return;
+		UpdState.bApplied = true;
+		const int32 N = AttemptsFor(UpdState.Tag) + 1;
+		SetAttempts(UpdState.Tag, N);
 		IFileManager::Get().MakeDirectory(*UpdDir(), true);
-		FFileHelper::SaveStringToFile(XeniaUpdate::RelaunchArgs(FCommandLine::Get(), G.Tag), *ArgsFilePath());
+		FFileHelper::SaveStringToFile(XeniaUpdate::RelaunchArgs(FCommandLine::Get(), UpdState.Tag), *ArgsFilePath());
 		XeniaUpdate::PrepareRunner();
-		const FString Args = XeniaUpdate::BuildCommandLineEx(TEXT("Apply"), G.Tag, G.Zip, G.Sha, SavedDirFull(), ArgsFilePath());
-		XeniaTelemetry::Event(TEXT("update_start"), { { TEXT("to"), G.Tag }, { TEXT("try"), FString::FromInt(N) } });
+		const FString Args = XeniaUpdate::BuildCommandLineEx(TEXT("Apply"), UpdState.Tag, UpdState.Zip, UpdState.Sha, SavedDirFull(), ArgsFilePath());
+		XeniaTelemetry::Event(TEXT("update_start"), { { TEXT("to"), UpdState.Tag }, { TEXT("try"), FString::FromInt(N) } });
 		SetOverlay(EOverlay::Updating);
 		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaUpdateDryRun")))
 		{
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate dry run apply: powershell.exe %s"), *Args);
-			G.State = EState::Starting; return;
+			UpdState.State = EState::Starting; return;
 		}
 		uint32 Pid = 0;
 		FProcHandle H = FPlatformProcess::CreateProc(TEXT("powershell.exe"), *Args, true, true, true, &Pid, 0, *XeniaUpdate::RunnerDir(), nullptr);
 		if (!H.IsValid())
 		{
-			G.State = EState::Failed; G.Why = TEXT("couldn't start the updater"); G.bApplied = false; G.bApplyRequested = false; G.BackoffUntil = Now() + 600.0;
+			UpdState.State = EState::Failed; UpdState.Why = TEXT("couldn't start the updater"); UpdState.bApplied = false; UpdState.bApplyRequested = false; UpdState.BackoffUntil = Now() + 600.0;
 			UE_LOG(LogXeniaUpdate, Warning, TEXT("XeniaUpdate couldn't start powershell"));
 			return;
 		}
 		FPlatformProcess::CloseProc(H);
-		G.State = EState::Starting;
-		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate applying %s (pid %u, try %d); closing so it can swap the files, then Xenia opens again and rejoins"), *G.Tag, Pid, N);
+		UpdState.State = EState::Starting;
+		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate applying %s (pid %u, try %d); closing so it can swap the files, then Xenia opens again and rejoins"), *UpdState.Tag, Pid, N);
 		XeniaTelemetry::Flush();
 		FPlatformMisc::RequestExit(false, TEXT("XeniaUpdate"));
 	}
 
 	void StartRejoinAttempt()
 	{
-		AXeniaPlayerController* PC = G.PC.Get();
+		AXeniaPlayerController* PC = UpdState.PC.Get();
 		if (!PC) return;
-		if (!XeniaAccount::IsSignedIn()) { G.bWantRejoin = false; G.bGaveUp = true; SetOverlay(EOverlay::None); UXeniaSave::PendingNotice() = TEXT("Sign in under SETTINGS > ACCOUNT, then press JOIN XENIA."); return; }
-		++G.RejoinAttempt; G.bJoining = true; G.bWantRejoin = true; G.NextRejoinAt = -1.0;
-		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin attempt %d (%.0f s since the connection ended)"), G.RejoinAttempt, Now() - G.RejoinStarted);
-		XeniaTelemetry::Event(TEXT("rejoin_attempt"), { { TEXT("n"), FString::FromInt(G.RejoinAttempt) } });
+		if (!XeniaAccount::IsSignedIn()) { UpdState.bWantRejoin = false; UpdState.bGaveUp = true; SetOverlay(EOverlay::None); UXeniaSave::PendingNotice() = TEXT("Sign in under SETTINGS > ACCOUNT, then press JOIN XENIA."); return; }
+		++UpdState.RejoinAttempt; UpdState.bJoining = true; UpdState.bWantRejoin = true; UpdState.NextRejoinAt = -1.0;
+		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin attempt %d (%.0f s since the connection ended)"), UpdState.RejoinAttempt, Now() - UpdState.RejoinStarted);
+		XeniaTelemetry::Event(TEXT("rejoin_attempt"), { { TEXT("n"), FString::FromInt(UpdState.RejoinAttempt) } });
 		PC->JoinServer();
 	}
 
 	bool RejoinActive()
 	{
-		return !G.bCancelled && !G.bGaveUp && !G.bInServer && (G.bWantRejoin || (G.bRejoinParam && !G.bRejoinParamUsed));
+		return !UpdState.bCancelled && !UpdState.bGaveUp && !UpdState.bInServer && (UpdState.bWantRejoin || (UpdState.bRejoinParam && !UpdState.bRejoinParamUsed));
 	}
 
 	bool TickerBody(float)
@@ -365,47 +365,47 @@ namespace
 		const double T = Now();
 		PollPrefetch();
 		// background checks: every few minutes
-		if ((G.State == EState::Idle || G.State == EState::UpToDate || G.State == EState::Failed) && T - G.LastCheck > CheckInterval() + (double)(FPlatformTime::Cycles() % 30)) CheckNow(false);
+		if ((UpdState.State == EState::Idle || UpdState.State == EState::UpToDate || UpdState.State == EState::Failed) && T - UpdState.LastCheck > CheckInterval() + (double)(FPlatformTime::Cycles() % 30)) CheckNow(false);
 		// a downloaded update installs when the server is going down for it (or when there's no server to be in)
-		const bool bReady = G.State == EState::Ready;
-		if (!G.bApplied && bReady && (G.bApplyRequested || XeniaUpdate::ShouldApplyNow(true, Playing(), G.bLost, G.RestartSecs, G.bServerNewer)))
+		const bool bReady = UpdState.State == EState::Ready;
+		if (!UpdState.bApplied && bReady && (UpdState.bApplyRequested || XeniaUpdate::ShouldApplyNow(true, Playing(), UpdState.bLost, UpdState.RestartSecs, UpdState.bServerNewer)))
 		{
 			// the "Updating" screen shows for at least a moment so it never flashes
-			if (!G.bApplyRequested) RequestApply("ready");
-			if (T - G.ApplyAsked >= 1.5) BeginApply();
+			if (!UpdState.bApplyRequested) RequestApply("ready");
+			if (T - UpdState.ApplyAsked >= 1.5) BeginApply();
 			else SetOverlay(EOverlay::Updating);
 		}
 		// the server announced its restart and there is no update to install: leave cleanly and reconnect instead of freezing
-		if (G.bInServer && G.RestartSecs >= 0 && G.RestartSecs <= 1 && (G.State == EState::Found || G.State == EState::Prefetching) && !G.bApplyRequested)
+		if (UpdState.bInServer && UpdState.RestartSecs >= 0 && UpdState.RestartSecs <= 1 && (UpdState.State == EState::Found || UpdState.State == EState::Prefetching) && !UpdState.bApplyRequested)
 			RequestApply("the server is restarting while the update downloads");   // the Updating screen waits for the download, installs, relaunches and rejoins
-		if (G.bInServer && G.RestartSecs >= 0 && G.RestartSecs <= 1 && G.State != EState::Ready && G.State != EState::Found && G.State != EState::Prefetching && !G.bApplyRequested)
+		if (UpdState.bInServer && UpdState.RestartSecs >= 0 && UpdState.RestartSecs <= 1 && UpdState.State != EState::Ready && UpdState.State != EState::Found && UpdState.State != EState::Prefetching && !UpdState.bApplyRequested)
 		{
 			UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin server restart reached zero: leaving the world and reconnecting"));
-			G.bInServer = false; G.bLeaving = true; G.bLost = true; G.bWantRejoin = true; G.bCancelled = false; G.RestartSecs = -1; G.RejoinStarted = T; G.NextRejoinAt = T + 9.0;
-			if (AXeniaPlayerController* PC = G.PC.Get()) { PC->ToMainMenu(true); }
+			UpdState.bInServer = false; UpdState.bLeaving = true; UpdState.bLost = true; UpdState.bWantRejoin = true; UpdState.bCancelled = false; UpdState.RestartSecs = -1; UpdState.RejoinStarted = T; UpdState.NextRejoinAt = T + 9.0;
+			if (AXeniaPlayerController* PC = UpdState.PC.Get()) { PC->ToMainMenu(true); }
 		}
 		// the screens
-		if (G.bApplyRequested && !G.bApplied) SetOverlay(EOverlay::Updating);
-		else if (G.State == EState::Starting) SetOverlay(EOverlay::Updating);
-		else if (G.Overlay == EOverlay::Updating) SetOverlay(EOverlay::None);
-		if (G.Overlay != EOverlay::Updating)
+		if (UpdState.bApplyRequested && !UpdState.bApplied) SetOverlay(EOverlay::Updating);
+		else if (UpdState.State == EState::Starting) SetOverlay(EOverlay::Updating);
+		else if (UpdState.Overlay == EOverlay::Updating) SetOverlay(EOverlay::None);
+		if (UpdState.Overlay != EOverlay::Updating)
 		{
 			if (RejoinActive())
 			{
-				if (T - G.RejoinStarted > RejoinGiveUpSeconds && G.RejoinStarted > 0.0)
+				if (T - UpdState.RejoinStarted > RejoinGiveUpSeconds && UpdState.RejoinStarted > 0.0)
 				{
-					G.bGaveUp = true; G.bWantRejoin = false; SetOverlay(EOverlay::None);
+					UpdState.bGaveUp = true; UpdState.bWantRejoin = false; SetOverlay(EOverlay::None);
 					UXeniaSave::PendingNotice() = TEXT("Couldn't reach the Xenia server for a while. Press JOIN XENIA when it's back.");
-					UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin gave up after %.0f s"), T - G.RejoinStarted);
+					UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin gave up after %.0f s"), T - UpdState.RejoinStarted);
 				}
 				else
 				{
 					SetOverlay(EOverlay::Reconnecting);
-					AXeniaPlayerController* PC = G.PC.Get();
-					if (PC && !G.bJoining && G.NextRejoinAt > 0.0 && T >= G.NextRejoinAt && PC->CurrentMode() == EXeniaMode::Menu) StartRejoinAttempt();
+					AXeniaPlayerController* PC = UpdState.PC.Get();
+					if (PC && !UpdState.bJoining && UpdState.NextRejoinAt > 0.0 && T >= UpdState.NextRejoinAt && PC->CurrentMode() == EXeniaMode::Menu) StartRejoinAttempt();
 				}
 			}
-			else if (G.Overlay == EOverlay::Reconnecting) SetOverlay(EOverlay::None);
+			else if (UpdState.Overlay == EOverlay::Reconnecting) SetOverlay(EOverlay::None);
 		}
 		SyncOverlay();
 		return true;
@@ -413,16 +413,16 @@ namespace
 
 	void EnsureTicker()
 	{
-		if (G.bInit) return;
-		G.bInit = true;
-		G.bRejoinParam = FParse::Param(FCommandLine::Get(), TEXT("XeniaRejoin"));
-		G.Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float Dt) { return TickerBody(Dt); }), 0.25f);
+		if (UpdState.bInit) return;
+		UpdState.bInit = true;
+		UpdState.bRejoinParam = FParse::Param(FCommandLine::Get(), TEXT("XeniaRejoin"));
+		UpdState.Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float Dt) { return TickerBody(Dt); }), 0.25f);
 	}
 }
 
 namespace XeniaUpdate
 {
-EState State() { return G.State; }
+EState State() { return UpdState.State; }
 
 FString MyVersion()
 {
@@ -561,55 +561,55 @@ FString RelaunchArgs(const FString& Cmdline, const FString& NewVersion)
 
 void StartCheck()
 {
-	if (UpdDisabled()) { if (G.State == EState::Idle) G.State = EState::UpToDate; return; }
+	if (UpdDisabled()) { if (UpdState.State == EState::Idle) UpdState.State = EState::UpToDate; return; }
 	EnsureTicker();
-	if (G.State == EState::Idle || G.State == EState::UpToDate || G.State == EState::Failed) CheckNow(G.State == EState::Idle);   // the menu always asks right away on its first visit
+	if (UpdState.State == EState::Idle || UpdState.State == EState::UpToDate || UpdState.State == EState::Failed) CheckNow(UpdState.State == EState::Idle);   // the menu always asks right away on its first visit
 }
 
 void Tick(float) {}
 
 void NoteJoined()
 {
-	G.bInServer = true; G.bLeaving = false; G.bLost = false; G.bJoining = false; G.bWantRejoin = true; G.bCancelled = false; G.bGaveUp = false; G.bVersionWait = false;
-	G.RejoinAttempt = 0; G.NextRejoinAt = -1.0; G.RejoinStarted = 0.0; G.RestartSecs = -1; G.bRestartSeen = false; G.bServerNewer = false;
-	if (G.bRejoinParam) G.bRejoinParamUsed = true;
-	if (G.Overlay == EOverlay::Reconnecting) SetOverlay(EOverlay::None);
+	UpdState.bInServer = true; UpdState.bLeaving = false; UpdState.bLost = false; UpdState.bJoining = false; UpdState.bWantRejoin = true; UpdState.bCancelled = false; UpdState.bGaveUp = false; UpdState.bVersionWait = false;
+	UpdState.RejoinAttempt = 0; UpdState.NextRejoinAt = -1.0; UpdState.RejoinStarted = 0.0; UpdState.RestartSecs = -1; UpdState.bRestartSeen = false; UpdState.bServerNewer = false;
+	if (UpdState.bRejoinParam) UpdState.bRejoinParamUsed = true;
+	if (UpdState.Overlay == EOverlay::Reconnecting) SetOverlay(EOverlay::None);
 	if (!UpdDisabled()) EnsureTicker();
 	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin joined the server (version %s)"), *MyVersion());
 }
 
 void NoteJoinStarted()
 {
-	G.bCancelled = false; G.bGaveUp = false; G.bJoining = true; G.bRejoinParamUsed = true;
+	UpdState.bCancelled = false; UpdState.bGaveUp = false; UpdState.bJoining = true; UpdState.bRejoinParamUsed = true;
 }
 
 void NoteLeft()
 {
-	G.bWantRejoin = false; G.bCancelled = true; G.bJoining = false; G.bInServer = false; G.bRejoinParamUsed = true; G.NextRejoinAt = -1.0;
-	if (G.Overlay == EOverlay::Reconnecting) SetOverlay(EOverlay::None);
+	UpdState.bWantRejoin = false; UpdState.bCancelled = true; UpdState.bJoining = false; UpdState.bInServer = false; UpdState.bRejoinParamUsed = true; UpdState.NextRejoinAt = -1.0;
+	if (UpdState.Overlay == EOverlay::Reconnecting) SetOverlay(EOverlay::None);
 }
 
 void NoteServer(AXeniaPlayerController* PC, const FString& ServerVersion, int32 RestartSecs)
 {
 	if (UpdDisabled()) return;
 	EnsureTicker();
-	if (G.bLeaving) return;   // already on the way out of a restarting server
-	G.PC = PC;
-	G.bInServer = true;
-	G.RestartSecs = RestartSecs;
-	if (RestartSecs >= 0 && !G.bRestartSeen)
+	if (UpdState.bLeaving) return;   // already on the way out of a restarting server
+	UpdState.PC = PC;
+	UpdState.bInServer = true;
+	UpdState.RestartSecs = RestartSecs;
+	if (RestartSecs >= 0 && !UpdState.bRestartSeen)
 	{
-		G.bRestartSeen = true;
+		UpdState.bRestartSeen = true;
 		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate the server announced a restart in %d s: checking for a new version now"), RestartSecs);
 		CheckNow(true);
 	}
-	if (RestartSecs < 0) G.bRestartSeen = false;
-	if (!ServerVersion.IsEmpty() && CompareVersions(MyVersion(), ServerVersion) < 0 && !G.bServerNewer)
+	if (RestartSecs < 0) UpdState.bRestartSeen = false;
+	if (!ServerVersion.IsEmpty() && CompareVersions(MyVersion(), ServerVersion) < 0 && !UpdState.bServerNewer)
 	{
-		G.bServerNewer = true;
+		UpdState.bServerNewer = true;
 		UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaUpdate the server is on %s (this build %s): updating"), *ServerVersion, *MyVersion());
 		CheckNow(true);
-		if (G.State == EState::Found || G.State == EState::Prefetching || G.State == EState::Ready) RequestApply("server is newer");
+		if (UpdState.State == EState::Found || UpdState.State == EState::Prefetching || UpdState.State == EState::Ready) RequestApply("server is newer");
 	}
 }
 
@@ -620,51 +620,51 @@ void NoteNetFailure(int32 Type, const FString& Err)
 	const bool bWait = NetFailureMeansWait(Type) || (Type == (int32)ENetworkFailure::PendingConnectionFailure && (Err.Contains(TEXT("timed out"), ESearchCase::IgnoreCase) || Err.Contains(TEXT("timeout"), ESearchCase::IgnoreCase)));
 	const bool bMismatch = Type == (int32)ENetworkFailure::OutdatedClient || Type == (int32)ENetworkFailure::OutdatedServer;
 	UE_LOG(LogXeniaUpdate, Log, TEXT("XeniaRejoin connection ended type=%d wait=%d mismatch=%d (%s)"), Type, bWait ? 1 : 0, bMismatch ? 1 : 0, *Err.Left(80));
-	const bool bWasInServer = G.bInServer;
-	G.bInServer = false; G.bLost = true; G.bJoining = false; G.bVersionWait = bMismatch;
+	const bool bWasInServer = UpdState.bInServer;
+	UpdState.bInServer = false; UpdState.bLost = true; UpdState.bJoining = false; UpdState.bVersionWait = bMismatch;
 	if (!bWait) return;   // refused for another reason (sign-in, ban): the menu explains it
-	if (!G.bCancelled)
+	if (!UpdState.bCancelled)
 	{
-		G.bWantRejoin = true;
-		if (G.RejoinStarted <= 0.0 || bWasInServer) G.RejoinStarted = Now();
-		if (G.NextRejoinAt < 0.0) G.NextRejoinAt = Now() + (bWasInServer ? 3.0 : (double)RejoinDelay(G.RejoinAttempt));
+		UpdState.bWantRejoin = true;
+		if (UpdState.RejoinStarted <= 0.0 || bWasInServer) UpdState.RejoinStarted = Now();
+		if (UpdState.NextRejoinAt < 0.0) UpdState.NextRejoinAt = Now() + (bWasInServer ? 3.0 : (double)RejoinDelay(UpdState.RejoinAttempt));
 	}
 	// something may have been released while we were playing: look now, and install it right away
 	CheckNow(true);
-	if (bMismatch) G.bServerNewer = true;
-	if (G.State == EState::Found || G.State == EState::Prefetching || G.State == EState::Ready) RequestApply("connection ended with a newer version out");
+	if (bMismatch) UpdState.bServerNewer = true;
+	if (UpdState.State == EState::Found || UpdState.State == EState::Prefetching || UpdState.State == EState::Ready) RequestApply("connection ended with a newer version out");
 }
 
 void OnMenuReady(AXeniaPlayerController* PC)
 {
 	if (UpdDisabled()) return;
 	EnsureTicker();
-	G.PC = PC;
-	G.bInServer = false;
-	if (G.bJoining)   // the attempt that was running ended back here: wait a little longer before the next one
+	UpdState.PC = PC;
+	UpdState.bInServer = false;
+	if (UpdState.bJoining)   // the attempt that was running ended back here: wait a little longer before the next one
 	{
-		G.bJoining = false;
-		G.NextRejoinAt = Now() + RejoinDelay(G.RejoinAttempt);
+		UpdState.bJoining = false;
+		UpdState.NextRejoinAt = Now() + RejoinDelay(UpdState.RejoinAttempt);
 	}
-	else if (G.NextRejoinAt < 0.0 && RejoinActive())
+	else if (UpdState.NextRejoinAt < 0.0 && RejoinActive())
 	{
-		G.RejoinStarted = G.RejoinStarted > 0.0 ? G.RejoinStarted : Now();
-		G.NextRejoinAt = Now() + (G.bRejoinParam && !G.bWantRejoin ? 3.0 : (double)RejoinDelay(G.RejoinAttempt));   // after an update relaunch: a moment for the saved session to load
+		UpdState.RejoinStarted = UpdState.RejoinStarted > 0.0 ? UpdState.RejoinStarted : Now();
+		UpdState.NextRejoinAt = Now() + (UpdState.bRejoinParam && !UpdState.bWantRejoin ? 3.0 : (double)RejoinDelay(UpdState.RejoinAttempt));   // after an update relaunch: a moment for the saved session to load
 	}
-	if (G.State == EState::Ready && !G.bApplied) RequestApply("menu");
+	if (UpdState.State == EState::Ready && !UpdState.bApplied) RequestApply("menu");
 }
 
-bool OverlayActive() { return G.Overlay != EOverlay::None; }
+bool OverlayActive() { return UpdState.Overlay != EOverlay::None; }
 
 FString StatusText()
 {
-	switch (G.State)
+	switch (UpdState.State)
 	{
-	case EState::Checking: return G.Overlay == EOverlay::None ? TEXT("Checking for updates...") : TEXT("");
-	case EState::Found: case EState::Prefetching: return FString::Printf(TEXT("UPDATE %s FOUND  -  downloading it in the background"), *G.Tag);
-	case EState::Ready: return FString::Printf(TEXT("UPDATE %s READY  -  installing"), *G.Tag);
-	case EState::Starting: return FString::Printf(TEXT("Installing %s... Xenia opens again by itself in a minute or two."), *G.Tag);
-	case EState::Manual: return FString::Printf(TEXT("Xenia %s is out: download it from github.com/dpztxzx9nf-lab/xenia-unreal/releases"), *G.Tag);
+	case EState::Checking: return UpdState.Overlay == EOverlay::None ? TEXT("Checking for updates...") : TEXT("");
+	case EState::Found: case EState::Prefetching: return FString::Printf(TEXT("UPDATE %s FOUND  -  downloading it in the background"), *UpdState.Tag);
+	case EState::Ready: return FString::Printf(TEXT("UPDATE %s READY  -  installing"), *UpdState.Tag);
+	case EState::Starting: return FString::Printf(TEXT("Installing %s... Xenia opens again by itself in a minute or two."), *UpdState.Tag);
+	case EState::Manual: return FString::Printf(TEXT("Xenia %s is out: download it from github.com/dpztxzx9nf-lab/xenia-unreal/releases"), *UpdState.Tag);
 	default: return TEXT("");   // offline or GitHub busy: just play; Xenia tries again in a few minutes
 	}
 }

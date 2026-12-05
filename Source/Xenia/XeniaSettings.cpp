@@ -8,7 +8,7 @@
 
 namespace
 {
-	const TCHAR* Sec = TEXT("/Script/Xenia.XeniaSettings");
+	const TCHAR* SettingsSec = TEXT("/Script/Xenia.XeniaSettings");
 	const TCHAR* SensKeys[XeniaSettings::NumSens] = { TEXT("Sens_LookH"), TEXT("Sens_LookV"), TEXT("Sens_AdsH"), TEXT("Sens_AdsV"), TEXT("Sens_ScopeH"), TEXT("Sens_ScopeV") };
 
 	struct FSettingsState
@@ -37,46 +37,46 @@ namespace
 			if (GConfig)
 			{
 				float F; int32 I; bool B;
-				if (GConfig->GetFloat(Sec, TEXT("Volume"), F, GGameUserSettingsIni)) S.Vol = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(SettingsSec, TEXT("Volume"), F, GGameUserSettingsIni)) S.Vol = FMath::Clamp(F, 0.f, 1.f);
 				bool bAnyNew = false;
 				for (int32 i = 0; i < XeniaSettings::NumSens; ++i)
-					if (GConfig->GetFloat(Sec, SensKeys[i], F, GGameUserSettingsIni)) { S.Sens[i] = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax); bAnyNew = true; }
+					if (GConfig->GetFloat(SettingsSec, SensKeys[i], F, GGameUserSettingsIni)) { S.Sens[i] = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax); bAnyNew = true; }
 				// v0.5 and older had one mouse sensitivity slider: carry it over to look H/V once, then drop it
-				if (GConfig->GetFloat(Sec, TEXT("Sensitivity"), F, GGameUserSettingsIni))
+				if (GConfig->GetFloat(SettingsSec, TEXT("Sensitivity"), F, GGameUserSettingsIni))
 				{
-					if (!bAnyNew) { S.Sens[XeniaSettings::LookH] = S.Sens[XeniaSettings::LookV] = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax); for (int32 i = 0; i < 2; ++i) GConfig->SetFloat(Sec, SensKeys[i], S.Sens[i], GGameUserSettingsIni); }
-					GConfig->RemoveKey(Sec, TEXT("Sensitivity"), GGameUserSettingsIni);
+					if (!bAnyNew) { S.Sens[XeniaSettings::LookH] = S.Sens[XeniaSettings::LookV] = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax); for (int32 i = 0; i < 2; ++i) GConfig->SetFloat(SettingsSec, SensKeys[i], S.Sens[i], GGameUserSettingsIni); }
+					GConfig->RemoveKey(SettingsSec, TEXT("Sensitivity"), GGameUserSettingsIni);
 					GConfig->Flush(false, GGameUserSettingsIni);
 				}
-				if (GConfig->GetInt(Sec, TEXT("StickCurve"), I, GGameUserSettingsIni)) S.Curve = FMath::Clamp(I, 0, (int32)XeniaSettings::NumCurves - 1);
+				if (GConfig->GetInt(SettingsSec, TEXT("StickCurve"), I, GGameUserSettingsIni)) S.Curve = FMath::Clamp(I, 0, (int32)XeniaSettings::NumCurves - 1);
 				for (int32 k = 0; k < 2; ++k)
 				{
-					if (GConfig->GetFloat(Sec, *FString::Printf(TEXT("DeadInner_%d"), k), F, GGameUserSettingsIni)) S.Inner[k] = FMath::Clamp(F, 0.f, 0.5f);
-					if (GConfig->GetFloat(Sec, *FString::Printf(TEXT("DeadOuter_%d"), k), F, GGameUserSettingsIni)) S.Outer[k] = FMath::Clamp(F, 0.5f, 1.f);
+					if (GConfig->GetFloat(SettingsSec, *FString::Printf(TEXT("DeadInner_%d"), k), F, GGameUserSettingsIni)) S.Inner[k] = FMath::Clamp(F, 0.f, 0.5f);
+					if (GConfig->GetFloat(SettingsSec, *FString::Printf(TEXT("DeadOuter_%d"), k), F, GGameUserSettingsIni)) S.Outer[k] = FMath::Clamp(F, 0.5f, 1.f);
 				}
-				if (GConfig->GetBool(Sec, TEXT("LookAccel"), B, GGameUserSettingsIni)) S.bAccel = B;
-				if (GConfig->GetFloat(Sec, TEXT("AccelStrength"), F, GGameUserSettingsIni)) S.Accel = FMath::Clamp(F, 0.f, 1.f);
-				if (GConfig->GetBool(Sec, TEXT("InvertY"), B, GGameUserSettingsIni)) S.bInvert = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("LookAccel"), B, GGameUserSettingsIni)) S.bAccel = B;
+				if (GConfig->GetFloat(SettingsSec, TEXT("AccelStrength"), F, GGameUserSettingsIni)) S.Accel = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetBool(SettingsSec, TEXT("InvertY"), B, GGameUserSettingsIni)) S.bInvert = B;
 				// Pad invert is a new key. Do not copy the old InvertY flag: that default made stick look feel upside-down.
-				if (GConfig->GetBool(Sec, TEXT("InvertPadY"), B, GGameUserSettingsIni)) S.bInvertPad = B; else S.bInvertPad = false;
-				if (GConfig->GetBool(Sec, TEXT("RawMouse"), B, GGameUserSettingsIni)) S.bRaw = B;
-				if (GConfig->GetBool(Sec, TEXT("AdsToggle"), B, GGameUserSettingsIni)) S.bAdsToggle = B;
-				if (GConfig->GetBool(Sec, TEXT("SprintToggle"), B, GGameUserSettingsIni)) S.bSprintToggle = B;
-				if (GConfig->GetBool(Sec, TEXT("CrouchToggle"), B, GGameUserSettingsIni)) S.bCrouchToggle = B;
-				if (GConfig->GetBool(Sec, TEXT("MotionAndShake"), B, GGameUserSettingsIni)) S.bMotionShake = B;
-				if (GConfig->GetBool(Sec, TEXT("Subtitles"), B, GGameUserSettingsIni)) S.bSubtitles = B;
-				if (GConfig->GetBool(Sec, TEXT("HitNumbers"), B, GGameUserSettingsIni)) S.bHitNums = B;
-				if (GConfig->GetInt(Sec, TEXT("HitColor"), I, GGameUserSettingsIni)) S.HitCol = FMath::Clamp(I, 0, 4);
-				if (GConfig->GetFloat(Sec, TEXT("HitSize"), F, GGameUserSettingsIni)) S.HitSz = FMath::Clamp(F, 0.6f, 1.6f);
-				if (GConfig->GetFloat(Sec, TEXT("VolMusic"), F, GGameUserSettingsIni)) S.VolMusic = FMath::Clamp(F, 0.f, 1.f);
-				if (GConfig->GetFloat(Sec, TEXT("VolSfx"), F, GGameUserSettingsIni)) S.VolSfx = FMath::Clamp(F, 0.f, 1.f);
-				if (GConfig->GetFloat(Sec, TEXT("VolVoice"), F, GGameUserSettingsIni)) S.VolVoice = FMath::Clamp(F, 0.f, 1.f);
-				if (GConfig->GetFloat(Sec, TEXT("PadSens"), F, GGameUserSettingsIni)) S.PadLook = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax);
-				if (GConfig->GetFloat(Sec, TEXT("FOV"), F, GGameUserSettingsIni)) S.Fov = FMath::Clamp(F, 70.f, 110.f);
+				if (GConfig->GetBool(SettingsSec, TEXT("InvertPadY"), B, GGameUserSettingsIni)) S.bInvertPad = B; else S.bInvertPad = false;
+				if (GConfig->GetBool(SettingsSec, TEXT("RawMouse"), B, GGameUserSettingsIni)) S.bRaw = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("AdsToggle"), B, GGameUserSettingsIni)) S.bAdsToggle = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("SprintToggle"), B, GGameUserSettingsIni)) S.bSprintToggle = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("CrouchToggle"), B, GGameUserSettingsIni)) S.bCrouchToggle = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("MotionAndShake"), B, GGameUserSettingsIni)) S.bMotionShake = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("Subtitles"), B, GGameUserSettingsIni)) S.bSubtitles = B;
+				if (GConfig->GetBool(SettingsSec, TEXT("HitNumbers"), B, GGameUserSettingsIni)) S.bHitNums = B;
+				if (GConfig->GetInt(SettingsSec, TEXT("HitColor"), I, GGameUserSettingsIni)) S.HitCol = FMath::Clamp(I, 0, 4);
+				if (GConfig->GetFloat(SettingsSec, TEXT("HitSize"), F, GGameUserSettingsIni)) S.HitSz = FMath::Clamp(F, 0.6f, 1.6f);
+				if (GConfig->GetFloat(SettingsSec, TEXT("VolMusic"), F, GGameUserSettingsIni)) S.VolMusic = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(SettingsSec, TEXT("VolSfx"), F, GGameUserSettingsIni)) S.VolSfx = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(SettingsSec, TEXT("VolVoice"), F, GGameUserSettingsIni)) S.VolVoice = FMath::Clamp(F, 0.f, 1.f);
+				if (GConfig->GetFloat(SettingsSec, TEXT("PadSens"), F, GGameUserSettingsIni)) S.PadLook = FMath::Clamp(F, XeniaSettings::SensMin, XeniaSettings::SensMax);
+				if (GConfig->GetFloat(SettingsSec, TEXT("FOV"), F, GGameUserSettingsIni)) S.Fov = FMath::Clamp(F, 70.f, 110.f);
 				for (int32 i = 0; i < XeniaSettings::NumActions; ++i)
 				{
 					FString V;
-					if (GConfig->GetString(Sec, *FString::Printf(TEXT("Key_%s"), XeniaSettings::ActionName(i)), V, GGameUserSettingsIni) && !V.IsEmpty())
+					if (GConfig->GetString(SettingsSec, *FString::Printf(TEXT("Key_%s"), XeniaSettings::ActionName(i)), V, GGameUserSettingsIni) && !V.IsEmpty())
 					{
 						const FKey K(*V);
 						FString Why;
@@ -91,9 +91,9 @@ namespace
 	{
 		if (GConfig) GConfig->Flush(false, GGameUserSettingsIni);
 	}
-	void PutF(const TCHAR* K, float V) { if (GConfig) GConfig->SetFloat(Sec, K, V, GGameUserSettingsIni); Save(); }
-	void PutB(const TCHAR* K, bool V) { if (GConfig) GConfig->SetBool(Sec, K, V, GGameUserSettingsIni); Save(); }
-	void PutI(const TCHAR* K, int32 V) { if (GConfig) GConfig->SetInt(Sec, K, V, GGameUserSettingsIni); Save(); }
+	void PutF(const TCHAR* K, float V) { if (GConfig) GConfig->SetFloat(SettingsSec, K, V, GGameUserSettingsIni); Save(); }
+	void PutB(const TCHAR* K, bool V) { if (GConfig) GConfig->SetBool(SettingsSec, K, V, GGameUserSettingsIni); Save(); }
+	void PutI(const TCHAR* K, int32 V) { if (GConfig) GConfig->SetInt(SettingsSec, K, V, GGameUserSettingsIni); Save(); }
 	UGameUserSettings* GUS() { return GEngine ? GEngine->GetGameUserSettings() : nullptr; }
 	void ApplyRaw() { if (UInputSettings* IS = GetMutableDefault<UInputSettings>()) IS->bEnableMouseSmoothing = !St().bRaw; }
 	// Reload shares R with Rotate piece on purpose: one only works in build mode, the other only outside it
@@ -144,7 +144,7 @@ static void StoreKeys()
 {
 	FSettingsState& S = St();
 	if (GConfig)
-		for (int32 i = 0; i < NumActions; ++i) GConfig->SetString(Sec, *FString::Printf(TEXT("Key_%s"), ActionName(i)), *S.Keys[i].ToString(), GGameUserSettingsIni);
+		for (int32 i = 0; i < NumActions; ++i) GConfig->SetString(SettingsSec, *FString::Printf(TEXT("Key_%s"), ActionName(i)), *S.Keys[i].ToString(), GGameUserSettingsIni);
 	Save();
 }
 
@@ -279,7 +279,7 @@ float Volume() { return St().Vol; }
 void SetVolume(float V)
 {
 	St().Vol = FMath::Clamp(V, 0.f, 1.f);
-	if (GConfig) GConfig->SetFloat(Sec, TEXT("Volume"), St().Vol, GGameUserSettingsIni);
+	if (GConfig) GConfig->SetFloat(SettingsSec, TEXT("Volume"), St().Vol, GGameUserSettingsIni);
 	Save();
 	if (GEngine) { FAudioDeviceHandle D = GEngine->GetMainAudioDevice(); if (D.IsValid()) D->SetTransientPrimaryVolume(St().Vol); }
 }
@@ -317,7 +317,7 @@ int32 NumFpsCaps() { return UE_ARRAY_COUNT(FpsCaps); }
 int32 FpsCapValue(int32 I) { return FpsCaps[FMath::Clamp(I, 0, NumFpsCaps() - 1)]; }
 int32 FpsCapIndex()
 {
-	int32 I = 4; if (GConfig) GConfig->GetInt(Sec, TEXT("FpsCap"), I, GGameUserSettingsIni);
+	int32 I = 4; if (GConfig) GConfig->GetInt(SettingsSec, TEXT("FpsCap"), I, GGameUserSettingsIni);
 	return FMath::Clamp(I, 0, NumFpsCaps() - 1);
 }
 void SetFpsCapIndex(int32 I)

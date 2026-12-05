@@ -3,6 +3,8 @@
 #include "XeniaRattler.h"
 #include "XeniaItems.h"
 #include "XeniaPlanet.h"
+#include "XeniaSites.h"
+#include "XeniaWorkshop.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaSynth.h"
@@ -769,6 +771,19 @@ FString AXeniaPortal::Start(AXeniaCharacter* P, bool& bOk)
 
 void AXeniaPortal::MulticastOpen_Implementation(FVector_NetQuantize At) { XeniaSynth::PlayAt(this, XeniaSynth::PortalOpen, At, 1.4f, 1.f, true); }
 
+FVector AXeniaPortal::HomeFor(const AXeniaCharacter* P)
+{
+	UWorld* W = P ? P->GetWorld() : nullptr;
+	if (!W) return FVector::ZeroVector;
+	if (const AXeniaBedroll* B = AXeniaBedroll::Find(W, AXeniaBedroll::KeyOf(P))) return B->GetActorLocation() + FVector(0.f, 0.f, 120.f);
+	FVector At = FVector::ZeroVector;
+	if (const AXeniaWorkshop* S = AXeniaWorkshop::Find(W, 1)) At = S->GetActorTransform().TransformPosition(FVector(900.f, 0.f, 0.f));   // out front of the open side
+	else if (const AXeniaSite* T = AXeniaSite::Find(W, 1)) At = T->GetActorLocation();
+	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(W)) At.Z = Pl->GroundZ(At.X, At.Y);
+	return At + FVector(0.f, 0.f, 120.f);
+}
+
+
 void AXeniaPortal::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -788,8 +803,7 @@ void AXeniaPortal::Tick(float Dt)
 	++Uses;
 	UE_LOG(LogXeniaExtract, Log, TEXT("XeniaExtract portal home by=%s value=%d cargo=%s"), *P->DisplayName(), H.Value(), *H.Text());
 	XeniaHaul::Deliver(P, H, FString::Printf(TEXT("Through the portal: you and your haul are home (%s)"), *H.Text()));
-	FVector Home(300.f, 0.f, 200.f);
-	if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) Home.Z = Pl->FloorZ(Home.X, Home.Y) + 120.f;
+	const FVector Home = HomeFor(P);
 	P->TeleportForRespawn(Home, 0.f);
 	User = nullptr; Charge = 0.f;
 }

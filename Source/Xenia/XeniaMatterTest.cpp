@@ -7,7 +7,6 @@
 #include "XeniaBase.h"
 #include "XeniaItems.h"
 #include "XeniaCave.h"
-#include "XeniaCaveData.h"
 #include "Engine/World.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -121,11 +120,22 @@ void AXeniaMatterTest::Tick(float Dt)
 		Check(TEXT("fire_spreads_to_wood"), V->IsBurning(WoodI) || V->At(WoodI) == AXeniaVoxelField::Air, FString::Printf(TEXT("wood_mat=%d burning=%d count=%d"), (int32)V->At(WoodI), V->IsBurning(WoodI) ? 1 : 0, V->BurningCount()));
 		const int32 Wet = V->DouseAt(V->CellCenter(WoodI), 400.f);
 		Check(TEXT("water_stops_fire"), V->BurningCount() == 0, FString::Printf(TEXT("doused=%d left=%d"), Wet, V->BurningCount()));
-		// the caves are real air in the rock now, and the game still knows you are underground in them
-		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[0];
-		const FVector In = Cv.Chamber + FVector(0, 0, 150.f);
-		Check(TEXT("cave_is_open_air"), V->AtWorld(In) == AXeniaVoxelField::Air, FString::Printf(TEXT("at=%s mat=%d"), *In.ToCompactString(), (int32)V->AtWorld(In)));
-		Check(TEXT("cave_feels_underground"), XeniaCaves::CaveFactor(GetWorld(), In) > 0.5f, FString::Printf(TEXT("depth=%.0f"), XeniaCaves::DepthBelowSurface(GetWorld(), In)));
+		// Procedural 3D caves: locate a real underground air cell below the surface
+		FVector CaveIn = FVector::ZeroVector;
+		bool bFoundCave = false;
+		for (int32 dx = -120; dx <= 120 && !bFoundCave; dx += 4)
+			for (int32 dy = -120; dy <= 120 && !bFoundCave; dy += 4)
+			{
+				const float WX = dx * (float)AXeniaVoxelField::CellCm, WY = dy * (float)AXeniaVoxelField::CellCm;
+				const float Surf = V->SurfaceZ(WX, WY);
+				for (float D = 600.f; D <= 2600.f; D += 160.f)
+				{
+					const FVector PTest(WX, WY, Surf - D);
+					if (V->AtWorld(PTest) == AXeniaVoxelField::Air) { CaveIn = PTest; bFoundCave = true; break; }
+				}
+			}
+		Check(TEXT("cave_is_open_air"), bFoundCave && V->AtWorld(CaveIn) == AXeniaVoxelField::Air, FString::Printf(TEXT("found=%d at=%s"), bFoundCave ? 1 : 0, *CaveIn.ToCompactString()));
+		Check(TEXT("cave_feels_underground"), bFoundCave && XeniaCaves::CaveFactor(GetWorld(), CaveIn) > 0.5f, FString::Printf(TEXT("depth=%.0f"), bFoundCave ? XeniaCaves::DepthBelowSurface(GetWorld(), CaveIn) : -1.f));
 		Wait = 0.2f; Step = 5; return;
 	}
 	case 5:
@@ -133,6 +143,13 @@ void AXeniaMatterTest::Tick(float Dt)
 		AXeniaBase* B = AXeniaBase::Get(GetWorld());
 		if (!B) { Check(TEXT("base"), false, TEXT("none")); Step = 90; return; }
 		FString Why;
+		// pieces an earlier run built and saved would stand where this one builds: start from a clear plot
+		{
+			TArray<AXeniaPiece*> Old;
+			for (TActorIterator<AXeniaPiece> It(GetWorld()); It; ++It) Old.Add(*It);
+			for (AXeniaPiece* Pc : Old) B->BreakPiece(Pc, TEXT("test reset"));
+			if (Old.Num()) XENIA_TLOG(LogXeniaMatterTest, Log, TEXT("XeniaMatterTest cleared %d saved pieces"), Old.Num());
+		}
 		if (!B->bClaimed)
 		{
 			for (const FVector_NetQuantize& S : B->Sites) if (B->TryClaim(nullptr, S, Why)) break;
@@ -360,18 +377,15 @@ void AXeniaMatterShots::Tick(float Dt)
 		Wait = 2.5f; Step = 21; return;
 	}
 	case 21: Shot(TEXT("v22_build_freeform")); Wait = 0.5f; Step = 30; return;
-	case 30:   // inside Glimmer Hollow
+	case 30:
 	{
-		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[0];
-		const FVector From = Cv.Lights[2] + FVector(0, 0, 120);
-		View(From, Cv.Chamber + FVector(0, 0, 150), 85.f);
+		View(FVector(0, 0, 800.f), FVector(2000.f, 0, 200.f), 85.f);
 		Wait = 2.5f; Step = 31; return;
 	}
 	case 31: Shot(TEXT("v22_cave")); Wait = 0.5f; Step = 32; return;
-	case 32:   // a cave mouth from outside
+	case 32:
 	{
-		const XeniaCaveData::FCave& Cv = XeniaCaveData::Caves[2];
-		View(Cv.Mouth + FVector(-900, -900, 500), Cv.Mouth + FVector(0, 0, -100), 75.f);
+		View(FVector(-900.f, -900.f, 600.f), FVector(0, 0, 0), 75.f);
 		Wait = 2.5f; Step = 33; return;
 	}
 	case 33: Shot(TEXT("v22_cave_mouth")); Wait = 2.f; Step = 98; return;

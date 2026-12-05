@@ -78,6 +78,7 @@ void AXeniaVoxelField::BeginPlay()
 
 void AXeniaVoxelField::EndPlay(const EEndPlayReason::Type Reason)
 {
+	WaitForBuilds();
 	if (HasAuthority() && UXeniaSave::Get())
 	{
 		WriteSave(UXeniaSave::Get()->VoxelWorld);
@@ -90,8 +91,10 @@ void AXeniaVoxelField::EndPlay(const EEndPlayReason::Type Reason)
 void AXeniaVoxelField::Tick(float Dt)
 {
 	Super::Tick(Dt);
-	if (!bHidGround && bGenerated) { HideFakeGround(); bHidGround = true; }
+	CollectBuilt();
 	StreamTick(Dt, false);
+	DispatchBuilds();
+	HandOver(HandOverPerFrame);
 	TickFire(Dt);
 	if (HasAuthority()) GatherFire(Dt);
 	TickFireVisual(Dt);
@@ -106,7 +109,9 @@ void AXeniaVoxelField::Tick(float Dt)
 void AXeniaVoxelField::Setup(const FVector& InOrigin, int32 InSeed)
 {
 	OriginRep = FVector(OX, OY, OZ);
-	SeedRep = InSeed == 0 ? 7919 : InSeed;
+	SeedRep = InSeed == 0 ? 41771 : InSeed;
+	WaitForBuilds();   // no worker reads the noise while the seed changes
+	XeniaWorld::SetSeed(SeedRep);
 	Edits.Reset();
 	AppliedEdits = 0;
 	Generate();
@@ -118,7 +123,9 @@ void AXeniaVoxelField::Setup(const FVector& InOrigin, int32 InSeed)
 void AXeniaVoxelField::LoadSave(const FXeniaVoxelSave& S)
 {
 	OriginRep = FVector(OX, OY, OZ);
-	SeedRep = S.Seed == 0 ? 7919 : S.Seed;
+	SeedRep = S.Seed == 0 ? 41771 : S.Seed;
+	WaitForBuilds();   // no worker reads the noise while the seed changes
+	XeniaWorld::SetSeed(SeedRep);
 	TArray<FXeniaVoxelEdit> In = S.Edits;
 	if (In.Num() == 0 && S.Areas.Num() > 0) for (const FXeniaAreaEdits& A : S.Areas) In.Append(A.Edits);
 	Edits.Reset();
@@ -155,6 +162,8 @@ void AXeniaVoxelField::WriteSave(FXeniaVoxelSave& Out) const
 void AXeniaVoxelField::OnRep_Placed()
 {
 	if (!bPlaced || bGenerated) { if (bGenerated) ApplyEditsFrom(AppliedEdits); return; }
+	WaitForBuilds();   // no worker reads the noise while the seed changes
+	XeniaWorld::SetSeed(SeedRep);
 	Generate();
 	ApplyEditsFrom(0);
 	StreamTick(0.f, true);
@@ -183,7 +192,7 @@ bool AXeniaVoxelField::Coords(FCell I, int32& X, int32& Y, int32& Z) const
 	return true;
 }
 
-int32 AXeniaVoxelField::ChunkId(int32 CX, int32 CY, int32 CZ) const
+int32 AXeniaVoxelField::ChunkId(int32 CX, int32 CY, int32 CZ)
 {
 	if (CX < 0 || CY < 0 || CZ < 0 || CX >= NCX || CY >= NCY || CZ >= NCZ) return -1;
 	return CX + NCX * (CY + NCY * CZ);
@@ -262,7 +271,7 @@ void AXeniaVoxelField::MarkChunkDirty(FCell I)
 	int32 X, Y, Z;
 	if (!Coords(I, X, Y, Z)) return;
 	const int32 Id = ChunkId(X / Chunk, Y / Chunk, Z / Chunk);
-	if (Id >= 0) DirtyChunks.AddUnique(Id);
+	if (Id >= 0) { DirtyChunks.AddUnique(Id); ++ChunkGen.FindOrAdd(Id); }
 }
 
 void AXeniaVoxelField::PersistSoon()
@@ -352,15 +361,28 @@ bool AXeniaVoxelField::TraceBeam(const FVector& Start, const FVector& DirN, floa
 	return false;
 }
 
-bool AXeniaVoxelField::ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt)
+bool AXeniaVoxelField::ServerBeam(AXeniaCharacter* Who, const FVector& Start, const FVector& Dir, float Dt, FString* OutWhy)
 {
 	if (!HasAuthority() || !bGenerated) return false;
+	// Step 3: what you hold sets your reach, which matter gives way, and how fast
+	const Xenia::FTool& T = Who ? Who->Tool() : Xenia::PlasmaTool();
 	FCell I; FVector Hit, N; float Dist;
-	if (!TraceBeam(Start, Dir, 2200.f, I, Hit, N, Dist)) return false;
-	const float Worn = Who && Who->BeamWear <= 0.f ? 0.35f : 1.f;
-	const float Perk = (Who && Who->Loadout.Perk == 2) ? 1.6f : 1.f;
-	const float Up = Who ? (1.f + 0.12f * Who->Loadout.UpBeam) : 1.f;
-	const float Dmg = 160.f * Perk * Up * Worn * Dt;
+	if (!TraceBeam(Start, Dir, Who ? Who->ToolRange(Start) : 2200.f, I, Hit, N, Dist)) return false;
+	const uint8 M = CellAt(I);
+	if (XeniaMatter::ToolTier(M) > T.Tier)
+	{
+		if (OutWhy) *OutWhy = FString::Printf(TEXT("%s is too hard for %s: it takes a %s"), XeniaMatter::Info(M).Name, Who ? *Who->ToolName() : TEXT("that"), *Xenia::ToolForTier(XeniaMatter::ToolTier(M)));
+		return false;
+	}
+	float Dmg;
+	if (T.bPlasma)
+	{
+		const float Worn = Who && Who->BeamWear <= 0.f ? 0.35f : 1.f;
+		const float Perk = (Who && Who->Loadout.Perk == 2) ? 1.6f : 1.f;
+		const float Up = Who ? (1.f + 0.12f * Who->Loadout.UpBeam) : 1.f;
+		Dmg = 160.f * Perk * Up * Worn * T.Rock * Dt;   // Step 3: a higher Mk cuts faster
+	}
+	else Dmg = 160.f * ((M == Wood || M == Brush) ? T.Wood : T.Rock) * Dt;
 	return DigIndex(I, Who, Dmg, false);
 }
 
@@ -452,7 +474,8 @@ bool AXeniaVoxelField::ServerFuse(AXeniaCharacter* Who, const FVector& Start, co
 	OutWhy.Reset();
 	if (!HasAuthority() || !bGenerated || !Who) return false;
 	FCell I; FVector Hit, N; float Dist;
-	if (!TraceBeam(Start, Dir, 900.f, I, Hit, N, Dist)) { OutWhy = TEXT("The fusing arc needs a surface within 9 m"); return false; }
+	const float Reach = Who->Tool().FuseReach;   // Step 3: a higher Mk reaches farther
+	if (!TraceBeam(Start, Dir, Reach, I, Hit, N, Dist)) { OutWhy = FString::Printf(TEXT("The fusing arc needs a surface within %.0f m"), Reach / 100.f); return false; }
 	int32 X, Y, Z;
 	if (!Coords(I, X, Y, Z)) return false;
 	const FIntVector Nn(FMath::RoundToInt(N.X), FMath::RoundToInt(N.Y), FMath::RoundToInt(N.Z));
@@ -519,4 +542,11 @@ AXeniaVoxelField::FCell AXeniaVoxelField::FindNear(const FVector& At, int32 R, T
 				}
 			}
 	return -1;
+}
+
+bool AXeniaVoxelField::HasChunkMeshAt(const FVector& W) const
+{
+	int32 X, Y, Z;
+	if (!WorldToCell(W, X, Y, Z)) return false;
+	return ChunkMeshes.Contains(ChunkId(X / Chunk, Y / Chunk, Z / Chunk));
 }

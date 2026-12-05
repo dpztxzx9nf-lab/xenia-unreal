@@ -8,6 +8,8 @@
 #include "XeniaTypes.h"
 #include "XeniaUpdate.h"
 #include "XeniaWorld.h"
+#include "XeniaCave.h"
+#include "XeniaVoxels.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/HUD.h"
@@ -39,6 +41,7 @@ void AXeniaWildlifeTest::Check(const TCHAR* Name, bool bOk, const FString& Detai
 static void Put(AXeniaCharacter* C, const FVector& At)
 {
 	if (!C) return;
+	if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(C->GetWorld())) VF->EnsureLoadedAround(At, 3000.f);   // far ground is query-only: load the real ground first
 	C->TeleportTo(At, C->GetActorRotation(), false, true);
 	C->GetCharacterMovement()->Velocity = FVector::ZeroVector;
 }
@@ -48,6 +51,14 @@ static TArray<AXeniaCreature*> HerdOf(AXeniaWildlife* Wild, int32 H)
 	TArray<AXeniaCreature*> Out;
 	if (Wild) for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && !C->bDead && C->Herd == H) Out.Add(C.Get());
 	return Out;
+}
+
+// where a herd's animals really are (the herd centre only follows them while someone is near)
+static FVector HerdMid(AXeniaWildlife* Wild, int32 H)
+{
+	FVector S = FVector::ZeroVector; int32 N = 0;
+	for (AXeniaCreature* C : HerdOf(Wild, H)) { S += C->GetActorLocation(); ++N; }
+	return N ? S / N : (Wild && Wild->Herds.IsValidIndex(H) ? Wild->Herds[H].Center : FVector::ZeroVector);
 }
 
 // a spot about R from A on A's own level (animals can stand on mesas; don't drop the player off the edge)
@@ -65,7 +76,7 @@ static FVector LevelSpotNear(const AXeniaPlanet* Pl, const AActor* A, float R)
 
 static int32 Fleeing(const TArray<AXeniaCreature*>& Hs) { int32 N = 0; for (const AXeniaCreature* C : Hs) if (C->State == AXeniaCreature::S_Flee) ++N; return N; }
 
-static int32 CountKind(const AXeniaCharacter* P, int32 K) { int32 N = 0; for (const FXeniaItem& It : P->Inv) if (It.Kind == K) N += It.Count; return N; }
+static int32 WildCountKind(const AXeniaCharacter* P, int32 K) { int32 N = 0; for (const FXeniaItem& It : P->Inv) if (It.Kind == K) N += It.Count; return N; }
 
 void AXeniaWildlifeTest::Tick(float Dt)
 {
@@ -124,31 +135,50 @@ void AXeniaWildlifeTest::Tick(float Dt)
 		bool bEvery = true; FString Per;
 		for (int32 s = 0; s < (int32)EXeniaSpecies::Num; ++s) { const int32 N = AXeniaWildlife::CountAlive(W, s); bEvery &= N > 0; Per += FString::Printf(TEXT("%s=%d "), XeniaWild::Name((EXeniaSpecies)s), N); }
 		Check(TEXT("wildlife_spawned"), Wild && All >= 80 && Pr >= 4 && bEvery, FString::Printf(TEXT("all=%d herds=%d %s"), All, Wild ? Wild->Herds.Num() : 0, *Per));
-		if (!Wild) { Step = 1000; return; }
-		float Nearest = 1e9f;
-		for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && !C->IsPredator()) Nearest = FMath::Min(Nearest, FVector2D(C->GetActorLocation()).Size());
-		Check(TEXT("herd_near_landing"), Nearest < 45000.f, FString::Printf(TEXT("nearest_m=%.0f"), Nearest / 100.f));
-		// the right animals in the right places
-		bool bRegions = true; FString RegTxt;
-		for (int32 s = 1; s < XeniaWorld::NumSites; ++s)
 		{
-			const FXeniaBiomeSite& Site = XeniaWorld::Site(s);
-			const EXeniaSpecies Want = Site.Kind == EXeniaBiome::SaltFlats || Site.Kind == EXeniaBiome::GlassBarrens || Site.Kind == EXeniaBiome::BasaltHighlands ? EXeniaSpecies::Glassback
-				: (Site.Kind == EXeniaBiome::ShaleFen || Site.Kind == EXeniaBiome::BoneIsles) ? EXeniaSpecies::FenStrider : EXeniaSpecies::Dunehorn;
-			int32 N = 0;
-			for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && C->Species == Want && FVector2D::Distance(FVector2D(C->GetActorLocation()), Site.Center) < 20000.f) ++N;
-			bRegions &= N >= 4;
-			RegTxt += FString::Printf(TEXT("%s:%s=%d "), Site.Name, XeniaWild::Name(Want), N);
+			// rule-placed homes: Gloomites down in real cave chambers, Windkites riding high over the land
+			int32 Gl = 0, GlDeep = 0, Wk = 0, WkHigh = 0; const AXeniaPlanet* Pz = AXeniaPlanet::Get(GetWorld());
+			for (TActorIterator<AXeniaCreature> It(GetWorld()); It; ++It)
+			{
+				const FVector L = It->GetActorLocation();
+				if (It->Species == EXeniaSpecies::Gloomite) { ++Gl; GlDeep += XeniaCaves::Underground(GetWorld(), L); }
+				if (It->Species == EXeniaSpecies::Windkite && Pz) { ++Wk; WkHigh += L.Z > Pz->GroundZ(L.X, L.Y) + 800.f; }
+			}
+			Check(TEXT("cave_and_sky_homes"), Gl >= 2 && GlDeep == Gl && Wk >= 2 && WkHigh == Wk, FString::Printf(TEXT("gloomites=%d underground=%d windkites=%d aloft=%d"), Gl, GlDeep, Wk, WkHigh));
 		}
-		Check(TEXT("region_species"), bRegions, RegTxt);
+		if (!Wild) { Step = 1000; return; }
+		// no landing: a fresh wild spawn is a short walk from grazing animals
+		float Nearest = 1e9f; FVector SpawnAt = FVector::ZeroVector; float SpawnYaw = 0.f;
+		const AXeniaGameMode* SGM = GetWorld()->GetAuthGameMode<AXeniaGameMode>();
+		const bool bSpawn = SGM && SGM->FindSafeSpawn(SpawnAt, SpawnYaw);
+		if (bSpawn) for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All)
+			if (C.IsValid() && !C->IsPredator() && !C->IsSea() && !C->IsCave()) Nearest = FMath::Min(Nearest, FVector::Dist2D(C->GetActorLocation(), SpawnAt));
+		Check(TEXT("spawn_near_life"), bSpawn && Nearest < 45000.f, FString::Printf(TEXT("spawn=%s nearest_m=%.0f"), *SpawnAt.ToCompactString(), Nearest / 100.f));
+		// the right animals in the right places: every grazing herd is the species its biome calls for, and it is really there
+		{
+			bool bRight = true; int32 Herds = 0; TSet<uint8> Biomes; FString RegTxt;
+			for (const AXeniaWildlife::FHerd& H : Wild->Herds)
+			{
+				if (H.Species != EXeniaSpecies::Dunehorn && H.Species != EXeniaSpecies::Glassback && H.Species != EXeniaSpecies::FenStrider) continue;
+				const EXeniaBiome Bm = XeniaWorld::BiomeAt(H.Home.X, H.Home.Y);
+				const EXeniaSpecies Want = (Bm == EXeniaBiome::SaltFlats || Bm == EXeniaBiome::GlassBarrens || Bm == EXeniaBiome::BasaltHighlands) ? EXeniaSpecies::Glassback
+					: (Bm == EXeniaBiome::ShaleFen || Bm == EXeniaBiome::BoneIsles) ? EXeniaSpecies::FenStrider : EXeniaSpecies::Dunehorn;
+				int32 N = 0;
+				for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && C->Species == H.Species && FVector2D::Distance(FVector2D(C->GetActorLocation()), FVector2D(H.Home)) < 20000.f) ++N;
+				const bool bOk = H.Species == Want && N >= 4;
+				bRight &= bOk; ++Herds; Biomes.Add((uint8)Bm);
+				if (!bOk || RegTxt.Len() < 300) RegTxt += FString::Printf(TEXT("%s:%s=%d%s "), XeniaWorld::BiomeInfo(Bm).Name, XeniaWild::Name(H.Species), N, H.Species == Want ? TEXT("") : TEXT("(wrong)"));
+			}
+			Check(TEXT("region_species"), bRight && Herds >= 6 && Biomes.Num() >= 3, FString::Printf(TEXT("herds=%d biomes=%d %s"), Herds, Biomes.Num(), *RegTxt));
+		}
 		// far-away animals sleep (the player is at the landing)
-		int32 FarAwake = 0, Far = 0;
-		for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && FVector::Dist2D(C->GetActorLocation(), P->GetActorLocation()) > 60000.f) { ++Far; FarAwake += C->bActive; }
-		Check(TEXT("far_animals_sleep"), Far > 40 && FarAwake == 0, FString::Printf(TEXT("far=%d awake=%d"), Far, FarAwake));
+		int32 NFarAwake = 0, NFar = 0;
+		for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && FVector::Dist2D(C->GetActorLocation(), P->GetActorLocation()) > 60000.f) { ++NFar; NFarAwake += C->bActive; }
+		Check(TEXT("far_animals_sleep"), NFar > 40 && NFarAwake == 0, FString::Printf(TEXT("far=%d awake=%d"), NFar, NFarAwake));
 
 		// ---- traps: the owner in a new body (respawn / rejoin) is still the owner
 		TrapSpot = Ground(FVector2D(-42000.f, -30000.f));
-		Check(TEXT("trap_spot_outside_safe_zone"), !Xenia::InSafeZone(TrapSpot), TrapSpot.ToCompactString());
+		Check(TEXT("trap_spot_on_dry_land"), !Pl || Pl->WaterDepthAt(TrapSpot + FVector(0, 0, 20)) < 1.f, TrapSpot.ToCompactString());
 		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		D = W->SpawnActor<AXeniaCharacter>(AXeniaCharacter::StaticClass(), TrapSpot + FVector(0, 9000, 200), FRotator::ZeroRotator, SP);
 		if (!D) { Check(TEXT("spawn_second_player"), false, TEXT("")); Step = 1000; return; }
@@ -205,9 +235,24 @@ void AXeniaWildlifeTest::Tick(float Dt)
 		Dummy = nullptr;
 		P->Health = P->MaxHealth;
 		// ---- a herd by the landing: stand 60 m off and watch
-		TArray<AXeniaCreature*> H = HerdOf(Wild, 0);
-		if (H.Num() < 3) { Check(TEXT("landing_herd"), false, FString::Printf(TEXT("n=%d"), H.Num())); Step = 1000; return; }
-		const FVector C = Wild->Herds[0].Center;
+		// herds are placed by world rules (sea life, flocks and predators too): watch the two nearest land grazing herds of 3 or more
+		{
+			TArray<TPair<float, int32>> Gr;
+			for (int32 h = 0; h < Wild->Herds.Num(); ++h)
+			{
+				const XeniaWild::FSpecies& Sp = XeniaWild::Species(Wild->Herds[h].Species);
+				if (Sp.bPredator || Sp.bSea || Sp.bSky || Sp.bCave || HerdOf(Wild, h).Num() < 3) continue;
+				bool bNearPred = false;   // a predator next door keeps a herd on edge: watch a quiet one
+				for (const TWeakObjectPtr<AXeniaCreature>& Q : Wild->All)
+					if (Q.IsValid() && Q->IsPredator() && !Q->IsSea() && FVector::Dist2D(Q->GetActorLocation(), HerdMid(Wild, h)) < 9000.f) bNearPred = true;
+				if (!bNearPred) Gr.Add({ FVector::Dist2D(Wild->Herds[h].Center, P->GetActorLocation()), h });
+			}
+			Gr.Sort([](const TPair<float, int32>& A, const TPair<float, int32>& B) { return A.Key < B.Key; });
+			HA = Gr.Num() > 0 ? Gr[0].Value : 0; HB = Gr.Num() > 1 ? Gr[1].Value : HA;
+		}
+		TArray<AXeniaCreature*> H = HerdOf(Wild, HA);
+		if (H.Num() < 3) { Check(TEXT("grazing_herd"), false, FString::Printf(TEXT("n=%d"), H.Num())); Step = 1000; return; }
+		const FVector C = HerdMid(Wild, HA);
 		const FVector Off = (FVector(C.X, C.Y, 0.f).GetSafeNormal2D()) * -6000.f;
 		Put(P, Ground(FVector2D(C.X + Off.X, C.Y + Off.Y)) + FVector(0, 0, 120));
 		Before.Reset(); for (AXeniaCreature* A : H) Before.Add(A->GetActorLocation());
@@ -215,7 +260,7 @@ void AXeniaWildlifeTest::Tick(float Dt)
 	}
 	case 5:
 	{
-		TArray<AXeniaCreature*> H = HerdOf(Wild, 0);
+		TArray<AXeniaCreature*> H = HerdOf(Wild, HA);
 		int32 Moved = 0; int32 Grazing = 0;
 		for (int32 i = 0; i < H.Num() && i < Before.Num(); ++i) { Moved += FVector::Dist2D(H[i]->GetActorLocation(), Before[i]) > 150.f; Grazing += H[i]->State == AXeniaCreature::S_Graze; }
 		Check(TEXT("grazers_wander"), Moved >= 1, FString::Printf(TEXT("moved=%d/%d grazing_now=%d"), Moved, H.Num(), Grazing));
@@ -229,7 +274,7 @@ void AXeniaWildlifeTest::Tick(float Dt)
 	}
 	case 6:
 	{
-		TArray<AXeniaCreature*> H = HerdOf(Wild, 0);
+		TArray<AXeniaCreature*> H = HerdOf(Wild, HA);
 		Check(TEXT("herd_bolts_from_player"), Fleeing(H) >= FMath::Min(3, H.Num()), FString::Printf(TEXT("fleeing=%d/%d"), Fleeing(H), H.Num()));
 		FleeP = P->GetActorLocation();
 		DistBefore = 0.f; for (AXeniaCreature* A : H) DistBefore += FVector::Dist2D(A->GetActorLocation(), P->GetActorLocation()) / FMath::Max(1, H.Num());
@@ -237,19 +282,19 @@ void AXeniaWildlifeTest::Tick(float Dt)
 	}
 	case 7:
 	{
-		TArray<AXeniaCreature*> H = HerdOf(Wild, 0);
+		TArray<AXeniaCreature*> H = HerdOf(Wild, HA);
 		float After = 0.f; for (AXeniaCreature* A : H) After += FVector::Dist2D(A->GetActorLocation(), P->GetActorLocation()) / FMath::Max(1, H.Num());
 		FString St = FString::Printf(TEXT("p_moved=%.0f "), FVector::Dist2D(FleeP, P->GetActorLocation())); for (AXeniaCreature* A : H) St += FString::Printf(TEXT("%d/%.0f/%.0f "), A->State, A->Speed, FVector::Dist2D(A->GetActorLocation(), P->GetActorLocation()) / 100.f);
 		Check(TEXT("herd_runs_away"), After > DistBefore + 1000.f, FString::Printf(TEXT("avg_dist_m %.0f -> %.0f state/speed %s"), DistBefore / 100.f, After / 100.f, *St));
 		// the other landing herd: 35 m off, then a gunshot
-		const FVector C = Wild->Herds.IsValidIndex(1) ? Wild->Herds[1].Center : FVector::ZeroVector;
+		const FVector C = HerdMid(Wild, HB);
 		const FVector Off = (FVector(C.X, C.Y, 0.f).GetSafeNormal2D()) * -3500.f;
 		Put(P, Ground(FVector2D(C.X + Off.X, C.Y + Off.Y)) + FVector(0, 0, 120));
 		Wait = 1.f; Step = 8; return;
 	}
 	case 8:
 	{
-		TArray<AXeniaCreature*> H = HerdOf(Wild, 1);
+		TArray<AXeniaCreature*> H = HerdOf(Wild, HB);
 		const int32 Was = Fleeing(H);
 		if (AXeniaGameMode* GM = W->GetAuthGameMode<AXeniaGameMode>()) GM->ReportNoise(P->GetActorLocation(), 3200.f, P);
 		Check(TEXT("herd_calm_before_shot"), Was == 0, FString::Printf(TEXT("fleeing=%d"), Was));
@@ -257,7 +302,7 @@ void AXeniaWildlifeTest::Tick(float Dt)
 	}
 	case 9:
 	{
-		TArray<AXeniaCreature*> H = HerdOf(Wild, 1);
+		TArray<AXeniaCreature*> H = HerdOf(Wild, HB);
 		Check(TEXT("gunshot_spooks_herd"), H.Num() > 0 && Fleeing(H) >= FMath::Min(3, H.Num()), FString::Printf(TEXT("fleeing=%d/%d"), Fleeing(H), H.Num()));
 		// ---- the landing Stalkhorn and a lone grazer
 		AXeniaCreature* Pr = nullptr;
@@ -319,10 +364,10 @@ void AXeniaWildlifeTest::Tick(float Dt)
 		if (!Pr) { Step = 1000; return; }
 		Check(TEXT("harvest_prompt"), P->UsePrompt().Contains(TEXT("HARVEST THE STALKHORN")), FString::Printf(TEXT("'%s' dist=%.0f dz=%.0f"), *P->UsePrompt(), FVector::Dist2D(P->GetActorLocation(), Pr->GetActorLocation()), P->GetActorLocation().Z - Pr->GetActorLocation().Z));
 		P->ServerHarvest(Pr);   // as if E was pressed
-		const int32 Meat = CountKind(P, Xenia::IT_Meat), Hide = CountKind(P, Xenia::IT_Hide), Horn = CountKind(P, Xenia::IT_Horn);
+		const int32 Meat = WildCountKind(P, Xenia::IT_Meat), Hide = WildCountKind(P, Xenia::IT_Hide), Horn = WildCountKind(P, Xenia::IT_Horn);
 		Check(TEXT("harvest_gives_loot"), Pr->bHarvested && Meat == 2 && Hide == 3 && Horn == 1, FString::Printf(TEXT("meat=%d hide=%d horn=%d"), Meat, Hide, Horn));
 		P->ServerHarvest(Pr);
-		Check(TEXT("harvest_only_once"), CountKind(P, Xenia::IT_Meat) == 2, TEXT(""));
+		Check(TEXT("harvest_only_once"), WildCountKind(P, Xenia::IT_Meat) == 2, TEXT(""));
 		const FXeniaHaul Hl = XeniaHaul::Peek(P);
 		Check(TEXT("hide_banks_as_ore"), Hl.Ore.Num() > 0 && Hl.Ore[0] >= 9 && Hl.Value() > 0, FString::Printf(TEXT("ore0=%d value=%d"), Hl.Ore.Num() ? Hl.Ore[0] : -1, Hl.Value()));
 		// eat the meat
@@ -330,7 +375,7 @@ void AXeniaWildlifeTest::Tick(float Dt)
 		if (Slot > 0) { Swap(P->Inv[0], P->Inv[Slot]); }
 		P->HotSel = 0; P->Health = 50.f;
 		P->UseItemServer();
-		Check(TEXT("eat_meat_heals"), FMath::IsNearlyEqual(P->Health, 70.f) && CountKind(P, Xenia::IT_Meat) == 1, FString::Printf(TEXT("hp=%.0f meat_left=%d"), P->Health, CountKind(P, Xenia::IT_Meat)));
+		Check(TEXT("eat_meat_heals"), FMath::IsNearlyEqual(P->Health, 70.f) && WildCountKind(P, Xenia::IT_Meat) == 1, FString::Printf(TEXT("hp=%.0f meat_left=%d"), P->Health, WildCountKind(P, Xenia::IT_Meat)));
 		P->Health = P->MaxHealth;
 		Check(TEXT("wildlife_still_populated"), AXeniaWildlife::CountAlive(W) >= 75, FString::Printf(TEXT("alive=%d"), AXeniaWildlife::CountAlive(W)));
 		Put(P, Ground(FVector2D(0, 300)) + FVector(0, 0, 120));

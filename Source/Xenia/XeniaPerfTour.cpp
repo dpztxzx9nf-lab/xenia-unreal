@@ -23,7 +23,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogXeniaPerf, Log, All);
 
 namespace
 {
-	const TCHAR* Names[] = { TEXT("landing"), TEXT("gilders_rest"), TEXT("sea_wildlife"), TEXT("guarded_camp"), TEXT("buggy_speed") };
+	const TCHAR* PerfTourNames[] = { TEXT("landing"), TEXT("gilders_rest"), TEXT("sea_wildlife"), TEXT("guarded_camp"), TEXT("buggy_speed") };
 	constexpr int32 NumScenes = 5;
 	constexpr float SceneSecs = 14.f, Warm = 3.f;
 	float Avg(const TArray<float>& A) { double S = 0; for (float V : A) S += V; return A.Num() ? (float)(S / A.Num()) : 0.f; }
@@ -80,8 +80,8 @@ void AXeniaPerfTour::BeginScene(int32 I)
 	}
 	case 4: Board(0); break;
 	}
-	CSV_EVENT_GLOBAL(TEXT("scene_%s"), Names[I]);
-	XENIA_TLOG(LogXeniaPerf, Log, TEXT("XeniaPerf begin scene=%s at=%s"), Names[I], *P->GetActorLocation().ToCompactString());
+	CSV_EVENT_GLOBAL(TEXT("scene_%s"), PerfTourNames[I]);
+	XENIA_TLOG(LogXeniaPerf, Log, TEXT("XeniaPerf begin scene=%s at=%s"), PerfTourNames[I], *P->GetActorLocation().ToCompactString());
 }
 
 void AXeniaPerfTour::EndScene()
@@ -90,9 +90,9 @@ void AXeniaPerfTour::EndScene()
 	int32 Veh = 0, VehAwake = 0, Loot = 0, LootAwake = 0;
 	for (TActorIterator<AXeniaBuggy> It(GetWorld()); It; ++It) { ++Veh; if (UPrimitiveComponent* R = Cast<UPrimitiveComponent>(It->GetRootComponent())) if (R->IsSimulatingPhysics() && R->RigidBodyIsAwake()) ++VehAwake; }
 	for (TActorIterator<AXeniaLootDrop> It(GetWorld()); It; ++It) { ++Loot; if (UPrimitiveComponent* R = Cast<UPrimitiveComponent>(It->GetRootComponent())) if (R->IsSimulatingPhysics() && R->RigidBodyIsAwake()) ++LootAwake; }
-	XENIA_TLOG(LogXeniaPerf, Log, TEXT("XeniaPerf awake scene=%s vehicles=%d awake=%d loot=%d awake=%d actors=%d"), Names[Scene], Veh, VehAwake, Loot, LootAwake, GetWorld()->GetActorCount());
+	XENIA_TLOG(LogXeniaPerf, Log, TEXT("XeniaPerf awake scene=%s vehicles=%d awake=%d loot=%d awake=%d actors=%d"), PerfTourNames[Scene], Veh, VehAwake, Loot, LootAwake, GetWorld()->GetActorCount());
 	XENIA_TLOG(LogXeniaPerf, Log, TEXT("XeniaPerf scene=%s frames=%d fps=%.1f p99_ms=%.2f frame_ms=%.2f game_ms=%.2f render_ms=%.2f gpu_ms=%.2f"),
-		Names[Scene], Frame.Num(), Avg(Frame) > 0.f ? 1000.f / Avg(Frame) : 0.f, P99(Frame), Avg(Frame), Avg(Game), Avg(Render), Avg(Gpu));
+		PerfTourNames[Scene], Frame.Num(), Avg(Frame) > 0.f ? 1000.f / Avg(Frame) : 0.f, P99(Frame), Avg(Frame), Avg(Game), Avg(Render), Avg(Gpu));
 }
 
 void AXeniaPerfTour::Tick(float Dt)
@@ -124,7 +124,7 @@ void AXeniaPerfTour::Tick(float Dt)
 		Render.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
 		Gpu.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
 	}
-	if (bShots && !bShotTaken && SceneT > 8.f) { bShotTaken = true; Shot(*FString::Printf(TEXT("v21_%s"), Names[Scene])); }
+	if (bShots && !bShotTaken && SceneT > 8.f) { bShotTaken = true; Shot(*FString::Printf(TEXT("v21_%s"), PerfTourNames[Scene])); }
 	if (SceneT < SceneSecs) return;
 	EndScene();
 	bShotTaken = false;

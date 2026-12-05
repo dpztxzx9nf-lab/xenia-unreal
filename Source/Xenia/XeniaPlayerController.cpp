@@ -6,12 +6,16 @@
 #include "XeniaPvPTest.h"
 #include "XeniaItemsTest.h"
 #include "XeniaDigTest.h"
+#include "XeniaCaveTest.h"
+#include "XeniaPhysBench.h"
+#include "XeniaStreamTest.h"
 #include "XeniaPlanetTest.h"
 #include "XeniaRaidTest.h"
 #include "XeniaRespawnTest.h"
 #include "XeniaArtTest.h"
 #include "XeniaVehicleTest.h"
 #include "XeniaWildlifeTest.h"
+#include "XeniaToolsTest.h"
 #include "XeniaLifeTest.h"
 #include "XeniaWaterTest.h"
 #include "XeniaWeather.h"
@@ -141,7 +145,6 @@ void AXeniaPlayerController::BeginPlay()
 	if (!IsLocalController()) return;
 	if (Xenia::IsServerProcess()) return;   // the headless server has no screen, menu or settings
 	{ static bool bVol = false; if (!bVol) { bVol = true; XeniaSettings::ApplyStartup(); XeniaAccount::Load(); } }
-	XeniaCaves::SpawnDecor(GetWorld());
 	static bool bBound = false;
 	if (!bBound && GEngine)
 	{
@@ -164,9 +167,13 @@ void AXeniaPlayerController::BeginPlay()
 	}
 	AXeniaItemsTest::MaybeStart(this);   // -XeniaItemsTest: real items, protection, capsule, crate + bench, admin
 	AXeniaDigTest::MaybeStart(this);   // -XeniaDigTest: digging, ore items, hostnames
+	AXeniaCaveTest::MaybeStart(this);   // -XeniaCaveTest: walk into a real procedural cave, mine its wall, walk out
+	AXeniaPhysBench::MaybeStart(this);   // -XeniaPhysBench: frame and game-thread cost of the physics (substepping)
+	AXeniaStreamTest::MaybeStart(this);   // -XeniaStreamTest: cross new land fast, no frame over 33 ms
 	AXeniaPlanetTest::MaybeStart(this);
 	AXeniaVehicleTest::MaybeStart(this);   // -XeniaVehicleTest: world map, white salt, Dune Buggies
 	AXeniaWildlifeTest::MaybeStart(this);   // -XeniaWildlifeTest: trap owners, wildlife
+	AXeniaToolsTest::MaybeStart(this);      // -XeniaToolsTest: Step 3 bare hands to plasma
 	AXeniaLifeTest::MaybeStart(this);       // -XeniaLifeTest: v0.24 weather, needs, noise hunt, random spawn
 	AXeniaWaterTest::MaybeStart(this);      // -XeniaWaterTest: lagoon fills real ground, flush shore, underwater shots
 	AXeniaSkiffTest::MaybeStart(this);
@@ -464,7 +471,7 @@ void AXeniaPlayerController::TickMapBuild()
 			FLinearColor Col = FLinearColor::LerpUsingHSV(FLinearColor(0.22f, 0.09f, 0.07f), FLinearColor(0.9f, 0.62f, 0.34f), FMath::Pow(T, 0.8f));
 			const float Steep = FMath::SmoothStep(0.25f, 0.6f, (float)(1.0 - Nrm.Z));
 			Col = FMath::Lerp(Col, FLinearColor(0.32f, 0.12f, 0.12f), Steep);
-			if (Planet && Planet->SeaZ(X, Y) - h > 20.f && Y < AXeniaPlanet::CoastY + AXeniaPlanet::BeachWidth)
+			if (Planet && Planet->SeaZ(X, Y) - h > 20.f)
 				Col = FLinearColor::LerpUsingHSV(FLinearColor(0.05f, 0.18f, 0.28f), FLinearColor(0.12f, 0.4f, 0.52f), FMath::Clamp((Planet->SeaZ(X, Y) - h) / 600.f, 0.f, 1.f));
 			Col *= 0.3f + 0.95f * Shade;
 			Col = FLinearColor(Col.R * Col.R, Col.G * Col.G, Col.B * Col.B) * 1.25f;

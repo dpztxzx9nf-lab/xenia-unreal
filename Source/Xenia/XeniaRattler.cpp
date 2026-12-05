@@ -9,6 +9,7 @@
 #include "XeniaCamp.h"
 #include "XeniaSites.h"
 #include "XeniaLoot.h"
+#include "XeniaVoxels.h"
 #include "XeniaGameState.h"
 #include "AIController.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -444,6 +445,17 @@ void AXeniaRattler::SetFleeing(bool b)
 void AXeniaRattler::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	if (HasAuthority())
+	{
+		// a rattler out where nobody is has only the coarse far ground under it, which holds no pawn: it waits, still, until its land streams in
+		const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld());
+		const FVector L = GetActorLocation();
+		const bool bWait = V && V->IsReady() && V->ContainsXY(L.X, L.Y) && !V->ColumnLoadedAt(L);
+		UCharacterMovementComponent* M = GetCharacterMovement();
+		if (bWait && !bAwaitGround) { bAwaitGround = true; M->Velocity = FVector::ZeroVector; M->DisableMovement(); }
+		else if (!bWait && bAwaitGround) { bAwaitGround = false; M->SetMovementMode(MOVE_Falling); }
+		if (bAwaitGround) return;
+	}
 	XeniaPhysics::ApplyPawnGravity(this);
 	if (!bBuilt) return;
 	AttackCd -= Dt; SpitCd -= Dt; SlamCd -= Dt; Flash -= Dt; Lunge -= Dt; HurtSndT -= Dt;

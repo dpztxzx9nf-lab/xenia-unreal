@@ -8,6 +8,9 @@
 #include "XeniaTypes.h"
 #include "XeniaGameMode.h"
 #include "XeniaUpdate.h"
+#include "XeniaBag.h"
+#include "XeniaVoxels.h"
+#include "XeniaMatter.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -75,7 +78,11 @@ void AXeniaRespawnTest::Tick(float Dt)
 			const FVector A = P->GetActorLocation();
 			const bool bGround = W->LineTraceSingleByChannel(H, A, A - FVector(0, 0, 600), ECC_Visibility, Q);
 			const uint8 G = AXeniaCharacter::SurfaceOf(W, bGround, H);
-			FHitResult HW; HW.bBlockingHit = true; const FVector2D R = AXeniaPlanet::RuinXY();
+			FHitResult HW; HW.bBlockingHit = true;
+			FVector2D R(0, 0);
+			for (float y = -200000.f; y <= 200000.f; y += 10000.f)
+				for (float x = -200000.f; x <= 200000.f; x += 10000.f)
+					if (Pl->ColumnHasWater(x, y)) { R = FVector2D(x, y); break; }
 			HW.ImpactPoint = HW.Location = FVector(R.X, R.Y, Pl->SeaZ(R.X, R.Y) - 300.f);
 			FHitResult HP(P, nullptr, A, FVector::UpVector); HP.bBlockingHit = true;
 			TActorIterator<AXeniaRocketPad> PadIt(W); AXeniaRocketPad* Pad = PadIt ? *PadIt : nullptr;
@@ -122,7 +129,10 @@ void AXeniaRespawnTest::Tick(float Dt)
 		if (B)
 		{
 			const FVector OldC = B->Center; const bool bOld = B->bClaimed;
-			const FVector2D R = AXeniaPlanet::RuinXY();
+			FVector2D R(0, 0);
+			for (float y = -200000.f; y <= 200000.f; y += 10000.f)
+				for (float x = -200000.f; x <= 200000.f; x += 10000.f)
+					if (Pl->SeaZ(x, y) - Pl->GroundZ(x, y) > 120.f) { R = FVector2D(x, y); break; }
 			const float Sea = Pl->SeaZ(R.X, R.Y), Bed = Pl->FloorZ(R.X, R.Y);
 			B->Center = FVector(R.X, R.Y, Sea + 150.f);
 			FVector LF, LC, LD; float Y = 0.f;
@@ -146,7 +156,8 @@ void AXeniaRespawnTest::Tick(float Dt)
 		else Check(TEXT("base_actor"), false, TEXT(""));
 		// ---- the Sleeping Bag: place it out in the open
 		{
-			const FVector2D Spots[] = { AXeniaPlanet::PassXY(), FVector2D(-6000, 6000), FVector2D(6000, 6000), FVector2D(6000, -4000), FVector2D(-4000, 9000), FVector2D(9000, 2000) };
+			const FVector Dry0 = Pl->DryLandNear(FVector2D(6000, 6000), 100.f);
+			const FVector2D Spots[] = { FVector2D(Dry0), FVector2D(-6000, 6000), FVector2D(6000, 6000), FVector2D(6000, -4000), FVector2D(-4000, 9000), FVector2D(9000, 2000) };
 			FString Why, Whys; AXeniaBedroll* Bag = nullptr;
 			for (const FVector2D& S : Spots)
 			{
@@ -156,9 +167,17 @@ void AXeniaRespawnTest::Tick(float Dt)
 				Whys += Why + TEXT("; ");
 			}
 			Check(TEXT("bedroll_place"), Bag && P->bHasBedroll && P->SpawnPick == 2 && Sv->Bedrolls.Contains(AXeniaBedroll::KeyOf(P)), FString::Printf(TEXT("at=%s %s"), *BagAt.ToCompactString(), *Whys));
-			FString Why2;
-			Check(TEXT("bedroll_not_at_landing"), !AXeniaBedroll::Place(P, FVector(0, 0, P->GetActorLocation().Z), 0.f, Why2) && AXeniaBedroll::Find(W, AXeniaBedroll::KeyOf(P)) == Bag, Why2);
 			if (!Bag) { Step = 1000; return; }
+			// no safe zone and no landing: a bag goes down anywhere dry, and you only ever have one (a new one moves it)
+			FString Why2; FVector Other;
+			AXeniaBedroll* Moved = GM->GroundAt(FVector2D(0, 0), Other) ? AXeniaBedroll::Place(P, Other, 0.f, Why2) : nullptr;
+			int32 Mine = 0; for (TActorIterator<AXeniaBedroll> It(W); It; ++It) Mine += It->OwnerId == AXeniaBedroll::KeyOf(P);
+			Check(TEXT("bedroll_one_per_player"), Moved && Mine == 1 && AXeniaBedroll::Find(W, AXeniaBedroll::KeyOf(P)) == Moved, FString::Printf(TEXT("moved=%d mine=%d %s"), Moved ? 1 : 0, Mine, *Why2));
+			// and back where we want to wake up
+			FVector Back; GM->GroundAt(FVector2D(BagAt), Back);
+			Bag = AXeniaBedroll::Place(P, Back, 0.f, Why2);
+			if (!Bag) { Check(TEXT("bedroll_replace"), false, Why2); Step = 1000; return; }
+			BagAt = Bag->GetActorLocation();
 		}
 		// die and come back at the bag
 		P->TakeDamage(5000.f, FDamageEvent(), nullptr, nullptr);
@@ -192,7 +211,24 @@ void AXeniaRespawnTest::Tick(float Dt)
 	}
 	case 3:
 		Check(TEXT("bedroll_destroyed"), !AXeniaBedroll::Find(W, AXeniaBedroll::KeyOf(P)) && !Sv->Bedrolls.Contains(AXeniaBedroll::KeyOf(P)) && !P->bHasBedroll, TEXT(""));
+		Step = 4; return;
+	case 4:
+	{
+		// a death bag saved somewhere that is solid rock in this world (the old world's spot, or a spot dug over since)
+		// comes back beside its owner on open ground, contents intact
+		if (AXeniaBag* Old = P->LastBag.Get()) Old->Destroy();
+		P->LastBag.Reset();
+		const FVector Feet = P->GetActorLocation() - FVector(0, 0, P->GetSimpleCollisionHalfHeight());
+		const int32 Ore[4] = { 3, 0, 0, 0 };
+		P->RestoreBag(Ore, TArray<FXeniaGun>(), Feet - FVector(0, 0, 2000.f), 300.f);
+		const AXeniaBag* B = P->LastBag.Get();
+		const AXeniaVoxelField* VF = AXeniaVoxelField::Get(W);
+		const bool bOpen = B && VF && !XeniaMatter::IsSolid(VF->AtWorld(B->GetActorLocation() + FVector(0, 0, 40.f)));
+		Check(TEXT("buried_bag_comes_back_beside_you"), B && bOpen && FVector::Dist(B->GetActorLocation(), Feet) < 300.f && B->Ore[0] == 3,
+			FString::Printf(TEXT("bag=%s feet=%s open=%d ore=%d"), B ? *B->GetActorLocation().ToCompactString() : TEXT("none"), *Feet.ToCompactString(), bOpen ? 1 : 0, B ? B->Ore[0] : -1));
+		if (B) const_cast<AXeniaBag*>(B)->Destroy();
 		Step = 1000; return;
+	}
 	default: Step = 1000; return;
 	}
 }

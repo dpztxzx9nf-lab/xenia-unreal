@@ -51,6 +51,7 @@ public:
 	class AXeniaCharacter* PickTarget(float& OutDist, float MaxDist) const;
 	bool FixUnderground();   // v0.16: climb back out if it fell through the ground
 	float FixT = 0.f; int32 Fixed = 0;
+	bool bAwaitGround = false;   // Step 2: held still (no gravity) until the fine ground under it has streamed in; far ground never holds a pawn
 	void Pounce(class AXeniaCharacter* P, float Dt);           // chase + lunge + bite
 	bool CanSpit(const AActor* T) const { return SpitCd <= 0.f && HasLOS(T); }
 	bool HasLOS(const AActor* T) const;

@@ -13,6 +13,9 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/VolumetricCloudComponent.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -147,6 +150,17 @@ void AXeniaRaidTest::Tick(float Dt)
 			XeniaCaves::ApplyAmbience(W, 0.f, 0.f, 1.f);
 			const float Night = Sun ? Sun->Intensity : -1.f;
 			Check(TEXT("night_is_dark"), XeniaCaves::DarkOf(W) == 1.f && Sun && Night < Day * 0.2f, FString::Printf(TEXT("sun day=%.2f night=%.2f"), Day, Night));
+			// the painted planet and moon are gone: the sky is the engine atmosphere, clouds and fog, and the one light is a moon at night
+			const float MoonElev = Sun ? -Sun->GetComponentRotation().Pitch : -99.f;
+			const float MoonAngle = Sun ? Sun->LightSourceAngle : -1.f;
+			XeniaCaves::ForceDark = 0.f;
+			XeniaCaves::ApplyAmbience(W, 0.f, 0.f, 0.f);
+			const float SunElev = Sun ? -Sun->GetComponentRotation().Pitch : -99.f;
+			Check(TEXT("moon_rises_at_night"), MoonElev > 30.f && MoonAngle > 1.f && SunElev > 8.f && Sun && Sun->LightSourceAngle < 1.f && Sun->Mobility == EComponentMobility::Movable,
+				FString::Printf(TEXT("moon_elev=%.0f moon_angle=%.2f sun_elev=%.0f sun_angle=%.2f"), MoonElev, MoonAngle, SunElev, Sun ? Sun->LightSourceAngle : -1.f));
+			const bool bAtmo = (bool)TActorIterator<ASkyAtmosphere>(W), bCloud = (bool)TActorIterator<AVolumetricCloud>(W), bFog = (bool)TActorIterator<AExponentialHeightFog>(W);
+			Check(TEXT("procedural_sky"), bAtmo && bCloud && bFog && Sun && Sun->IsUsedAsAtmosphereSunLight(),
+				FString::Printf(TEXT("atmosphere=%d clouds=%d fog=%d sun_lights_sky=%d"), bAtmo, bCloud, bFog, Sun && Sun->IsUsedAsAtmosphereSunLight()));
 			XeniaCaves::ForceDark = -1.f;
 			const float Now = XeniaCaves::DarkOf(W);
 			Check(TEXT("day_cycle"), Now >= 0.f && Now <= 1.f && XeniaCaves::DayLength == 2880.f && XeniaCaves::NightLength == 840.f, FString::Printf(TEXT("dark now=%.2f"), Now));
@@ -233,7 +247,7 @@ void AXeniaRaidTest::Tick(float Dt)
 	{
 		AXeniaVault* V = AXeniaVault::Get(W);
 		AXeniaPortal* Po = V ? V->Portal.Get() : nullptr;
-		Check(TEXT("portal_takes_you_home"), Po && Po->Uses == 1 && FVector::Dist2D(P->GetActorLocation(), FVector(300, 0, 0)) < 800.f && XeniaHaul::Peek(P).IsEmpty(), FString::Printf(TEXT("uses=%d at=%s"), Po ? Po->Uses : -1, *P->GetActorLocation().ToCompactString()));
+		Check(TEXT("portal_takes_you_home"), Po && Po->Uses == 1 && FVector::Dist2D(P->GetActorLocation(), AXeniaPortal::HomeFor(P)) < 800.f && XeniaHaul::Peek(P).IsEmpty(), FString::Printf(TEXT("uses=%d at=%s"), Po ? Po->Uses : -1, *P->GetActorLocation().ToCompactString()));
 		// a turret guards a spot outside the safe zone (the flat vault roof); the second player walks into it
 		AXeniaVault* VR = AXeniaVault::Get(W);
 		if (!VR) { Step = 9; return; }

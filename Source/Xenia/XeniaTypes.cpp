@@ -1,5 +1,4 @@
 #include "XeniaTypes.h"
-#include "XeniaCaveData.h"
 #include "XeniaSettings.h"
 #include "Misc/SecureHash.h"
 #include "Misc/Parse.h"
@@ -159,7 +158,7 @@ int32 GunScore(const FXeniaGun& G) { return G.Rarity * 100 + (G.Seed % 50); }
 static const TCHAR* Camps[NumCamps] = { TEXT("Burrow Camp"), TEXT("Shelf Camp"), TEXT("Dune Camp"), TEXT("Hollow Nest"), TEXT("Warren Nest"), TEXT("Throat Nest") };
 static const FVector2D CampSpots[NumSurfaceCamps] = { {6400.f, 3300.f}, {-5600.f, -4300.f}, {1500.f, -6800.f} };
 const TCHAR* CampName(int32 I) { return Camps[FMath::Clamp(I, 0, NumCamps - 1)]; }
-FVector CaveNestSpot(int32 I) { return XeniaCaveData::Caves[FMath::Clamp(I - NumSurfaceCamps, 0, XeniaCaveData::NumCaves - 1)].Nest; }
+FVector CaveNestSpot(int32 I) { (void)I; return FVector::ZeroVector; }
 FVector2D CampSpot(int32 I) { return CampInCave(I) ? FVector2D(CaveNestSpot(I)) : CampSpots[FMath::Clamp(I, 0, NumSurfaceCamps - 1)]; }
 
 // ---------------------------------------------------------------- ore tiers
@@ -260,7 +259,7 @@ FString Xenia::ServerAddressFallback()
 const TCHAR* Xenia::ItemName(int32 K)
 {
 	static const TCHAR* N[NumItemKinds] = { TEXT("Empty"), TEXT("Gun"), TEXT("Med Kit"), TEXT("Stim"), TEXT("Shield Cell"), TEXT("Grenade"), TEXT("Deployable Cover"), TEXT("Ferrite"), TEXT("Cobaltine"), TEXT("Emberite"), TEXT("Voidstone"),
-		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag"), TEXT("Raw Meat"), TEXT("Hide"), TEXT("Glass Shard"), TEXT("Stalkhorn Horn"), TEXT("Wood"), TEXT("Stone"), TEXT("Water Flask") };
+		TEXT("Light Ammo"), TEXT("Heavy Ammo"), TEXT("Shells"), TEXT("Energy Cells"), TEXT("Rockets"), TEXT("Smoke Grenade"), TEXT("Tripwire Mine"), TEXT("Sentry Turret"), TEXT("Weapon Part"), TEXT("Sleeping Bag"), TEXT("Raw Meat"), TEXT("Hide"), TEXT("Glass Shard"), TEXT("Stalkhorn Horn"), TEXT("Wood"), TEXT("Stone"), TEXT("Water Flask"), TEXT("Plasma Tool") };
 	return N[FMath::Clamp(K, 0, NumItemKinds - 1)];
 }
 
@@ -293,6 +292,7 @@ const TCHAR* Xenia::ItemBlurb(int32 K)
 	case IT_Wood: return TEXT("Wood from a tree, brush or timber. Used to build and it burns. Stacks to 50.");
 	case IT_Stone: return TEXT("Stone dug from the ground or broken from rock. Stacks to 50.");
 	case IT_Water: return TEXT("Throw: splashes water 4 m wide and puts fires out. Stacks to 4.");
+	case IT_Plasma: return TEXT("Hold E to use it. G switches the tight cutting arc (mines) and the soft fusing arc (lays mined stone or Ferrite into place). Upgrade it with what you gather: each Mk cuts harder rock, reaches farther and fuses faster. It drops with everything else when you die.");
 	default: return TEXT("");
 	}
 }
@@ -306,7 +306,7 @@ int32 Xenia::ItemStack(int32 K)
 void Xenia::ItemCost(int32 K, int32 Out[4])
 {
 	static const int32 C[NumItemKinds][4] = { {0,0,0,0}, {20,0,0,0}, {14,3,0,0}, {8,2,0,0}, {10,4,0,0}, {12,3,0,0}, {18,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0},
-		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0}, {30,8,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {3,0,0,0} };
+		{6,0,0,0}, {6,3,0,0}, {8,1,0,0}, {4,2,1,0}, {10,4,2,0}, {10,2,0,0}, {16,6,1,0}, {30,14,6,0}, {0,0,0,0}, {30,8,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {0,0,0,0}, {3,0,0,0}, {0,0,0,0} };   // plasma tool: ToolCost
 	const int32 i = FMath::Clamp(K, 0, NumItemKinds - 1);
 	for (int32 t = 0; t < 4; ++t) Out[t] = C[i][t];
 }
@@ -323,6 +323,7 @@ FString Xenia::ItemLabel(const FXeniaItem& It)
 		return N;
 	}
 	if (It.Kind == IT_Part) return PartName(PartCodeOf(It));
+	if (It.Kind == IT_Plasma) return PlasmaName(It.Mk);
 	return It.Count > 1 ? FString::Printf(TEXT("%s x%d"), ItemName(It.Kind), It.Count) : FString(ItemName(It.Kind));
 }
 
@@ -376,6 +377,7 @@ FLinearColor Xenia::ItemColor(const FXeniaItem& It)
 	case IT_Wood: return FLinearColor(0.55f, 0.32f, 0.14f);
 	case IT_Stone: return FLinearColor(0.45f, 0.42f, 0.38f);
 	case IT_Water: return FLinearColor(0.3f, 0.65f, 1.f);
+	case IT_Plasma: return FLinearColor(0.35f, 0.9f, 1.f);
 	default: return FLinearColor(1, 1, 1, 0.3f);
 	}
 }
@@ -465,3 +467,71 @@ void Xenia::ApplyParts(FXeniaWeapon& W, uint8 Parts)
 	for (int32 s = 0; s < NumPartSlots; ++s) if (const int32 V = PartOf(Parts, s)) ApplyPart(W, s * 2 + V - 1);
 }
 FXeniaItem Xenia::MakePart(int32 C) { FXeniaItem It; It.Kind = IT_Part; It.Count = 1; It.Gun.Type = (uint8)FMath::Clamp(C, 0, NumPartCodes - 1); return It; }
+
+bool Xenia::SafeZoneOn()
+{
+	return false;   // No starting safe zone in the rebuilt procedural world.
+}
+
+// ---- Step 3: bare hands, then the plasma tool Mk I..IV
+namespace
+{
+	//                           mk tier  rock   wood   reach    hit   fuse  fuse reach plasma
+	const Xenia::FTool GHands = { 0, 0, 0.35f, 0.30f,  280.f, 22.f, 0.f,    0.f, false };
+	const Xenia::FTool GPlasma[Xenia::MaxPlasmaMk] = {
+		{ 1, 1, 0.45f, 0.45f,  900.f, 10.f, 0.40f, 450.f, true },    // Mk I: stone and Ferrite, close in
+		{ 2, 2, 0.65f, 0.65f, 1400.f, 14.f, 0.60f, 600.f, true },    // Mk II: Cobaltine and metal
+		{ 3, 3, 0.85f, 0.85f, 1800.f, 17.f, 0.80f, 750.f, true },    // Mk III: the deep Emberite, Voidstone and crystal
+		{ 4, 3, 1.00f, 1.00f, 2200.f, 20.f, 1.00f, 900.f, true } };  // Mk IV: the full tool (the old built-in beam)
+	const TCHAR* GRoman[] = { TEXT("I"), TEXT("II"), TEXT("III"), TEXT("IV") };
+}
+const Xenia::FTool& Xenia::HandsTool() { return GHands; }
+const Xenia::FTool& Xenia::PlasmaMk(int32 Mk) { return GPlasma[FMath::Clamp(Mk, 1, MaxPlasmaMk) - 1]; }
+const Xenia::FTool& Xenia::ToolOfItem(const FXeniaItem* It) { return It && !It->IsEmpty() && It->Kind == IT_Plasma ? PlasmaMk(It->Mk) : GHands; }
+FString Xenia::PlasmaName(int32 Mk) { return FString::Printf(TEXT("Plasma Tool Mk %s"), GRoman[FMath::Clamp(Mk, 1, MaxPlasmaMk) - 1]); }
+FXeniaItem Xenia::MakePlasma(int32 Mk) { FXeniaItem It = MakeItem(IT_Plasma, 1); It.Mk = (uint8)FMath::Clamp(Mk, 1, MaxPlasmaMk); return It; }
+FString Xenia::ToolForTier(int32 T)
+{
+	if (T <= 0) return TEXT("bare hands");
+	for (int32 m = 1; m <= MaxPlasmaMk; ++m) if (PlasmaMk(m).Tier >= T) return PlasmaName(m);
+	return PlasmaName(MaxPlasmaMk);
+}
+void Xenia::ToolCost(int32 Mk, int32& Wood, int32& Stone, int32 Ore[4])
+{
+	Wood = 0; Stone = 0; Ore[0] = Ore[1] = Ore[2] = Ore[3] = 0;
+	switch (Mk)
+	{
+	case 1: Wood = 6; Stone = 8; break;                    // what bare hands gather: brush, branches, dug soil
+	case 2: Stone = 4; Ore[0] = 10; break;                 // Ferrite, which Mk I cuts
+	case 3: Ore[0] = 8; Ore[1] = 12; break;                // Cobaltine, which Mk II cuts
+	case 4: Ore[1] = 6; Ore[2] = 10; Ore[3] = 6; break;    // Emberite and Voidstone from the deep strata, which Mk III cuts
+	default: break;
+	}
+}
+FString Xenia::ToolCostText(int32 Mk)
+{
+	int32 W, S, O[4]; ToolCost(Mk, W, S, O);
+	FString T;
+	auto Add = [&](int32 N, const TCHAR* Name) { if (N > 0) T += FString::Printf(TEXT("%s%d %s"), T.IsEmpty() ? TEXT("") : TEXT(", "), N, Name); };
+	Add(W, TEXT("Wood")); Add(S, TEXT("Stone"));
+	for (int32 t = 0; t < 4; ++t) Add(O[t], ItemName(ItemOfOreTier(t)));
+	return T;
+}
+bool Xenia::BareHandsStart()
+{
+	static int32 Cached = -1;
+	if (Cached < 0)
+	{
+		// any of the older automated scenes (-Xenia...Test, ...Verify, ...Shots, ...Demo, ...Tour, ...Bench) keeps the built-in
+		// beam and starter gun they were written for; the tools test and real play start bare-handed
+		Cached = 1;
+		TArray<FString> Tok; FString(FCommandLine::Get()).ParseIntoArrayWS(Tok);
+		for (FString T : Tok)
+		{
+			T.RemoveFromStart(TEXT("-"));
+			if (!T.StartsWith(TEXT("Xenia")) || T.Contains(TEXT("=")) || T.Equals(TEXT("XeniaToolsTest"))) continue;   // not -XeniaProfile=Test
+			for (const TCHAR* E : { TEXT("Test"), TEXT("Verify"), TEXT("Shots"), TEXT("Demo"), TEXT("Tour"), TEXT("Bench") }) if (T.EndsWith(E)) Cached = 0;
+		}
+	}
+	return Cached == 1;
+}

@@ -78,7 +78,7 @@ static AXeniaCreature* NearestSpecies(UWorld* W, EXeniaSpecies S, const FVector&
 	return Best;
 }
 
-static int32 CountKind(const AXeniaCharacter* P, int32 K) { int32 N = 0; for (const FXeniaItem& It : P->Inv) if (It.Kind == K) N += It.Count; return N; }
+static int32 SeaCountKind(const AXeniaCharacter* P, int32 K) { int32 N = 0; for (const FXeniaItem& It : P->Inv) if (It.Kind == K) N += It.Count; return N; }
 
 void AXeniaSeaLifeTest::Tick(float Dt)
 {
@@ -182,7 +182,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		FString Per; bool bEvery = true;
 		for (int32 s = 0; s < (int32)EXeniaSpecies::Num; ++s) { const int32 N = AXeniaWildlife::CountAlive(W, s); bEvery &= N > 0; Per += FString::Printf(TEXT("%s=%d "), XeniaWild::Name((EXeniaSpecies)s), N); }
 		Check(TEXT("every_species_alive"), bEvery, Per);
-		int32 Sea17 = 0, Wet = 0, AtSurface = 0, InZone = 0, Jaws = 0, Rays = 0, Fins = 0;
+		int32 Sea17 = 0, Wet = 0, AtSurface = 0, Jaws = 0, Rays = 0, Fins = 0;
 		for (TActorIterator<AXeniaCreature> It(W); It; ++It)
 		{
 			if (!It->IsSea()) continue;
@@ -192,10 +192,9 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 			{ FHitResult GH; FCollisionQueryParams Q(TEXT("V17Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, FVector(L.X, L.Y, Sea(L) + 90.f), FVector(L.X, L.Y, Sea(L) - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z; }
 			Wet += Pl->WaterDepthAt(FVector(L.X, L.Y, Floor)) > 100.f;
 			AtSurface += FMath::Abs(L.Z - Sea(L)) < 40.f;
-			InZone += Xenia::InSafeZone(L);
 			Jaws += It->Species == EXeniaSpecies::Reefjaw; Rays += It->Species == EXeniaSpecies::Lanternray; Fins += It->Species == EXeniaSpecies::Glintfin;
 		}
-		Check(TEXT("sea_creatures_in_deep_water"), Sea17 >= 20 && Wet == Sea17 && AtSurface == Sea17 && InZone == 0, FString::Printf(TEXT("sea=%d wet=%d at_surface=%d in_safe_zone=%d fins=%d rays=%d jaws=%d"), Sea17, Wet, AtSurface, InZone, Fins, Rays, Jaws));
+		Check(TEXT("sea_creatures_in_deep_water"), Sea17 >= 20 && Wet == Sea17 && AtSurface == Sea17, FString::Printf(TEXT("sea=%d wet=%d at_surface=%d fins=%d rays=%d jaws=%d"), Sea17, Wet, AtSurface, Fins, Rays, Jaws));
 		Check(TEXT("a_school_a_ray_a_shark"), Fins >= 8 && Rays >= 2 && Jaws >= 2, FString::Printf(TEXT("fins=%d rays=%d jaws=%d"), Fins, Rays, Jaws));
 		// a school to scare: swim up to the nearest Glintfin
 		AXeniaCreature* G = NearestSpecies(W, EXeniaSpecies::Glintfin, FVector(0.f, -11000.f, 0.f));
@@ -230,7 +229,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		B->StopDead();
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);
-		MeatBefore = CountKind(P, Xenia::IT_Meat);
+		MeatBefore = SeaCountKind(P, Xenia::IT_Meat);
 		if (PC) PC->SetControlRotation((G->GetActorLocation() - P->GetActorLocation()).Rotation());
 		Check(TEXT("boarded_next_to_catch"), P->Vehicle == B, FString::Printf(TEXT("vehicle=%d dist_to_catch=%.0f"), P->Vehicle == B, FVector::Dist2D(P->GetActorLocation(), G->GetActorLocation())));
 		Step = 3; Wait = 0.9f; return;
@@ -241,7 +240,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		if (!G) { Step = 1000; return; }
 		Check(TEXT("harvest_prompt_from_boat"), P->FocusType == 104 && P->UsePrompt().Contains(TEXT("HARVEST THE GLINTFIN")), FString::Printf(TEXT("focus=%d prompt='%s'"), P->FocusType, *P->UsePrompt()));
 		P->TryUse();
-		Check(TEXT("harvest_from_boat_gives_meat"), G->bHarvested && CountKind(P, Xenia::IT_Meat) == MeatBefore + 1 && P->Vehicle != nullptr, FString::Printf(TEXT("harvested=%d meat=%d->%d still_aboard=%d"), G->bHarvested, MeatBefore, CountKind(P, Xenia::IT_Meat), P->Vehicle != nullptr));
+		Check(TEXT("harvest_from_boat_gives_meat"), G->bHarvested && SeaCountKind(P, Xenia::IT_Meat) == MeatBefore + 1 && P->Vehicle != nullptr, FString::Printf(TEXT("harvested=%d meat=%d->%d still_aboard=%d"), G->bHarvested, MeatBefore, SeaCountKind(P, Xenia::IT_Meat), P->Vehicle != nullptr));
 		P->ServerBuggyUse_Implementation(nullptr);
 		Step = 4; Wait = 0.5f; return;
 	}
@@ -260,9 +259,9 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		AXeniaCreature* R = Fish.Get();
 		Check(TEXT("lanternray_flees"), R && (R->State == AXeniaCreature::S_Flee || R->State == AXeniaCreature::S_Alert) && FVector::Dist2D(R->GetActorLocation(), FishAt) > 250.f, FString::Printf(TEXT("state=%d moved=%.0f"), R ? (int32)R->State : -1, R ? FVector::Dist2D(R->GetActorLocation(), FishAt) : -1.f));
 		if (R) UGameplayStatics::ApplyDamage(R, 999.f, PC, P, nullptr);
-		const int32 Shards = CountKind(P, Xenia::IT_Shard);
+		const int32 Shards = SeaCountKind(P, Xenia::IT_Shard);
 		if (R) { P->TeleportTo(R->GetActorLocation() + FVector(200.f, 0, 100.f), FRotator::ZeroRotator, false, true); R->Harvest(P); }
-		Check(TEXT("lanternray_loot"), R && R->bHarvested && CountKind(P, Xenia::IT_Shard) >= Shards + 3, FString::Printf(TEXT("shards=%d->%d"), Shards, CountKind(P, Xenia::IT_Shard)));
+		Check(TEXT("lanternray_loot"), R && R->bHarvested && SeaCountKind(P, Xenia::IT_Shard) >= Shards + 3, FString::Printf(TEXT("shards=%d->%d"), Shards, SeaCountKind(P, Xenia::IT_Shard)));
 		Step = 6; Wait = 0.3f; return;
 	}
 
@@ -279,7 +278,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		P->Health = P->MaxHealth; P->Shield = 0.f; HpBefore = P->Health;
 		P->TeleportTo(B->GetActorLocation() - B->GetActorRightVector() * 250.f + FVector(0, 0, 80.f), FRotator::ZeroRotator, false, true);
 		P->ServerBuggyUse_Implementation(B);
-		Check(TEXT("shark_far_from_safe_zone"), !Xenia::InSafeZone(J->GetActorLocation()) && !Xenia::InSafeZone(P->GetActorLocation()) && P->Vehicle == B, FString::Printf(TEXT("shark=%s boat_dist=%.0f"), *J->GetActorLocation().ToCompactString(), FVector::Dist2D(J->GetActorLocation(), B->GetActorLocation())));
+		Check(TEXT("shark_and_boat_ready"), J && P->Vehicle == B, FString::Printf(TEXT("shark=%s boat_dist=%.0f"), *J->GetActorLocation().ToCompactString(), FVector::Dist2D(J->GetActorLocation(), B->GetActorLocation())));
 		Step = 7; Wait = 4.2f; return;
 	}
 	if (Step == 7)
@@ -289,7 +288,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		Check(TEXT("shark_bites_driver"), J && J->Bites > 0 && P->Health < HpBefore && P->Health > 0.f, FString::Printf(TEXT("hp=%.0f/%.0f bites=%d dist=%.0f"), P->Health, HpBefore, J ? J->Bites : -1, J ? FVector::Dist2D(J->GetActorLocation(), P->GetActorLocation()) : -1.f));
 		if (J) UGameplayStatics::ApplyDamage(J, 9999.f, PC, P, nullptr);
 		Check(TEXT("shark_can_be_killed"), J && J->bDead, TEXT(""));
-		if (J) { const int32 Hide = CountKind(P, Xenia::IT_Hide); J->Harvest(P); Check(TEXT("shark_loot"), J->bHarvested && CountKind(P, Xenia::IT_Hide) >= Hide + 3, FString::Printf(TEXT("hide=%d->%d"), Hide, CountKind(P, Xenia::IT_Hide))); }
+		if (J) { const int32 Hide = SeaCountKind(P, Xenia::IT_Hide); J->Harvest(P); Check(TEXT("shark_loot"), J->bHarvested && SeaCountKind(P, Xenia::IT_Hide) >= Hide + 3, FString::Printf(TEXT("hide=%d->%d"), Hide, SeaCountKind(P, Xenia::IT_Hide))); }
 		P->ServerBuggyUse_Implementation(nullptr);
 		Step = 8; Wait = 0.5f; return;
 	}
@@ -334,7 +333,7 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 		Check(TEXT("darts_moored_at_sea"), Darts >= 3 && Wet == Darts, FString::Printf(TEXT("darts=%d at_sea=%d"), Darts, Wet));
 		P->ServerBuggyUse_Implementation(nullptr);
 		FVector O;
-		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(0.f, -12000.f), 250.f, 8000.f, O)) { Check(TEXT("speed_race_setup"), false, TEXT("no water")); Step = 1000; return; }
+		if (!AXeniaBuggy::WaterSpotNear(W, FVector2D(D->GetActorLocation()), 250.f, 8000.f, O)) { Check(TEXT("speed_race_setup"), false, TEXT("no water")); Step = 1000; return; }
 		float By = 0.f, Br = -1.f; for (int32 k = 0; k < 12; ++k) { const float R = WaterRun(W, Pl, O, k * 30.f, 20000.f); if (R > Br) { Br = R; By = k * 30.f; } }
 		AXeniaBuggy* S = Nearest(W, 1, O);
 		if (!S) { Step = 1000; return; }

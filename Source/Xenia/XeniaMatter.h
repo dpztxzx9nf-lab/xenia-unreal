@@ -47,4 +47,7 @@ namespace XeniaMatter
 	XENIA_API inline int32 HP(uint8 M) { return Info(M).HP; }
 	XENIA_API inline FLinearColor Color(uint8 M) { return Info(M).Color; }
 	XENIA_API uint8 FromObjectKind(uint8 Kind);   // XeniaObj::EKind -> material
+	// Step 3: the tool tier (Xenia::FTool::Tier) it takes to break: soil, sand, brush and wood by hand; stone and Ferrite with a
+	// Plasma Tool Mk I; Cobaltine and metal with Mk II; Emberite, Voidstone and crystal (the deep strata) with Mk III.
+	XENIA_API int32 ToolTier(uint8 M);
 }

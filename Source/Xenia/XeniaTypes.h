@@ -70,6 +70,7 @@ struct FXeniaItem
 	UPROPERTY() uint8 Attach = 0;    // Xenia::EAttach, fitted at a Gear Bench
 	UPROPERTY() uint8 Parts = 0;     // v0.11 weapon parts on a gun: 2 bits per slot (barrel, sight, mag, core), 0 = none, 1 or 2 = variant
 	UPROPERTY() int32 Uid = 0;       // server-issued id (item log, dupe rollback)
+	UPROPERTY() uint8 Mk = 0;        // Step 3: plasma tool level 1..4 (0 on a plasma tool reads as Mk I)
 	bool IsEmpty() const { return Kind == 0 || Count <= 0; }
 };
 
@@ -94,6 +95,7 @@ struct FXeniaLedger
 	UPROPERTY() int64 LastSeenUnix = 0;
 	// v0.8 real items
 	UPROPERTY() bool bItemsInit = false;           // got the one-time starter kit
+	UPROPERTY() bool bToolsInit = false;           // Step 3: the old built-in beam became a Plasma Tool item (once)
 	UPROPERTY() TArray<FXeniaItem> Inv;            // [0..5] hotbar, then the backpack. Nothing is insured; death drops everything carried.
 	UPROPERTY() TArray<FXeniaItem> Stash;          // the Storage Crate at base
 	UPROPERTY() TArray<FXeniaItem> Blueprint;      // saved loadout (hotbar template) the Gear Bench restocks
@@ -172,7 +174,7 @@ struct FXeniaRegion
 
 namespace Xenia
 {
-	constexpr const TCHAR* Version = TEXT("0.25");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
+	constexpr const TCHAR* Version = TEXT("0.26.0");   // keep in step with ProjectVersion in Config/DefaultGame.ini (mismatched builds can't join)
 	constexpr int32 NumWeapons = 6;
 	// v0.10 ammo: physical item types carried in the ammo pouch (drops on death, lootable, craftable)
 	enum EAmmo : uint8 { AM_Light, AM_Heavy, AM_Shells, AM_Cells, AM_Rockets, NumAmmo };
@@ -193,7 +195,10 @@ namespace Xenia
 	constexpr float MapHalf = 14000.f;   // map covers -MapHalf..MapHalf in X and Y
 	// ---- open PvP (v0.7): players can hurt each other anywhere except the safe zone around the landing site
 	constexpr float SafeZoneRadius = 5000.f;   // v0.23: 50 m around the world spawn (0, 0): the buggies and the first walk are safe (camps start ~70 m out)
-	inline bool InSafeZone(const FVector& P) { return FVector2D(P.X, P.Y).SizeSquared() < SafeZoneRadius * SafeZoneRadius; }
+	// v0.25.1: the live world has no starting safe zone (Brock: a protected bubble at the start isn't real). The automated
+	// test scenes still stage their fights around the old landing bubble, so it stays on only for them.
+	XENIA_API bool SafeZoneOn();
+	inline bool InSafeZone(const FVector& P) { return SafeZoneOn() && FVector2D(P.X, P.Y).SizeSquared() < SafeZoneRadius * SafeZoneRadius; }
 
 	XENIA_API const FXeniaWeapon& Weapon(int32 I);
 	// ---- ammo and tools (v0.6)
@@ -218,12 +223,13 @@ namespace Xenia
 	XENIA_API FString ModeName(EXeniaMode M);
 
 	// ---- v0.8 real items (hotbar + backpack, stash in the base's Storage Crate)
-	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, IT_Wood, IT_Stone, IT_Water, NumItemKinds };   // wood/stone/water appended so older saves keep their numbers
+	enum EItem : uint8 { IT_None, IT_Gun, IT_MedKit, IT_Stim, IT_Shield, IT_Grenade, IT_Cover, IT_Ferrite, IT_Cobaltine, IT_Emberite, IT_Voidstone, IT_AmmoLight, IT_AmmoHeavy, IT_AmmoShells, IT_AmmoCells, IT_AmmoRockets, IT_Smoke, IT_Mine, IT_Turret, IT_Part, IT_Bedroll, IT_Meat, IT_Hide, IT_Shard, IT_Horn, IT_Wood, IT_Stone, IT_Water, IT_Plasma, NumItemKinds };   // new kinds are appended so older saves keep their numbers
 	inline bool IsAmmoItem(int32 K) { return K >= IT_AmmoLight && K <= IT_AmmoRockets; }
 	inline int32 AmmoOfItem(int32 K) { return IsAmmoItem(K) ? K - IT_AmmoLight : -1; }
 	inline int32 ItemOfAmmo(int32 A) { return IT_AmmoLight + FMath::Clamp(A, 0, (int32)NumAmmo - 1); }
 	inline bool IsWildItem(int32 K) { return K >= IT_Meat && K <= IT_Horn; }
-	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && K != IT_Part && K != IT_Wood && K != IT_Stone && !(K >= IT_Ferrite && K <= IT_Voidstone) && !IsWildItem(K); }
+	inline bool IsToolItem(int32 K) { return K == IT_Plasma; }   // Step 3: the one tool is the plasma tool (bare hands before it)
+	inline bool IsCraftableItem(int32 K) { return K >= IT_MedKit && K < NumItemKinds && !IsToolItem(K) && K != IT_Part && K != IT_Wood && K != IT_Stone && !(K >= IT_Ferrite && K <= IT_Voidstone) && !IsWildItem(K); }
 	// v0.15: hides, shards and horns are trade goods: they bank at your plot (and ride a rocket) as ore
 	inline int32 WildBankTier(int32 K) { return K == IT_Hide ? 0 : (K == IT_Shard ? 1 : (K == IT_Horn ? 2 : -1)); }
 	inline int32 WildBankMult(int32 K) { return K == IT_Hide ? 3 : 2; }
@@ -245,6 +251,37 @@ namespace Xenia
 	constexpr float ProtectSeconds = 3600.f;  // new players: first hour of play
 	constexpr float MaxShield = 50.f;
 	XENIA_API const TCHAR* ItemName(int32 Kind);
+	// ---- Step 3: bare hands first, then the plasma tool, one item that you make weak (Mk I) and upgrade with what you
+	// gather (Mk II-IV). It keeps its two arcs (G switches): the cutting arc mines, the fusing arc builds. Each level cuts
+	// harder matter (so deeper ore), reaches farther and makes both arcs stronger. The level lives on the item (FXeniaItem::Mk),
+	// so a dropped tool keeps it.
+	constexpr int32 MaxPlasmaMk = 4;
+	struct FTool
+	{
+		int32 Mk;          // plasma level 1..4, 0 = bare hands
+		int32 Tier;        // the hardest matter it breaks (XeniaMatter::ToolTier)
+		float Rock;        // x the cutting rate on rock, soil and ore
+		float Wood;        // x on wood, brush and plants
+		float Reach;       // cutting reach, cm (bare hands: from your head)
+		float Hit;         // damage per second to people and creatures
+		float Fuse;        // x the fusing arc's rate (cells laid per second)
+		float FuseReach;   // fusing arc reach, cm
+		bool bPlasma;      // a plasma tool (beam and both arcs)
+	};
+	XENIA_API const FTool& HandsTool();
+	XENIA_API const FTool& PlasmaMk(int32 Mk);            // clamped to 1..MaxPlasmaMk
+	XENIA_API const FTool& ToolOfItem(const FXeniaItem* It);   // nothing or a non-tool in hand is bare hands
+	inline const FTool& PlasmaTool() { return PlasmaMk(MaxPlasmaMk); }   // bots, solo and the older test scenes
+	XENIA_API FString PlasmaName(int32 Mk);                // "Plasma Tool Mk II"
+	XENIA_API FXeniaItem MakePlasma(int32 Mk);
+	// cost to make Mk I (Mk = 1) or to upgrade Mk-1 to Mk: wood, stone and ore (Ferrite..Voidstone)
+	XENIA_API void ToolCost(int32 Mk, int32& Wood, int32& Stone, int32 Ore[4]);
+	inline bool ToolNeedsBench(int32 Mk) { return Mk >= 3; }   // Mk I and II by hand anywhere; III and IV at a Workbench
+	XENIA_API FString ToolCostText(int32 Mk);
+	XENIA_API FString ToolForTier(int32 Tier);   // what it takes to break matter of this tier
+	// true in the real game: everyone starts with bare hands. The older automated test scenes were written around the
+	// built-in mining beam and a starter gun, so they keep those (like the old landing safe zone was kept for them).
+	XENIA_API bool BareHandsStart();
 	XENIA_API const TCHAR* ItemBlurb(int32 Kind);
 	XENIA_API int32 ItemStack(int32 Kind);
 	XENIA_API void ItemCost(int32 Kind, int32 Out[4]);

@@ -8,3 +8,5 @@ Saved/
 *.VC.db
 *.opensdf
 *.sdf
+Packaged/
+__pycache__/

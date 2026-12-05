@@ -91,6 +91,7 @@ public:
 	bool Damage(UInstancedStaticMeshComponent* C, int32 Index, float Amount, AXeniaCharacter* By, bool bTool, const FVector& At, const FVector& Normal);
 	int32 Radial(const FVector& At, float Radius, float Amount, AXeniaCharacter* By);
 	FString Describe(UInstancedStaticMeshComponent* C, int32 Index) const;
+	int32 KindOf(const UInstancedStaticMeshComponent* C) const;   // XeniaObj::EKind, or -1 when it is not a world object
 	void OnDelta(const FXeniaObjDelta& D, bool bRemoved);   // replication callback (clients)
 
 	// test and debug

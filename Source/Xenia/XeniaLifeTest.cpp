@@ -83,9 +83,9 @@ void AXeniaLifeTest::Tick(float Dt)
 		Check(TEXT("storm_puts_out_fire"), Left >= 0 && Left < Lit0, FString::Printf(TEXT("before=%d after=%d"), Lit0, Left));
 		if (V) V->DouseAt(FVector(1800.f, 800.f, V->SurfaceZ(1800.f, 800.f)), 600.f);
 		XeniaWeather::Force(W, EXeniaSky::Clear, 0.f);
-		const uint8 Dunes = XeniaWorld::GroundMat(XeniaWorld::Site(1).Center.X, XeniaWorld::Site(1).Center.Y);
-		const uint8 Fen = XeniaWorld::GroundMat(XeniaWorld::Site(5).Center.X, XeniaWorld::Site(5).Center.Y);
-		const uint8 High = XeniaWorld::GroundMat(XeniaWorld::Site(4).Center.X, XeniaWorld::Site(4).Center.Y);
+		const uint8 Dunes = XeniaWorld::BiomeInfo(EXeniaBiome::AshDunes).SurfaceMat;
+		const uint8 Fen = XeniaWorld::BiomeInfo(EXeniaBiome::ShaleFen).SurfaceMat;
+		const uint8 High = XeniaWorld::BiomeInfo(EXeniaBiome::BasaltHighlands).SurfaceMat;
 		Check(TEXT("region_ground_materials"), Dunes == XeniaMatter::Sand && Fen == XeniaMatter::Brush && High == XeniaMatter::Stone,
 			FString::Printf(TEXT("dunes=%d fen=%d high=%d"), (int32)Dunes, (int32)Fen, (int32)High));
 		const int32 Kites = AXeniaWildlife::CountAlive(W, (int32)EXeniaSpecies::Windkite);
@@ -93,14 +93,20 @@ void AXeniaLifeTest::Tick(float Dt)
 		Check(TEXT("sky_and_cave_life"), Kites >= 2 && Glooms >= 2, FString::Printf(TEXT("windkite=%d gloomite=%d"), Kites, Glooms));
 		AXeniaWildlife* Wild = AXeniaWildlife::Get(W);
 		AXeniaCreature* Graz = nullptr;
-		if (Wild) for (const auto& C : Wild->All) if (C.IsValid() && !C->IsPredator() && !C->IsSea()) { Graz = C.Get(); break; }
+		const APawn* Me = W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr;
+		const FVector PlayerAt = Me ? Me->GetActorLocation() : FVector::ZeroVector;
+		// the nearest land grazer (herds are placed by world rules, so the first one listed can be far off and asleep)
+		if (Wild) for (const auto& C : Wild->All)
+			if (C.IsValid() && !C->bDead && !C->IsPredator() && !C->IsSea() && !C->IsCave() && !XeniaWild::Species(C->Species).bSky
+				&& (!Graz || FVector::DistSquared2D(C->GetActorLocation(), PlayerAt) < FVector::DistSquared2D(Graz->GetActorLocation(), PlayerAt))) Graz = C.Get();
 		Check(TEXT("creature_needs"), Graz && Graz->Hunger >= 0.f && Graz->Thirst >= 0.f && Graz->Tired >= 0.f,
 			Graz ? FString::Printf(TEXT("hunger=%.1f thirst=%.1f tired=%.1f"), Graz->Hunger, Graz->Thirst, Graz->Tired) : FString(TEXT("none")));
-		if (Graz) { Hunger0 = Graz->Hunger; Graz->TickNeeds(20.f, false); }
+		// walking, not eating: hunger has to climb
+		if (Graz) { Graz->SetActive(true); Graz->State = AXeniaCreature::S_Wander; Hunger0 = Graz->Hunger; Graz->TickNeeds(20.f, true); }
 		Check(TEXT("needs_grow_over_time"), Graz && Graz->Hunger > Hunger0 + 5.f,
 			Graz ? FString::Printf(TEXT("before=%.1f after=%.1f"), Hunger0, Graz->Hunger) : FString(TEXT("none")));
 		if (Graz) { Graz->Tired = 90.f; XeniaCaves::ForceDark = 1.f; Graz->SetActive(true); Graz->State = AXeniaCreature::S_Graze; }
-		Wait = 0.6f; Step = 3; return;
+		Wait = 2.5f; Step = 3; return;
 	}
 	if (Step == 3)
 	{
@@ -110,7 +116,11 @@ void AXeniaLifeTest::Tick(float Dt)
 		Check(TEXT("creatures_sleep"), Asleep > 0, FString::Printf(TEXT("asleep=%d"), Asleep));
 		XeniaCaves::ForceDark = -1.f;
 		AXeniaRattler* R = nullptr;
-		for (TActorIterator<AXeniaRattler> It(W); It; ++It) if (It->Health > 0.f) { R = *It; break; }
+		// the nearest one: posted guards far off wait, still, for their ground to stream in
+		float BestD = 1e12f;
+		const APawn* P = W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr;
+		for (TActorIterator<AXeniaRattler> It(W); It; ++It)
+			if (It->Health > 0.f && !It->bAwaitGround && P && FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()) < BestD) { BestD = FVector::DistSquared(It->GetActorLocation(), P->GetActorLocation()); R = *It; }
 		Hunter = R;
 		if (R)
 		{

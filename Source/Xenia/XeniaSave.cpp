@@ -17,6 +17,15 @@ static const FString& SlotName()
 		S = FParse::Value(FCommandLine::Get(), TEXT("XeniaProfile="), P) && !P.IsEmpty() ? TEXT("XeniaProfile_") + P : TEXT("XeniaProfile");
 		// the always-on server keeps the world (base, plots, every player's ledger) in its own slot
 		if (Xenia::IsServerProcess() && P.IsEmpty()) S = TEXT("XeniaWorld");
+		// tests that claim a plot or dig where plots may be get their own slot, wiped at start, so they never inherit a claim
+		// (and its no-dig zone) from an earlier run
+		const TCHAR* Own = FParse::Param(FCommandLine::Get(), TEXT("XeniaWorkshopTest")) ? TEXT("_Workshop") : (FParse::Param(FCommandLine::Get(), TEXT("XeniaToolsTest")) ? TEXT("_Tools") : nullptr);
+		if (S.StartsWith(TEXT("XeniaProfile_Test")) && Own)
+		{
+			S += Own;
+			const FString File = FPaths::ProjectSavedDir() / TEXT("SaveGames") / S;
+			for (const TCHAR* Ext : { TEXT(".sav"), TEXT(".sav.bak"), TEXT(".sav.tmp") }) IFileManager::Get().Delete(*(File + Ext), false, true, true);
+		}
 	}
 	return S;
 }
@@ -71,6 +80,20 @@ UXeniaSave* UXeniaSave::Get()
 		{
 			Cached->bTampered = true; Cached->Seal = TEXT("TAMPERED");
 			UE_LOG(LogTemp, Warning, TEXT("XeniaSave: profile failed its integrity check (%s); co-op hosts will not trust its stockpile or loot"), *SlotName());
+		}
+		// a new generated world: voxel edits, damaged objects, sleeping bags and the base plot were made on old terrain
+		if (Cached->WorldVersion < UXeniaSave::CurrentWorldVersion)
+		{
+			const bool bHad = Cached->VoxelWorld.Seed != 0 || Cached->VoxelWorld.Edits.Num() > 0 || Cached->VoxelWorld.Areas.Num() > 0
+				|| Cached->WorldObjects.Num() > 0 || Cached->Bedrolls.Num() > 0 || Cached->Base.bClaimed || Cached->Base.Pieces.Num() > 0;
+			Cached->VoxelWorld = FXeniaVoxelSave();
+			Cached->WorldObjects.Reset();
+			Cached->Bedrolls.Reset();
+			Cached->Base = FXeniaBaseSave();
+			if (Cached->BagLeft > 0.f) Cached->bBagFromOldWorld = true;   // its spot means nothing in the new world
+			Cached->WorldVersion = UXeniaSave::CurrentWorldVersion;
+			Cached->bWorldReset = bHad;
+			if (bHad) UE_LOG(LogTemp, Warning, TEXT("XeniaSave: world-tied data from an older world dropped (%s); accounts and items kept"), *SlotName());
 		}
 	}
 	return Cached;

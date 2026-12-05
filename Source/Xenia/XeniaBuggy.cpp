@@ -9,6 +9,7 @@
 #include "XeniaFX.h"
 #include "XeniaSynth.h"
 #include "XeniaPhysics.h"
+#include "XeniaVoxels.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -60,6 +61,108 @@ namespace
 }
 
 float AXeniaBuggy::TestThrottle = 0.f;
+int32 AXeniaBuggy::NumBuggies = 0;
+int32 AXeniaBuggy::NumSkiffs = 0;
+int32 AXeniaBuggy::NumDarts = 0;
+
+void AXeniaBuggy::SpawnWorldVehicles(UWorld* W)
+{
+	const AXeniaPlanet* Pl = AXeniaPlanet::Get(W);
+	if (!W || !Pl || W->GetNetMode() == NM_Client) return;
+	NumBuggies = NumSkiffs = NumDarts = 0;
+	FRandomStream R(XeniaWorld::GetSeed() ^ 0x0B0661E5);
+	TArray<FVector> Placed;
+	auto FarFromOthers = [&](const FVector2D& XY, float Gap) { for (const FVector& P : Placed) if (FVector2D::Distance(FVector2D(P), XY) < Gap) return false; return true; };
+	auto Spawn = [&](uint8 Craft, const FVector& At, float Yaw)
+	{
+		const FTransform T(FRotator(0.f, Yaw, 0.f), At);
+		AXeniaBuggy* B = W->SpawnActorDeferred<AXeniaBuggy>(AXeniaBuggy::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!B) return false;
+		B->Craft = Craft; B->Paint = (uint8)R.RandRange(0, 3); B->bAwaitGround = true;
+		UGameplayStatics::FinishSpawningActor(B, T);
+		Placed.Add(At);
+		return true;
+	};
+	auto RandXY = [&](float MinFrac)
+	{
+		const float A = R.FRandRange(0.f, 2.f * PI), Rad = FMath::Sqrt(R.FRandRange(MinFrac, 0.9f)) * XeniaWorld::WorldHalf;
+		return FVector2D(FMath::Cos(A) * Rad, FMath::Sin(A) * Rad);
+	};
+	// Dune Buggies: open country you could actually drive (dunes, flats, steppe, badlands), dry and nearly level for a buggy length round it
+	for (int32 Try = 0; Try < 900 && NumBuggies < 16; ++Try)
+	{
+		const FVector2D XY = RandXY(0.004f);
+		const EXeniaBiome Bi = XeniaWorld::BiomeAt(XY.X, XY.Y);
+		if (Bi != EXeniaBiome::AshDunes && Bi != EXeniaBiome::SaltFlats && Bi != EXeniaBiome::EmberSteppe && Bi != EXeniaBiome::RustBadlands) continue;
+		const float Z0 = Pl->GroundZ(XY.X, XY.Y);
+		if (Z0 < Pl->SeaZ(XY.X, XY.Y) + 150.f || !FarFromOthers(XY, 6000.f)) continue;
+		float MaxD = 0.f;
+		for (int32 d = 0; d < 8 && MaxD < 140.f; ++d)
+		{
+			const FVector2D Q = XY + FVector2D(FMath::Cos(d * PI / 4.f), FMath::Sin(d * PI / 4.f)) * 700.f;
+			if (Pl->ColumnHasWater(Q.X, Q.Y)) { MaxD = 1e9f; break; }
+			MaxD = FMath::Max(MaxD, FMath::Abs(Pl->GroundZ(Q.X, Q.Y) - Z0));
+		}
+		if (MaxD >= 140.f) continue;
+		if (Spawn(0, FVector(XY, Z0 + RideH), R.FRandRange(0.f, 360.f))) ++NumBuggies;
+	}
+	// Sea Skiffs: moored in water deep enough to float, with a real beach a short swim away
+	auto DeepHere = [&](const FVector2D& Q, float Min) { return Pl->WaterDepthAt(FVector(Q.X, Q.Y, Pl->GroundZ(Q.X, Q.Y))) > Min; };
+	for (int32 Try = 0; Try < 4000 && NumSkiffs < 8; ++Try)
+	{
+		const FVector2D XY = RandXY(0.004f);
+		if (!DeepHere(XY, 220.f) || !FarFromOthers(XY, 9000.f)) continue;   // real water here...
+		FVector2D Beach; bool bBeach = false;
+		for (float Rr = 1500.f; Rr <= 3000.f && !bBeach; Rr += 500.f)
+			for (int32 d = 0; d < 12 && !bBeach; ++d)
+			{
+				const FVector2D Q = XY + FVector2D(FMath::Cos(d * PI / 6.f), FMath::Sin(d * PI / 6.f)) * Rr;
+				if (Pl->GroundZ(Q.X, Q.Y) > Pl->SeaZ(Q.X, Q.Y) + 60.f) { Beach = Q; bBeach = true; }   // ...and dry land a short swim off
+			}
+		if (!bBeach) continue;
+		FVector At;
+		if (!WaterSpotNear(W, XY, 160.f, 800.f, At)) continue;
+		bool bDeep = DeepHere(FVector2D(At), 160.f);
+		const float Bed = Pl->GroundZ(At.X, At.Y);
+		for (int32 j = 0; j < 4 && bDeep; ++j)   // the whole hull floats, over a gentle seabed (not the lip of a drop-off)
+		{
+			const FVector2D Q = FVector2D(At) + FVector2D(FRotator(0, j * 90.f, 0).Vector()) * 280.f;
+			bDeep = DeepHere(Q, 120.f) && FMath::Abs(Pl->GroundZ(Q.X, Q.Y) - Bed) < 90.f;
+		}
+		// and a seabed the far, coarse view of the land agrees with (not a ledge the distant ground mesh smooths away)
+		if (bDeep && FMath::Abs(Pl->LandZ(At.X, At.Y) - Bed) > 150.f) bDeep = false;
+		if (!bDeep) continue;
+		const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(At.Y - Beach.Y, At.X - Beach.X));   // bow out to sea
+		if (Spawn(1, At + FVector(0, 0, 22.f), Yaw)) ++NumSkiffs;
+	}
+	// Sea Darts: out on open, deep water
+	for (int32 Try = 0; Try < 600 && NumDarts < 5; ++Try)
+	{
+		const FVector2D XY = RandXY(0.02f);
+		if (Pl->SeaZ(XY.X, XY.Y) - Pl->GroundZ(XY.X, XY.Y) < 500.f || !FarFromOthers(XY, 20000.f)) continue;
+		FVector At;
+		if (!WaterSpotNear(W, XY, 250.f, 1200.f, At)) continue;
+		if (Spawn(2, At + FVector(0, 0, 22.f), R.FRandRange(0.f, 360.f))) ++NumDarts;
+	}
+	UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaVehicles rule-placed buggies=%d skiffs=%d darts=%d"), NumBuggies, NumSkiffs, NumDarts);
+}
+
+bool AXeniaBuggy::GroundReady() const
+{
+	const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld());
+	return !V || !V->IsReady() || !V->ContainsXY(GetActorLocation().X, GetActorLocation().Y) || V->ColumnLoadedAt(GetActorLocation());
+}
+
+void AXeniaBuggy::PollGround()
+{
+	if (bAwaitGround && !Driver && !GroundReady()) return;
+	GetWorldTimerManager().ClearTimer(GroundPoll);
+	if (!bAwaitGround) return;   // a driver already took it
+	bAwaitGround = false;        // the land has streamed in: sit down on it and let physics have the body (it sleeps once settled)
+	SettleOnGround();
+	Anchor = GetActorLocation(); LastServerLoc = Anchor;
+	SetActorTickEnabled(true);
+}
 
 AXeniaBuggy::AXeniaBuggy()
 {
@@ -98,6 +201,11 @@ void AXeniaBuggy::BeginPlay()
 	Box->OnComponentHit.AddDynamic(this, &AXeniaBuggy::OnBoxHit);
 	Box->OnComponentWake.AddDynamic(this, &AXeniaBuggy::OnBoxWake);
 	SetupBody(ShouldSimulate());
+	if (bAwaitGround && HasAuthority())
+	{
+		SetActorTickEnabled(false);
+		GetWorldTimerManager().SetTimer(GroundPoll, this, &AXeniaBuggy::PollGround, 0.5f, true, FMath::FRandRange(0.1f, 0.5f));
+	}
 	UE_LOG(LogXeniaBuggy, Log, TEXT("XeniaBuggy at=%s paint=%d craft=%d"), *GetActorLocation().ToCompactString(), Paint, Craft);
 }
 
@@ -375,6 +483,7 @@ bool AXeniaBuggy::ShouldSimulate() const
 {
 	if (!GetActorEnableCollision()) return false;   // a body with no collision would fall through the world
 	if (Driver) return Driver->IsLocallyControlled();
+	if (bAwaitGround) return false;   // frozen where the rules parked it until its ground exists
 	return HasAuthority();
 }
 
@@ -523,7 +632,12 @@ void AXeniaBuggy::Simulate(float Dt)
 		else if (InThrottle < -0.05f) A = (Fv > -Top * 0.35f && bProp) ? InThrottle * (Fv > 0.f ? 1800.f : 520.f) : 0.f;
 		else A = -Sg * FMath::Min(bFloating ? 240.f : 700.f, FMath::Abs(Fv) / Dt);
 		if (bInBrake) A = -Sg * FMath::Min(1500.f, FMath::Abs(Fv) / Dt);
-		if (!bFloating) A -= Sg * FMath::Min(900.f, FMath::Abs(Fv) / Dt);   // hull on sand
+		if (!bFloating)
+		{
+			// hull on sand: the higher and drier the sand under the keel, the harder it drags (it grinds to a stop at the waterline, not up the beach)
+			const float Dry = FMath::Clamp((KeelFloor(W, Pl, L, this, Driver) - SeaZ) / 100.f, 0.f, 1.f);
+			A -= Sg * FMath::Min(900.f + 4000.f * Dry, FMath::Abs(Fv) / Dt);
+		}
 		Grip = bFloating ? 1.3f : 4.f;   // the keel: the stern slides a little in a turn
 		const float Mov = FMath::Clamp(FMath::Abs(Fv) / 450.f, 0.25f, 1.f) * FMath::Lerp(1.f, IsDart() ? 0.45f : 0.6f, FMath::Clamp(FMath::Abs(Fv) / TopSpeed(), 0.f, 1.f));
 		YawRate = InSteer * 75.f * Mov * (Fv < -20.f ? -1.f : 1.f) * (bFloating ? 1.f : 0.3f);
@@ -582,6 +696,8 @@ void AXeniaBuggy::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (Driver && (Driver->bDead || !IsValid(Driver)) && HasAuthority()) Exit(true);
+	if (bAwaitGround && !Driver) { SetActorTickEnabled(false); return; }   // waiting on its ground costs no tick (PollGround checks twice a second)
+	else if (bAwaitGround) bAwaitGround = false;
 	// v0.22: a parked, sleeping body costs nothing — no SetupBody, no spring traces, no wheel updates
 	if (!Driver && TestT <= 0.f && Box && Box->IsSimulatingPhysics() && !Box->RigidBodyIsAwake())
 	{

@@ -172,7 +172,12 @@ Results (Development, 1920x1080 windowed, VSync off): load 2.11 s median, 339 fp
 - Safety: a release is installed only from the official repo's download links (IsOfficialUrl, also enforced in the script); a build that doesn't take after 2 tries stops retrying and the menu points at the releases page. Dev-only switches (-XeniaUpdateFeed, -XeniaUpdateTest, -XeniaUpdateEvery, -XeniaTestVersion, -XeniaUpdateDryRun) do nothing in Shipping.
 - Tests: -XeniaV081Test (9 checks, pure logic) and Tools/tests/e2e-update.ps1 (local server + local feed + packaged Development game: join, same-version restart reconnect, new-version install + relaunch + rejoin, old client vs newer server).
 
-## v0.22 test suites (per system)
-The version-named suites were renamed to the system they cover (same checks, same coverage). Flag = -Xenia<Name>Test, log prefix the same; -XeniaTestQuit exits afterwards (was -XeniaV06Quit).
-- Gun (was V06; also -XeniaGunVerify, -XeniaGunNet), PvP (V07), Items (V08), Dig (V09), Planet (V10), Raid (V11), Respawn (V12), Art (V13),
-  Vehicle (V14), Wildlife (V15), Skiff (V16), SeaLife (V17), Places (V18), Guards (V19), Workshop (V20), World (V21), Updater (V081), Matter (new in v0.22).
+## gemini-work rebuild: planned world reset (Dec 4, 2026)
+- The rebuild is a NEW WORLD (one procedural planet generator, Step 1 of PLAN-gemini.md). The next release that ships it needs a
+  planned world reset on the live server: announce it to players before deploying.
+- UXeniaSave::WorldVersion / CurrentWorldVersion (=1). A save written for an older world drops its world-tied data on first load:
+  VoxelWorld (digs and builds in the ground), WorldObjects (broken rocks/trees), Bedrolls (Sleeping Bags) and Base (the plot and
+  its pieces). Kept: player accounts, Ledger (every player's items, stash, gear, protection), Bans, LastSeen, the local stockpile.
+  Logged as "XeniaSave: world-tied data from an older world dropped". Bump CurrentWorldVersion again for any later change that
+  moves the ground under existing saves.
+- Take an off-site backup of the server's XeniaWorld.sav before the reset release goes out.

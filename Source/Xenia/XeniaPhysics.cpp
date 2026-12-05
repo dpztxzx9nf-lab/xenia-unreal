@@ -51,6 +51,9 @@ void XeniaPhysics::ApplyBodyForces(UPrimitiveComponent* Body, const FVector& Loc
 	const FVector G = GravityDir(W, Loc);
 	// Chaos: engine world gravity is Z-down; we drive planet-center gravity ourselves
 	if (Body->IsGravityEnabled()) Body->SetEnableGravity(false);
+	// gravity and lift are accelerations held over the whole frame (physics substeps keep them in real time, see
+	// DefaultEngine.ini); water drag is a velocity change for this frame's time, capped so it can never reverse the motion
+	Dt = FMath::Clamp(Dt, 0.f, 0.25f);
 	Body->AddForce(G * GravityCm, NAME_None, true);
 
 	const AXeniaPlanet* Planet = AXeniaPlanet::Get(W);
@@ -61,12 +64,11 @@ void XeniaPhysics::ApplyBodyForces(UPrimitiveComponent* Body, const FVector& Loc
 	// Archimedes: buoyant acceleration = g * (water density / body density) * how much is under water.
 	// Stone (2.6) and ore sink at real speed, wood (0.55) bobs up. Water drag scales with the body (accel, not force).
 	const float Lift = 1.f / FMath::Max(0.1f, Density);
-	Body->AddForce((-G) * GravityCm * (Lift * Imm), NAME_None, true);
+	Body->AddForce((-G) * (GravityCm * Lift * Imm), NAME_None, true);
 	const FVector V = Body->GetPhysicsLinearVelocity();
 	const FVector Wang = Body->GetPhysicsAngularVelocityInDegrees();
-	Body->AddForce(-V * (2.2f * Imm / FMath::Sqrt(FMath::Max(0.1f, Density))), NAME_None, true);
-	Body->AddTorqueInDegrees(-Wang * (3.f * Imm), NAME_None, true);
-	(void)Dt;
+	Body->AddImpulse(-V * FMath::Min(1.f, 2.2f * Imm / FMath::Sqrt(FMath::Max(0.1f, Density)) * Dt), NAME_None, true);
+	Body->AddAngularImpulseInDegrees(-Wang * FMath::Min(1.f, 3.f * Imm * Dt), NAME_None, true);
 }
 
 namespace XeniaPhysics

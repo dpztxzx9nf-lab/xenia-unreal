@@ -1,4 +1,5 @@
 #include "XeniaLoot.h"
+#include "XeniaVoxels.h"
 #include "XeniaBase.h"
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
@@ -179,7 +180,8 @@ void AXeniaLootDrop::Tick(float Dt)
 		const bool bWet = Pl && Pl->WaterDepthAt(BL) > 0.f;
 		// at rest on dry ground for half a second: sleep (in the water it keeps bobbing)
 		if (!bWet && T > 1.f && Body->GetPhysicsLinearVelocity().SizeSquared() < 15.f * 15.f) { StillT += Dt; if (StillT > 0.5f) { Body->PutRigidBodyToSleep(); bAwake = false; } } else StillT = 0.f;
-		if (Pl && BL.Z < Pl->LandZ(BL.X, BL.Y) - 5000.f) { UE_LOG(LogXeniaLoot, Warning, TEXT("XeniaLoot fell out of the world at=%s"), *BL.ToCompactString()); Destroy(); return; }
+		if (BL.Z < AXeniaVoxelField::OZ - 2000.f)   // under the bedrock (deep caves run hundreds of metres under the land)
+		 { UE_LOG(LogXeniaLoot, Warning, TEXT("XeniaLoot fell out of the world at=%s"), *BL.ToCompactString()); Destroy(); return; }
 	}
 	if (HasAuthority() && PickT <= 0.f) ScanOverlaps();
 	// v0.22: once it has settled on dry ground, stop Ticking; pickup is overlap-driven, not a world scan
