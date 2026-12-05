@@ -171,6 +171,15 @@ void AXeniaLootDrop::Tick(float Dt)
 	const bool bMine = !For || For->IsLocallyControlled();
 	if (bMine != !IsHidden()) SetActorHiddenInGame(!bMine);
 	bool bAwake = false;
+	// lean server: ground is only built near players; hold a drop frozen until its ground exists
+	if (HasAuthority() && Body)
+		if (const AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld()))
+		{
+			const bool bHeld = V->HoldsGroundAt(Body->GetComponentLocation());
+			if (!bHeld && !bAwaitGround && Body->IsSimulatingPhysics()) { bAwaitGround = true; Body->SetSimulatePhysics(false); }
+			else if (bHeld && bAwaitGround) { bAwaitGround = false; Body->SetSimulatePhysics(true); Body->WakeRigidBody(); StillT = 0.f; }
+			if (bAwaitGround) return;
+		}
 	if (HasAuthority() && Body && Body->IsSimulatingPhysics() && Body->RigidBodyIsAwake())
 	{
 		bAwake = true;

@@ -19,6 +19,7 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "Kismet/GameplayStatics.h"
+#include "GameFramework/CharacterMovementComponent.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaVox, Log, All);
 
@@ -103,6 +104,17 @@ void AXeniaVoxelField::Tick(float Dt)
 		if (UXeniaSave* S = UXeniaSave::Get()) { WriteSave(S->VoxelWorld); UXeniaSave::MarkDirty(); }
 	}
 	if (DirtyChunks.Num()) RemeshDirty(MeshBudget);
+	// lean server: what the ground costs, every 30 s (the box runs under a 1 GB budget)
+	if (bLean && (MemLogT -= Dt) <= 0.f)
+	{
+		MemLogT = 30.f;
+		const FPlatformMemoryStats M = FPlatformMemory::GetStats();
+		int32 NPlayers = 0, NGrounded = 0;   // players standing on built ground (one still falling means ground came too late)
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+			if (const ACharacter* Ch = It->Get() ? Cast<ACharacter>(It->Get()->GetPawn()) : nullptr)
+			{ ++NPlayers; if (Ch->GetCharacterMovement() && !Ch->GetCharacterMovement()->IsFalling()) ++NGrounded; }
+		UE_LOG(LogTemp, Log, TEXT("XeniaServerMem used_mb=%d peak_mb=%d ground_meshes=%d columns=%d cached_columns=%d edited_chunks=%d players=%d grounded=%d"), (int32)(M.UsedPhysical >> 20), (int32)(M.PeakUsedPhysical >> 20), GroundMeshCount(), LoadedColumns(), ColCache.Num(), ChunkStore.Num(), NPlayers, NGrounded);
+	}
 	for (auto& P : DigTokens) P.Value = FMath::Min((float)MaxDigsPerSec, P.Value + (float)MaxDigsPerSec * Dt);
 }
 

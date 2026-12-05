@@ -1418,6 +1418,7 @@ void AXeniaCharacter::TeleportForRespawn(const FVector& Loc, float Yaw)
 
 void AXeniaCharacter::Respawn()
 {
+	AXeniaVoxelField::FPlayerGround PlayerGround;   // a player is being placed: the lean server builds ground for them
 	FVector Loc = GetActorLocation(); float Yaw = GetActorRotation().Yaw;
 	XeniaBedrollSync(this);
 	if (SpawnPick == 2 && bHasBedroll) { Loc = FVector(BedrollAt) + FVector(0, 0, 110); }
@@ -1432,6 +1433,7 @@ void AXeniaCharacter::Respawn()
 	Health = MaxHealth;
 	bDead = false;
 	OnRep_Dead();
+	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(GetWorld())) if (V->IsLean()) V->EnsureLoadedAround(Loc, 2500.f);   // lean server: ground under the new spot first
 	TeleportForRespawn(Loc, Yaw);
 	if (bItems)
 	{

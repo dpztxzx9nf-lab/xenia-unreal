@@ -161,12 +161,37 @@ AXeniaVoxelField::FColPtr AXeniaVoxelField::MakeColumn(int32 CX, int32 CY, bool 
 
 void AXeniaVoxelField::TrimCache()
 {
-	if (ColCache.Num() < 6000) return;
-	const double Now = FPlatformTime::Seconds();
+	// lean server: a much smaller cache (12 KB a column), let go sooner: far creatures and placement keep asking all over the map
+	if (ColCache.Num() < (bLean ? 1200 : 6000)) return;
+	const double Now = FPlatformTime::Seconds(), MaxAge = bLean ? 8.0 : 20.0;
 	TArray<int32> Drop;
 	for (const auto& P : ColCache)
-		if (!(ColLoaded.IsValidIndex(P.Key) && ColLoaded[P.Key]) && Now - P.Value->Used > 20.0) Drop.Add(P.Key);
+		if (!(ColLoaded.IsValidIndex(P.Key) && ColLoaded[P.Key]) && Now - P.Value->Used > MaxAge) Drop.Add(P.Key);
 	for (int32 K : Drop) ColCache.Remove(K);
+	if (bLean) ColCache.Compact();
+}
+
+int32 AXeniaVoxelField::PlayerLoads = 0;
+
+bool AXeniaVoxelField::NearPlayer(const FVector2D& At, float R) const
+{
+	if (const UWorld* W = GetWorld())
+		for (FConstPlayerControllerIterator It = W->GetPlayerControllerIterator(); It; ++It)
+			if (const APlayerController* PC = It->Get())
+				if (const APawn* P = PC->GetPawn())
+					if (FVector2D::DistSquared(FVector2D(P->GetActorLocation()), At) < R * R) return true;
+	return false;
+}
+
+// the lean server keeps a ground mesh only for its collision. The cooker copied the triangles when the section was made
+// (Chaos::FCookHelper gathers them on the game thread, sync or async), so the section's own vertex copy (~150 bytes a
+// vertex: normals, tangents, colours, four UV sets) can go.
+void AXeniaVoxelField::LeanMesh(UProceduralMeshComponent* M) const
+{
+	if (!M) return;
+	M->SetVisibility(false);
+	for (int32 s = 0; s < M->GetNumSections(); ++s)
+		if (FProcMeshSection* S = M->GetProcMeshSection(s)) { S->ProcVertexBuffer.Empty(); S->ProcIndexBuffer.Empty(); }
 }
 
 void AXeniaVoxelField::SetupAroundLanding(int32 InSeed)
@@ -239,6 +264,7 @@ void AXeniaVoxelField::Generate()
 	LoadQueue.Reset();
 	ChunkGen.Reset();
 	XeniaWorld::SetSeed(SeedRep);
+	bLean = HasAuthority() && Xenia::IsServerProcess();   // v0.26.1: the always-on server builds collision only, near players only
 	ChunkSlot.Init(-1, NCX * NCY * NCZ);
 	ChunkStore.Reset();
 	ColCache.Reset();
@@ -254,7 +280,7 @@ void AXeniaVoxelField::Generate()
 	TileDirty.Init(0, NT * NT);
 	SuperDirty.Init(1, NS * NS);
 	AppliedEdits = 0;
-	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox procedural world seed=%d cells=%dx%dx%d ms=%.0f"), SeedRep, SX, SY, SZ, (FPlatformTime::Seconds() - T0) * 1000.0);
+	UE_LOG(LogXeniaVoxMesh, Log, TEXT("XeniaVox procedural world seed=%d cells=%dx%dx%d lean_server=%d ms=%.0f"), SeedRep, SX, SY, SZ, bLean ? 1 : 0, (FPlatformTime::Seconds() - T0) * 1000.0);
 	if (AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) Pl->RefreshWater();
 }
 
@@ -272,7 +298,8 @@ UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide, bool bR
 	UProceduralMeshComponent* M = NewObject<UProceduralMeshComponent>(this);
 	M->SetupAttachment(RootComponent);
 	M->SetCanEverAffectNavigation(false);
-	M->SetCastShadow(true);
+	M->SetCastShadow(!bLean);
+	if (bLean) M->SetVisibility(false);   // no render state on the lean server: collision only
 	// the first build cooks right away so nobody falls through; once the world is up, streamed ground cooks off the game thread
 	// (v0.23 perf: sync cooking made driving into new land run at ~20 fps; new ground streams in 140-650 m ahead of you)
 	M->bUseAsyncCooking = !bCookNow;
@@ -289,6 +316,7 @@ UProceduralMeshComponent* AXeniaVoxelField::NewGroundMesh(bool bCollide, bool bR
 
 void AXeniaVoxelField::SetGroundMat(UProceduralMeshComponent* M)
 {
+	if (bLean) return;   // nothing draws on the lean server
 	if (!GroundMI)
 		if (UMaterialInterface* Tm = XeniaFeel::LookMat(TEXT("M_XTerrain")))
 		{
@@ -345,12 +373,14 @@ bool AXeniaVoxelField::ApplyPart(int32 C, const FXeniaMeshPart& P)
 		Mesh->RegisterComponent();
 		T1 = FPlatformTime::Seconds();
 		Mesh->CreateMeshSection_LinearColor(0, P.V, P.T, P.N, P.UV, P.C, P.Tn, true);
+		if (bLean) LeanMesh(Mesh);
 		T2 = FPlatformTime::Seconds();
 	}
 	else
 	{
 		T1 = FPlatformTime::Seconds();
 		Mesh->CreateMeshSection_LinearColor(0, P.V, P.T, P.N, P.UV, P.C, P.Tn, true);
+		if (bLean) LeanMesh(Mesh);
 		T2 = FPlatformTime::Seconds();
 	}
 	Mesh->bUseAsyncCooking = true;   // later edits cook off the game thread
@@ -589,12 +619,15 @@ void AXeniaVoxelField::BuildChunk(const FXeniaBuildCtx& Ctx, int32 CX, int32 CY,
 void AXeniaVoxelField::EnsureLoadedAround(const FVector& At, float Range)
 {
 	if (!bGenerated) return;
+	// lean server: ground is built only for players (one being placed, or one already near). Everything else asking
+	// (creature, vehicle and loot placement) reads the matter rules instead; this used to build ~1200 full meshes at startup.
+	if (bLean && PlayerLoads <= 0 && !NearPlayer(FVector2D(At), LeanRange)) return;
 	TGuardValue<bool> CookGuard(bCookNow, true);   // asked for ground right now (spawns, teleports): its collision too
 	const float W = Chunk * (float)CellCm;
 	const int32 R = FMath::CeilToInt(Range / W);
 	const int32 cx0 = FMath::FloorToInt((At.X - OX) / W), cy0 = FMath::FloorToInt((At.Y - OY) / W);
 	for (int32 dy = -R; dy <= R; ++dy) for (int32 dx = -R; dx <= R; ++dx)
-		if (InWorld(cx0 + dx, cy0 + dy)) LoadColumn(cx0 + dx + NCX * (cy0 + dy));
+		if (InWorld(cx0 + dx, cy0 + dy)) LoadColumn(cx0 + dx + NCX * (cy0 + dy), bLean ? 0u : ~0u);   // lean: the land surface; caves when someone goes down
 	// the tiles holding those columns are fine now: cut them out of the far surface at once, not on the next streaming pass
 	const int32 NT = (NCX + Tile - 1) / Tile, NS = (NT + SuperN - 1) / SuperN;
 	for (int32 dy = -R; dy <= R; ++dy) for (int32 dx = -R; dx <= R; ++dx)
@@ -623,15 +656,17 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	TArray<FVector> BandAt, BandPawn;   // where people and creatures are in 3D: the cave levels built around them
 	UWorld* Wd = GetWorld();
 	const bool bServer = HasAuthority();
+	const float DR = bLean ? LeanRange : DetailRange;   // full (collision) ground this far around a player
 	if (Wd)
 	{
 		for (FConstPlayerControllerIterator It = Wd->GetPlayerControllerIterator(); It; ++It)
 			if (APlayerController* PC = It->Get())
 			{
 				if (APawn* P = PC->GetPawn()) { Players.Add(FVector2D(P->GetActorLocation())); PlayerVel.Add(FVector2D(P->GetVelocity())); BandAt.Add(P->GetActorLocation()); }
-				if (PC->IsLocalController() && PC->PlayerCameraManager) { Views.Add(FVector2D(PC->PlayerCameraManager->GetCameraLocation())); BandAt.Add(PC->PlayerCameraManager->GetCameraLocation()); }
+				// lean: the headless host's camera sits at the origin and sees nothing
+				if (!bLean && PC->IsLocalController() && PC->PlayerCameraManager) { Views.Add(FVector2D(PC->PlayerCameraManager->GetCameraLocation())); BandAt.Add(PC->PlayerCameraManager->GetCameraLocation()); }
 			}
-		if (bServer)
+		if (bServer && !bLean)   // lean: no ground for parked vehicles or creatures; they wait, frozen, or walk the matter rules
 			for (TActorIterator<APawn> It(Wd); It; ++It)
 			{
 				const FString Cn = It->GetClass()->GetName();
@@ -653,7 +688,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	{
 		const FVector2D Ctr(OX + ((C % NCX) + 0.5f) * W, OY + ((C / NCX) + 0.5f) * W);
 		uint32 M = 0;
-		for (const FVector& A : BandAt) if (FVector2D::DistSquared(FVector2D(A), Ctr) < FMath::Square(DetailRange + 4000.f + W)) M |= LevelsAt(A.Z);
+		for (const FVector& A : BandAt) if (FVector2D::DistSquared(FVector2D(A), Ctr) < FMath::Square(DR + 4000.f + W)) M |= LevelsAt(A.Z);
 		for (const FVector& A : BandPawn) if (FVector2D::DistSquared(FVector2D(A), Ctr) < FMath::Square(2.f * W)) M |= LevelsAt(A.Z);
 		return M;
 	};
@@ -680,7 +715,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	TSet<int32> Want;
 	for (const FVector2D& F : Near)
 	{
-		const int32 R = FMath::CeilToInt((DetailRange + 4000.f) / W) + 1;
+		const int32 R = FMath::CeilToInt((DR + 4000.f) / W) + 1;
 		const int32 cx0 = FMath::FloorToInt((F.X - OX) / W), cy0 = FMath::FloorToInt((F.Y - OY) / W);
 		for (int32 dy = -R; dy <= R; ++dy) for (int32 dx = -R; dx <= R; ++dx)
 		{
@@ -688,7 +723,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 			if (!InWorld(cx, cy)) continue;
 			const int32 C = cx + NCX * cy;
 			const FVector2D Ctr(OX + (cx + 0.5f) * W, OY + (cy + 0.5f) * W);
-			const float Keep = (ColLoaded[C] || ColPending.Contains(C)) ? DetailRange + 4000.f : DetailRange;
+			const float Keep = (ColLoaded[C] || ColPending.Contains(C)) ? DR + 4000.f : DR;
 			if (FVector2D::DistSquared(F, Ctr) < FMath::Square(Keep + W * 0.7f)) Want.Add(C);
 		}
 	}
@@ -742,7 +777,7 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 		}
 	};
 	for (const FVector2D& F : Views) AddFine(F, FineRange);
-	for (const FVector2D& F : Players) AddFine(F, bServer && Views.Num() == 0 ? PawnRange * 2.f : FineRange * 0.4f);
+	for (const FVector2D& F : Players) AddFine(F, bLean ? DR : (bServer && Views.Num() == 0 ? PawnRange * 2.f : FineRange * 0.4f));   // lean: a stand-in only under the columns still cooking
 	for (const FVector2D& F : Pawns) AddFine(F, PawnRange);
 	for (int32 C = 0; C < ColLoaded.Num(); ++C) if (ColLoaded[C]) Fine.Add(((C % NCX) / Tile) + NT * ((C / NCX) / Tile));
 	for (int32 T = 0; T < TileFine.Num(); ++T)
@@ -763,7 +798,8 @@ void AXeniaVoxelField::StreamTick(float Dt, bool bAll)
 	if (TB <= 0) StreamT = 0.f;
 	const double TS2 = FPlatformTime::Seconds();
 	int32 SB = bAll ? 1 << 30 : 1, NSup = 0;
-	if (bAll || TS2 - TS0 < BudgetS * 2.0)   // the far surface waits for a quiet frame
+	if (bLean) {}   // lean: no far surface at all
+	else if (bAll || TS2 - TS0 < BudgetS * 2.0)   // the far surface waits for a quiet frame
 	{
 		for (int32 S = 0; S < SuperDirty.Num() && SB > 0; ++S) if (SuperDirty[S]) { RebuildSuper(S); --SB; ++NSup; }
 	}
@@ -845,11 +881,11 @@ void AXeniaVoxelField::BuildColumn(FXeniaColJob& J)
 }
 
 // the right now path (spawns, teleports, loading a save): build every level and hand over in one go
-void AXeniaVoxelField::LoadColumn(int32 C)
+void AXeniaVoxelField::LoadColumn(int32 C, uint32 Band)
 {
-	if (!ColLoaded.IsValidIndex(C) || (ColLoaded[C] && ColBuilt[C] == ~0u)) return;
+	if (!ColLoaded.IsValidIndex(C) || (ColLoaded[C] && (ColBuilt[C] & Band) == Band)) return;
 	CancelColumn(C);
-	TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> J = MakeColJob(C, 0.f, ~0u, ColLoaded[C] != 0);
+	TSharedPtr<FXeniaColJob, ESPMode::ThreadSafe> J = MakeColJob(C, 0.f, Band, ColLoaded[C] != 0);
 	BuildColumn(*J);
 	const double Now = FPlatformTime::Seconds();
 	for (int32 k = 0; k < 9; ++k)
@@ -1096,6 +1132,7 @@ void AXeniaVoxelField::RebuildTile(int32 T)
 	if (B.T.Num() == 0) { if (M) { M->DestroyComponent(); TileMeshes.Remove(T); } return; }
 	if (!M) { M = NewGroundMesh(true); TileMeshes.Add(T, M); }
 	M->CreateMeshSection_LinearColor(0, B.V, B.T, B.N, B.UV, B.C, B.Tn, true);
+	if (bLean) LeanMesh(M);
 	SetGroundMat(M);
 }
 
@@ -1103,6 +1140,7 @@ void AXeniaVoxelField::RebuildSuper(int32 Si)
 {
 	if (!SuperDirty.IsValidIndex(Si)) return;
 	SuperDirty[Si] = 0;
+	if (bLean) { if (UProceduralMeshComponent* Old = SuperMeshes.FindRef(Si)) { Old->DestroyComponent(); SuperMeshes.Remove(Si); } return; }   // lean server: no far surface
 	const int32 NT = (NCX + Tile - 1) / Tile, NS = (NT + SuperN - 1) / SuperN;
 	const int32 sx = Si % NS, sy = Si / NS;
 	UProceduralMeshComponent* M = SuperMeshes.FindRef(Si);

@@ -69,6 +69,18 @@ public:
 	float StreamBuildMs = 0.f, StreamHandMs = 0.f, StreamColGameMs = 0.f;   // ...and one column's whole game-thread cost
 	int32 StreamedColumns = 0;                                              // columns built on workers and handed over
 	int32 StreamingColumns() const { return ColPending.Num(); }
+	// v0.26.1 lean server: the always-on server (-XeniaServer) builds no render meshes at all. Its ground is collision only,
+	// made only around connected players (and where a player is being placed), with no far surface and no ground around
+	// creatures or parked vehicles; spawns, placement and far creatures read the matter rules (SurfaceZ / CellAt) instead.
+	// Far columns, tiles and cached column data are freed as players move on. Clients and editor tests are unchanged.
+	bool IsLean() const { return bLean; }
+	// would a body resting here be held up? (lean server: only where a player's ground is built; things wait, frozen, until it is)
+	bool HoldsGroundAt(const FVector& W) const { return !bLean || !bGenerated || !ContainsXY(W.X, W.Y) || ColumnLoadedAt(W); }
+	struct FPlayerGround { FPlayerGround() { ++PlayerLoads; } ~FPlayerGround() { --PlayerLoads; } };   // a player is being placed: build ground there
+	static int32 PlayerLoads;
+	static constexpr float LeanRange = 10000.f;   // lean server: collision this far around each connected player
+	int32 GroundMeshCount() const { return ChunkMeshes.Num() + TileMeshes.Num() + SuperMeshes.Num(); }
+	int32 CachedColumns() const { return ColCache.Num(); }
 	bool IsFarGround(const UPrimitiveComponent* C) const;
 	int32 FarGroundBlockingPawns() const;
 	bool ColumnLoadedAt(const FVector& W) const
@@ -252,7 +264,11 @@ private:
 	TMap<int32, int32> TileCookWait;   // tile -> passes spent waiting for its new columns' collision to cook
 	float StreamT = 0.f;
 	void StreamTick(float Dt, bool bAll);
-	void LoadColumn(int32 C);
+	void LoadColumn(int32 C, uint32 Band = ~0u);   // Band: the chunk levels to build (all, or 0 for the land surface only)
+	bool bLean = false;
+	float MemLogT = 0.f;
+	bool NearPlayer(const FVector2D& At, float R) const;
+	void LeanMesh(UProceduralMeshComponent* M) const;   // lean server: drop the render copy of a ground mesh once its collision is cooking
 	void UnloadColumn(int32 C);
 	void RebuildTile(int32 T);
 	void RebuildSuper(int32 S);

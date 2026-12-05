@@ -672,7 +672,8 @@ void AXeniaPlayerController::XWarp(const FString& Where)
 	if (W->LineTraceSingleByChannel(H, FVector(To.X, To.Y, Z + 60000.f), FVector(To.X, To.Y, Z - 60000.f), ECC_Visibility, FCollisionQueryParams(NAME_None, false, Pw)))
 		Z = H.ImpactPoint.Z;
 	const FVector Dest(To.X, To.Y, Z + 150.f);
-	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) V->EnsureLoadedAround(Dest, 4000.f);
+	{ AXeniaVoxelField::FPlayerGround PlayerGround;
+	if (AXeniaVoxelField* V = AXeniaVoxelField::Get(W)) V->EnsureLoadedAround(Dest, 4000.f); }
 	Pw->TeleportTo(Dest, Pw->GetActorRotation());
 	SetControlRotation(FRotator(-8.f, GetControlRotation().Yaw, 0.f));   // level the view after a warp
 	UE_LOG(LogTemp, Log, TEXT("XeniaWarp %s -> %s"), *Where, *Dest.ToCompactString());

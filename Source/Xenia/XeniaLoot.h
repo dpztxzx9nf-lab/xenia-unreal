@@ -42,4 +42,5 @@ private:
 	UPROPERTY() TObjectPtr<class UPointLightComponent> Light;
 	float T = 0.f, PickT = 0.6f, StillT = 0.f;
 	bool bBuilt = false;
+	bool bAwaitGround = false;   // lean server: no ground built under it yet, so it waits frozen instead of falling through
 };

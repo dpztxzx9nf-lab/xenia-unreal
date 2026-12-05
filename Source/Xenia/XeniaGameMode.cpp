@@ -229,6 +229,7 @@ APawn* AXeniaGameMode::SpawnDefaultPawnFor_Implementation(AController* NewPlayer
 {
 	if (Mode == EXeniaMode::Menu) return nullptr;   // the menu uses a showcase camera instead
 	if (IsHeadlessHost(NewPlayer)) return nullptr;
+	AXeniaVoxelField::FPlayerGround PlayerGround;   // a player is being placed: the lean server builds ground for them
 	FVector Loc; float Yaw = 0.f;
 	if (!IsAutomatedTest() && FindSafeSpawn(Loc, Yaw)) { /* v0.24 random safe land */ }
 	else
@@ -311,6 +312,7 @@ void AXeniaGameMode::SendRaidNews(AXeniaCharacter* Ch, const FString& Acct)
 
 void AXeniaGameMode::RespawnSpot(AXeniaCharacter* Who, FVector& OutLoc, float& OutYaw)
 {
+	AXeniaVoxelField::FPlayerGround PlayerGround;   // a player is being placed: the lean server builds ground for them
 	// co-op: next to a living teammate if there is one, else the landing site.
 	// Open PvP (the always-on world): never next to another player - it may be the one who just got you.
 	const AXeniaGameState* PvPGS = XGS();
@@ -588,7 +590,7 @@ void AXeniaGameMode::StartPlay()
 	}
 	Phase = bLag ? EPhase::Warmup : EPhase::Off;
 	UE_LOG(LogXenia, Log, TEXT("XeniaSliceReady lagtest=%d"), bLag ? 1 : 0);
-	if (bServerWorld) UE_LOG(LogXenia, Log, TEXT("XeniaServerReady version=%s port=%d netmode=%d saved=%s"), Xenia::Version, GetWorld()->URL.Port, (int32)GetNetMode(), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+	if (bServerWorld) UE_LOG(LogXenia, Log, TEXT("XeniaServerReady version=%s port=%d netmode=%d used_mb=%d saved=%s"), Xenia::Version, GetWorld()->URL.Port, (int32)GetNetMode(), (int32)(FPlatformMemory::GetStats().UsedPhysical >> 20), *FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
 }
 
 void AXeniaGameMode::SpawnLootRun()
