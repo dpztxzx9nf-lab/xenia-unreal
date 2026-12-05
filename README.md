@@ -58,7 +58,7 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-**Coming next: v0.26, a new world.** It's built and goes live as soon as the game server can fit it. Until then the current version is v0.25, the plasma tool.
+**v0.26: a new world.** This is the current version, and a fresh start on a whole new planet.
 
 - **A brand-new planet, built by the world itself.** Hills, shores, caves, ore, water, towns, places, vehicles and creatures are all placed by the planet’s own rules, not by hand.
 - **No safe zone.** You land somewhere wild on real, dry ground and you’re part of the world from the first second.
