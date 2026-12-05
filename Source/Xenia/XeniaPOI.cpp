@@ -1,4 +1,6 @@
 #include "XeniaPOI.h"
+#include "XeniaCharacter.h"
+#include "XeniaSites.h"
 #include "XeniaExtract.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
@@ -211,7 +213,8 @@ void AXeniaVault::SpawnLoot()
 		Loot.Add(D);
 	};
 	// the core: the best loot on the map
-	const FXeniaGun G = Xenia::RollGun(R, 3, 1);
+	int32 MinR = 3, Luck = 1; AXeniaLootDrop::FarRoll(AXeniaSite::FarOut(GetWorld(), GetActorLocation()), MinR, Luck);   // DESIGN item 1: rarer farther from town
+	const FXeniaGun G = Xenia::RollGun(R, MinR, Luck);
 	Drop(FVector(1100, -250, 40), FXeniaItem(), &G);
 	Drop(FVector(1250, 250, 40), Xenia::MakePart(R.RandRange(0, Xenia::NumPartCodes - 1)), nullptr);
 	Drop(FVector(950, 250, 40), Xenia::MakePart(R.RandRange(0, Xenia::NumPartCodes - 1)), nullptr);

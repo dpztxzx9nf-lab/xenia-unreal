@@ -943,6 +943,27 @@ void AXeniaWildlife::SpawnAll(UWorld* W)
 			Wild->SpawnOne(S, P, Idx);
 		}
 	};
+	auto GrazerFor = [](EXeniaBiome B)
+	{
+		if (B == EXeniaBiome::SaltFlats || B == EXeniaBiome::CrystalForest || B == EXeniaBiome::Volcanic || B == EXeniaBiome::FrozenPeaks) return EXeniaSpecies::Glassback;
+		if (B == EXeniaBiome::Swamp || B == EXeniaBiome::Coast || B == EXeniaBiome::GlowJungle || B == EXeniaBiome::MushroomGrove) return EXeniaSpecies::FenStrider;
+		return EXeniaSpecies::Dunehorn;
+	};
+	// every grazer gets at least one herd in its own country, however the random spots fall
+	{
+		FRandomStream Rg(XeniaWorld::GetSeed() ^ 0x6A2D);
+		const EXeniaSpecies Grazers[] = { EXeniaSpecies::Dunehorn, EXeniaSpecies::Glassback, EXeniaSpecies::FenStrider };
+		for (EXeniaSpecies Gz : Grazers)
+			for (int32 k = 0; k < 600; ++k)
+			{
+				const float Ang = Rg.FRandRange(0.f, 2.f * PI), Rad = FMath::Sqrt(Rg.FRandRange(0.02f, 0.85f)) * XeniaWorld::WorldHalf;
+				const FVector2D XY(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad);
+				const EXeniaBiome B = XeniaWorld::BiomeAt(XY.X, XY.Y);
+				if (B == EXeniaBiome::Ocean || GrazerFor(B) != Gz) continue;
+				AddHerd(Gz, XY, Rg.RandRange(4, 7), XeniaWorld::BiomeInfo(B).Name);
+				break;
+			}
+	}
 	// Rule-driven wildlife distribution across procedural biomes and open waters
 	FRandomStream Rs(XeniaWorld::GetSeed() ^ 0x5177);
 	for (int32 Sample = 0; Sample < 28 && Wild->Herds.Num() < 24; ++Sample)
@@ -970,11 +991,9 @@ void AXeniaWildlife::SpawnAll(UWorld* W)
 			}
 			continue;
 		}
-		EXeniaSpecies G = EXeniaSpecies::Dunehorn;
+		const EXeniaSpecies G = GrazerFor(B);
 		bool bPred = false;
-		if (B == EXeniaBiome::SaltFlats || B == EXeniaBiome::GlassBarrens || B == EXeniaBiome::BasaltHighlands) G = EXeniaSpecies::Glassback;
-		else if (B == EXeniaBiome::ShaleFen || B == EXeniaBiome::BoneIsles) G = EXeniaSpecies::FenStrider;
-		bPred = (B == EXeniaBiome::RustBadlands || B == EXeniaBiome::BasaltHighlands || B == EXeniaBiome::GlassBarrens || B == EXeniaBiome::EmberSteppe);
+		bPred = (B == EXeniaBiome::RustBadlands || B == EXeniaBiome::Volcanic || B == EXeniaBiome::CrystalForest || B == EXeniaBiome::EmberSteppe || B == EXeniaBiome::GlowJungle || B == EXeniaBiome::FrozenPeaks);
 		AddHerd(G, XY, R.RandRange(4, 7), Nm);
 		if (bPred && (Sample % 2 == 0)) AddHerd(EXeniaSpecies::Stalkhorn, XY + FVector2D(3500.f, -3500.f), 1, Nm);
 	}

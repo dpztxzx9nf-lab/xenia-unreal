@@ -156,6 +156,33 @@ void AXeniaPlacesTest::Tick(float Dt)
 		Check(TEXT("each_site_has_its_own_loot"), S[0]->LootCount() >= 5 && S[1]->LootCount() >= 12 && S[2]->LootCount() >= 5, FString::Printf(TEXT("marigold=%d town=%d spire=%d"), S[0]->LootCount(), S[1]->LootCount(), S[2]->LootCount()));
 		bool bFar = true; for (int32 a = 0; a < 3; ++a) for (int32 b = a + 1; b < 3; ++b) bFar &= FVector::Dist(S[a]->GetActorLocation(), S[b]->GetActorLocation()) > 6000.f;
 		Check(TEXT("sites_do_not_overlap"), bFar, TEXT(""));
+		// DESIGN item 1: loot rarer and danger higher the farther from town
+		{
+			const FVector Town = S[1]->GetActorLocation();
+			FVector2D Out = (FVector2D(S[0]->GetActorLocation()) - FVector2D(Town)).GetSafeNormal();   // toward the wreck
+			if (Out.IsNearlyZero()) Out = FVector2D(1.f, 0.f);
+			float Prev = -1.f; bool bClimbs = true; FString Seq;
+			for (int32 km = 0; km <= 4; ++km)
+			{
+				const FVector2D Q = FVector2D(Town) + Out * (km * 100000.f);
+				const float F = AXeniaSite::FarOut(W, FVector(Q.X, Q.Y, 0.f));
+				bClimbs &= F >= Prev; Prev = F; Seq += FString::Printf(TEXT("%d km=%.2f "), km, F);
+			}
+			Check(TEXT("far_out_climbs_from_town"), bClimbs && AXeniaSite::FarOut(W, Town) == 0.f && Prev == 1.f, Seq);
+			// the same roll many times by town and far out: the rarity floor and the average climb
+			auto AvgRarity = [](float F, int32& Floor)
+			{
+				FRandomStream R(4242); int32 Sum = 0; Floor = 99;
+				for (int32 i = 0; i < 400; ++i) { int32 Mn = 0, Lk = 0; AXeniaLootDrop::FarRoll(F, Mn, Lk); const int32 Rr = Xenia::RollGun(R, Mn, Lk).Rarity; Sum += Rr; Floor = FMath::Min(Floor, Rr); }
+				return Sum / 400.f;
+			};
+			int32 F0 = 0, F5 = 0, F1 = 0;
+			const float A0 = AvgRarity(0.f, F0), A5 = AvgRarity(0.5f, F5), A1 = AvgRarity(1.f, F1);
+			Check(TEXT("loot_rarer_far_from_town"), A0 < A5 && A5 < A1 && F0 == 0 && F1 >= 2, FString::Printf(TEXT("avg town=%.2f mid=%.2f far=%.2f floor town=%d far=%d"), A0, A5, A1, F0, F1));
+			const AXeniaGameMode* GM = W->GetAuthGameMode<AXeniaGameMode>();
+			const int32 CapTown = GM ? GM->RoamerCap(Town) : 0, CapFar = GM ? GM->RoamerCap(FVector(FVector2D(Town) + Out * 400000.f, 0.f)) : 0;
+			Check(TEXT("danger_higher_far_from_town"), CapTown <= 4 && CapFar >= 9 && CapFar > CapTown, FString::Printf(TEXT("roamer_cap town=%d far=%d marigold_far=%.2f"), CapTown, CapFar, AXeniaSite::FarOut(W, S[0]->GetActorLocation())));
+		}
 		Leg = 0; Wp = 0; LegT = 0.f; Step = 10; Wait = 0.2f; return;
 	}
 

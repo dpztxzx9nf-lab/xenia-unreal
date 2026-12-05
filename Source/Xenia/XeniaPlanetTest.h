@@ -18,4 +18,7 @@ private:
 	void Check(const TCHAR* Name, bool bOk, const FString& Detail);
 	int32 Step = 0, Pass = 0, Fail = 0;
 	float T = 0.f, Wait = 0.f;
+	// epic biomes: -XeniaShots tours one spot deep in each biome and saves a screenshot of it
+	UPROPERTY() TObjectPtr<class ACameraActor> Cam;
+	TArray<FVector> ShotAt, ShotLook; TArray<FString> ShotName; TArray<bool> ShotNight; int32 ShotI = 0;
 };

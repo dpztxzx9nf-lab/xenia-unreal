@@ -1,68 +1,129 @@
-# Xenia World Rebuild Plan (`gemini-work`)
+# Xenia plan (`gemini-work`)
 
-## 1. Guiding Principles & Non-Negotiables
-- **Preserve Core Infrastructure:** Keep player accounts (`XeniaAccount`, `XeniaTicket`, `services/accounts/`), always-on server auth/security (`PreLogin`, ticket checks, bans, save seals, RPC rate-limiting, `XeniaItems` logging, admin console, health/idle loops), auto-updater (`XeniaUpdate`), settings, and menu shell intact.
-- **Preserve Player Character Look:** Do **not** alter `AXeniaCharacter::ApplyLook()`, character skeletal meshes (`CharMesh`/`CharMeshAlt`), animation blueprint (`CharAnim`), suit/accent material setup, or weapon silhouette attachment.
-- **No Secrets / Safe Git Hygiene:** Never commit passwords, keys, IPs, or personal info; never push, create releases, or touch the live server. Keep the project compiling at every commit in small steps on `gemini-work`.
+`DESIGN.md` is Brock's approved design and the source of truth. This plan only turns it into build steps. If the two
+ever disagree, DESIGN.md wins and this file gets fixed. Nothing goes in here that DESIGN.md does not ask for.
 
----
+## Rules that never bend
 
-## 2. What Is Replaced vs. Kept
-- **Keep:** Accounts, ticket verification, save/ledger persistence & sealing, auto-updater, server ops/admin/health ticks, core networking/replication patterns, input/settings, character look, and base combat/inventory/building foundations (adapted to the new rules).
-- **Retire / Rebuild:**
-  - Baked landing slice (`SM_Terrain` sampling in `XeniaVoxels` / `XeniaPlanet`), legacy `XeniaWorld` flat-slice blending, and hand-authored cave meshes (`XeniaCave` / `XeniaCaveData.h`).
-  - Hand-placed points of interest (`XeniaSites` — Marigold, Gilder's Rest, Echo Spire; `XeniaPOI` — Ashfall Vault; fixed landing workshops) and purely visual horizon rings (`FarMesh` / fake backdrop props).
-  - Starting safe zone (`SafeZoneOn()`), starter rifle spawn, and spawn-locked Plasma Tool.
-  - Static flat full-reveal world map (`DrawWorldMap`).
+- Keep player accounts, tickets, bans, save seals, RPC limits, the admin console, server health and idle loops, the
+  auto-updater, settings and the menu shell working.
+- Never change the player character's look (`ApplyLook`, character meshes, animation, suit materials, weapon
+  silhouettes) without Brock's okay.
+- No picks or axes. One Plasma Tool, Mk I to Mk IV, exactly two arcs (cutting mines, fusing builds, G switches). It lives
+  in the inventory and drops on death like everything else.
+- No safe zone. Death drops everything you carry; only the stash is safe.
+- A real physical world: nothing is a painted backdrop. Materials behave by their real properties.
+- Hand-designed places stay (Gilder's Rest, Echo Spire, the Marigold, the Ashfall Vault, the real-city-inspired places),
+  but the world chooses where they spawn.
+- No secrets, keys, passwords, server IPs or personal info in code or commits. Never push, release or touch the live
+  server. Keep it compiling and commit in small working steps on `gemini-work`.
+- The filter for every feature: does it make the world more real, add tension, or make it feel lived in? If not, it
+  waits or gets cut.
 
----
+## v0.27 (packaged December 5, 2026, waiting for Xenia to ship)
 
-## 3. Target Architecture (Staged Milestones)
+Rough epic biomes (item 1 below) and the rough distance rule for loot and danger (item 2). READY-TO-SHIP.md has the
+files and numbers.
 
-### Step 0 — Branch Baseline & Legacy Isolation
-- Resolve how to snapshot the existing uncommitted working tree (v0.8–v0.25.1 changes currently on `v0.7`) onto `gemini-work` before making rebuild edits, so there is a clean, compiling rollback point.
-- Verify baseline Unreal 5.8 build (`XeniaEditor` and server/client targets).
+## Done (v0.26, live December 4, 2026)
 
-### Step 1 — One Procedural Planet Generator (Smooth, Non-Blocky, Layered Matter)
-- Build a single deterministic seed-driven generator (`XeniaPlanetGen` / unified `AXeniaVoxelField` + `AXeniaPlanet`) that produces the entire curved planet from 3D density + layered `XeniaMatter` materials:
-  - **Crust & Strata:** Surface topsoil/sand/ash/salt/basalt per biome, deeper sedimentary/stone strata, and deep bedrock.
-  - **Caves & Aquifers:** 3D noise cavern systems, tunnels, overhangs, and underground chambers carved directly in the density field (no separate baked cave meshes).
-  - **Ore & Resources:** Rule-driven veins by depth, biome, and rock host (Ferrite, Cobaltine, Emberite, Voidstone, Crystal, etc.).
-  - **Water:** Global sea level, basins, lakes, and cave/surface water tables integrated into the same field (real swimming, buoyancy, fire dousing).
-  - **Biomes:** Climate rules (latitude/elevation/moisture/temperature) driving surface material, terrain relief, vegetation, and weather.
-- **Realistic, Non-Blocky Meshing:** Smooth isosurface extraction (Surface Nets / Marching Cubes with smooth normals and triplanar/vertex-blended realistic materials) over server-authoritative chunks, with LOD streaming around players and creatures so the 2-vCPU Linux server and Windows clients stay fast.
-- **Nothing Is Backdrop:** Every visible landmass, cliff, rock, tree, and structure in view is real streamed geometry or real interactive matter.
+Procedural curved planet (64 km radius) with no safe zone; world-placed towns, places, vehicles and creatures; bare-hands
+start and the Plasma Tool Mk I to Mk IV; respawn bag and Vault portal; creature needs and sleep; the mining-fling fix;
+the lean dedicated server (collision-only ground near players) and its memory test.
 
-### Step 2 — Rule-Driven World Objects & Procedural Towns
-- Generate trees, boulders, brush, and mineral outcrops purely from biome, slope, soil, and noise rules—all backed by `XeniaMatter` (gatherable, breakable into Chaos physics chunks, flammable/conductive, persistent deltas).
-- Replace hand-placed POIs with **procedural settlements/towns & ruins**:
-  - Placed by terrain-evaluation rules (coastal flats, river/basin rims, cross-biome corridors) using the seed.
-  - Constructed from modular real-matter building pieces (walls, roofs, workbenches, crates, beacons/fires) that can be looted, mined, burned, or collapsed like anything else.
+## Next release: build in this order, one item at a time, rough playable version first
 
-### Step 3 — No Starting Safe Zone & Bare-Hands-to-Plasma Progression
-- **True Wild Spawn:** Remove the starting safe zone completely. Players spawn on safe dry land anywhere valid according to planetary spawn rules—immediately part of the living world.
-- **Bare Hands First:** New/respawned players start with **bare hands** (no starting gun, no starting plasma tool).
-- **One Tool: the Plasma Tool (no picks or axes):**
-  - *Bare Hands:* Pull brush, branches and soft earth (dirt and sand come out as stone), fight at close range. Rock and ore are too hard.
-  - *Plasma Tool Mk I (early):* Crafted by hand anywhere from what bare hands gather (wood + stone), or found as loot at towns and sites. A weak, short-reach version of the same tool: cuts stone and Ferrite.
-  - *Upgrades Mk II–IV:* The same item is upgraded with gathered materials (Mk II by hand from Ferrite; Mk III from Cobaltine and Mk IV from deep Emberite and Voidstone at a Workbench). Each level cuts harder rock (Mk II Cobaltine and metal, Mk III the deep Emberite, Voidstone and crystal strata), reaches farther, and makes **both arcs** stronger.
-  - *Exactly two beam modes:* the tight **cutting arc** for mining and the softer **fusing arc** for building; **G** switches. No other modes.
-  - *Normal item:* No fixed slot, no spawn grant. It lives in normal inventory, keeps its level on the item, **drops on death** into the player's loot capsule, and can be looted or recovered.
+Each finished item ships as its own release (workflow, December 5, 2026): bump, package, memory test, READY-TO-SHIP.md;
+Xenia does the security scan, release and deploy.
 
-### Step 4 — Simple, Addictive Combat & Systemic Playstyles
-- Tighten bare-hands melee, weapon handling, and tool-as-weapon feel on top of the existing ADS/magazine/recoil and damage systems.
-- Adapt wildlife, hostile creatures/raiders, and settlement defenders to spawn and navigate purely from biome/cave/town rules on the smooth procedural terrain.
-- Support emergent playstyles (miner/builder, cave explorer, scavenger/raider, nomad) through systemic interactions: structural support/collapse, fire spread & water dousing, base claims & raids, and full-loot risk.
+### 1. Epic biomes (top priority since December 5, 2026)
+- The world must stop feeling like an endless bare desert. A planet of dramatic biomes that each feel like a different
+  world, Avatar/Pandora-epic. You know where you are at a glance.
+- DESIGN.md's examples: a glowing jungle with giant trees that lights up at night, floating mountains with waterfalls,
+  frozen cliffs and ice caves, a volcanic ash land with lava rivers (Emberite), a mushroom or crystal forest, swamps, an
+  ocean coast, and the desert as one biome among many.
+- Each biome has its own look (ground, rock, sky and fog tint), plants, creatures, weather, materials and danger level.
+  The wildest are farther from town (uses item 2's distance rule).
+- All of it real and physical: terrain shape from the same density field, plants and rocks gatherable matter, no painted
+  backdrops.
+- Rough first: several clearly different biomes in the world with their own ground, terrain shape, plants and colors.
+  Then creatures, weather, materials and danger per biome, then polish.
+- Done when: a test finds each biome in the world and checks its ground and plants differ; screenshots of each biome
+  and of walking between them.
+- Rough version done (December 5, 2026):
+  - Eleven land biomes from climate rules plus "wildness" (distance from the middle): Cinder Wastes (lava rivers of
+    Emberite that burn), Gloom Mire, Crystal Forest, Teal Coast, Amber Plains, Glowwood Jungle (glow bulbs at night),
+    Frostspire Peaks (snow and ice), Sporecap Grove, Rust Canyons, Ash Dunes, Salt Flats. The wild ones sit farther out.
+  - Dense plants streamed in 128 m tiles (`AXeniaFlora`); every plant is a gatherable world object.
+  - Each biome has its own fog colour and thickness, air (snow, ash and embers, spores), and danger level (feeds
+    the roamer cap and spawn toughness).
+  - Fixed an old bug: the colour materials were not flagged for instanced meshes, so every instanced plant and rock
+    drew as the engine's grey default (`Tools/generators/fix_ism_usage.py`).
+  - Screenshot tour: `XeniaPlanetTest -XeniaShots` writes `Saved/Screenshots/.../biome_*.png`.
+  - World save version 2: old voxel edits, world objects, bedrolls and bases reset (accounts and items stay).
+  - Lava rivers glow (terrain material emissive keyed on a pure-red vertex colour; `patch_lava_terrain.py`).
+- Still to do on biomes (next, before item 3): floating mountains with waterfalls (needs rock above the column top in
+  the voxel field: the mesher, digging and the lean server all assume a heightfield with caves), ice caves, a stronger
+  jungle night glow, ore spots reading as patchwork on banks, and walking between biomes in a playtest (the play-test
+  session never got 3 idle minutes on December 5).
 
-### Step 5 — Interactive Globe Map (Pan, Zoom, Fog of War)
-- Replace the flat world map overlay with an interactive **Globe Map** (rendered sphere / rotatable globe projection):
-  - **Pan & Zoom:** Mouse drag/keyboard pan across the globe and scroll-wheel zoom from orbital view down to local terrain detail.
-  - **Explore-to-Reveal Fog of War:** Track each player's visited world cells/regions persistently (saved per account in the server ledger / save). Unvisited areas remain veiled; visited terrain reveals real procedural topography, biome colors, water, and player-discovered towns/markers.
+### 2. Rarer loot and higher danger the farther you go from town
+- Rough version done (December 5, 2026): `AXeniaSite::FarOut`, `AXeniaLootDrop::FarRoll`, per-player roamer caps,
+  extra guards far out, and three Places test checks.
+- One rule for "how far out am I": distance from the nearest town the world placed.
+- Loot rolled in the world (places, crates, creature drops) gets rarer the farther out it is: higher minimum rarity and
+  more luck, never better next to a town.
+- Danger rises with the same distance: more and tougher creatures and raider guards farther out.
+- Done when: a test samples spots at increasing distances and sees rarity and danger climb, and a near-town spot stays
+  easy.
 
-### Step 6 — Incremental Verification & Polish
-- Maintain headless C++ self-tests and automated checks for:
-  - Deterministic world/chunk generation & server-client parity.
-  - Bare-hands start, tool tier gating, and Plasma Tool drop-on-death.
-  - Zero safe zone enforcement.
-  - Globe map projection, pan/zoom bounds, and fog-of-war persistence.
-  - Accounts, ticket auth, updater, and server health/idle ticks remaining unbroken.
+### 3. Night and storms make going out more dangerous
+- Uses the existing day clock and weather. Night and storms raise danger on top of the distance rule and each biome's own danger (more and bolder
+  creatures, worse visibility). Nights and caves stay truly dark.
+- Done when: a test shows the same spot is more dangerous at night and in a storm than on a clear day.
+
+### 4. Second and third uses for every existing material
+- Wood, stone, Ferrite, Cobaltine, Emberite and Voidstone each get a second and third use among: building pieces,
+  light, traps, storage and fuel. No new materials yet.
+- Each use is a real physical thing that behaves by its material (wood burns, metal fuses, rock cracks).
+- Done when: every material has at least three uses (its Plasma Tool or existing use counts as one) and a test crafts
+  and places each new thing.
+
+### 5. Globe map with fog of war
+- A planet you can spin and zoom. Fog clears where you have explored, saved per account.
+- Confirm the world is a real planet you can walk all the way around, and fix it if not.
+- Done when: a test checks the projection, the spin and zoom limits, that fog clears and is saved, and that walking
+  around the planet comes back to the start.
+
+Before shipping: play it and confirm it is fun on its own; automated tests and screenshots; the server memory test.
+
+## After this release: Living world
+
+The world runs on its own whether you are there or not.
+- Many kinds of life per area, from small prey to dangerous predators; they migrate, hunt each other and react to you.
+- Traders, raider gangs and settlers, including town people with jobs and quests. Groups move around, fight each other
+  and sometimes attack the town.
+- Mega bosses in the spirit of Arc Raiders: huge roaming creatures or machines you can see from far away, mostly far out
+  in the dangerous zones, on changing routes. They take a group or a plan and drop the rarest loot.
+- Storms and night shift all of it, so the same place plays differently each time.
+
+Then: a couple of rare materials found only far out, once every existing material has real second and third uses.
+
+## Tech to-dos (fixes and checks, not features)
+
+- [ ] Server memory is about 110 MB per spread-out player (about 5 or 6 players on the current box). Keep watching it.
+- [ ] Shooting through hills when players are about 200 m or more apart.
+- [ ] Fix the three long-failing tests (Gun `ads_sensitivity`, Items `shield_absorbs_first` and `item_gun_keeps_its_mag`).
+- [ ] Add `Tools/tests/server-memory.ps1` to the release check.
+- [ ] Confirm you can walk all the way around the planet (also part of item 5).
+- [ ] Skiff shore test: on the steeper new coasts the hull can end about 2 m up the bank (the check still passes, barely).
+
+## Later, not now
+
+Base raids and a rocket to other planets come after the next release. Everything else parked in DESIGN.md ("Later, not
+now") stays parked.
+
+## Cut
+
+See DESIGN.md's cut list. Picks, axes and the tool tiers; the starting safe zone; the fixed Plasma Tool slot; the starting
+rifle and locked landing spawn; painted planes and backdrops; box-built towns as the only layout; safer starting regions.

@@ -1,4 +1,5 @@
 #include "XeniaPlanet.h"
+#include "XeniaFlora.h"
 #include "XeniaAssetHub.h"
 #include "XeniaFX.h"
 #include "XeniaTypes.h"
@@ -141,7 +142,9 @@ void AXeniaPlanet::ApplyMat(UProceduralMeshComponent* Mesh, const FLinearColor& 
 void AXeniaPlanet::BuildAll()
 {
 	BuildLandmarks();
-	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora"))) BuildFlora();
+	// epic biomes: each biome's plants stream in tiles around the view and the players (XeniaFlora)
+	if (!FParse::Param(FCommandLine::Get(), TEXT("XeniaNoFlora")) && !AXeniaFlora::Get(GetWorld()))
+	{ FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; GetWorld()->SpawnActor<AXeniaFlora>(AXeniaFlora::StaticClass(), FTransform::Identity, SP); }
 	BuildWater();
 	Tags.AddUnique(TEXT("Terrain"));
 
@@ -222,11 +225,14 @@ void AXeniaPlanet::BuildLandmarks()
 		case EXeniaBiome::AshDunes:        return { 0.22f, 0.025f, 0 };
 		case EXeniaBiome::RustBadlands:    return { 0.40f, 0.100f, 0 };
 		case EXeniaBiome::SaltFlats:       return { 0.04f, 0.006f, 0 };
-		case EXeniaBiome::BasaltHighlands: return { 0.55f, 0.070f, 1 };
-		case EXeniaBiome::ShaleFen:        return { 0.20f, 0.015f, 1 };
-		case EXeniaBiome::GlassBarrens:    return { 0.30f, 0.090f, 1 };
-		case EXeniaBiome::BoneIsles:       return { 0.35f, 0.060f, 0 };
+		case EXeniaBiome::Volcanic: return { 0.55f, 0.070f, 1 };
+		case EXeniaBiome::Swamp:        return { 0.20f, 0.015f, 1 };
+		case EXeniaBiome::CrystalForest:    return { 0.30f, 0.090f, 1 };
+		case EXeniaBiome::Coast:       return { 0.35f, 0.060f, 0 };
 		case EXeniaBiome::EmberSteppe:     return { 0.25f, 0.030f, 0 };
+		case EXeniaBiome::GlowJungle:      return { 0.15f, 0.020f, 0 };
+		case EXeniaBiome::FrozenPeaks:     return { 0.35f, 0.080f, 1 };
+		case EXeniaBiome::MushroomGrove:   return { 0.12f, 0.010f, 0 };
 		default:                           return { 0.00f, 0.000f, 0 };
 		}
 	};
@@ -267,106 +273,6 @@ void AXeniaPlanet::BuildLandmarks()
 		}
 	}
 	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld procedural landmarks=%d comps=%d"), LandmarkCount, Landmarks.Num());
-}
-
-void AXeniaPlanet::BuildFlora()
-{
-	using namespace XeniaWorld;
-	AXeniaAssetHub* Hub = AXeniaAssetHub::Get(this);
-	if (!Hub || !Hub->Sphere || !Hub->Cone) return;
-
-	auto Make = [&](const TCHAR* Name, UStaticMesh* Mesh, const FLinearColor& Col, bool bBlockPeople, uint8 Kind, float Cull = 20000.f, bool bShadow = false) -> UHierarchicalInstancedStaticMeshComponent*
-	{
-		UHierarchicalInstancedStaticMeshComponent* H = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name);
-		H->SetStaticMesh(Mesh);
-		H->SetCollisionObjectType(bBlockPeople ? ECC_WorldStatic : ECC_WorldDynamic);
-		H->SetCollisionEnabled(bBlockPeople ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::QueryOnly);
-		H->SetCollisionResponseToAllChannels(bBlockPeople ? ECR_Block : ECR_Ignore);
-		if (!bBlockPeople) H->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
-		H->SetCanEverAffectNavigation(false);
-		H->SetCullDistances(0, Cull);
-		H->SetCastShadow(bShadow);
-		H->SetupAttachment(RootComponent);
-		H->RegisterComponent();
-		if (Hub->ColorMat)
-		{
-			UMaterialInstanceDynamic* MI = UMaterialInstanceDynamic::Create(Hub->ColorMat, this);
-			MI->SetVectorParameterValue(TEXT("Color"), Col);
-			MI->SetVectorParameterValue(TEXT("Color2"), Col * 0.7f);
-			H->SetMaterial(0, MI);
-		}
-		XeniaObj::Register(H, Kind, FString::Printf(TEXT("flora:%s"), Name));
-		Landmarks.Add(H);
-		return H;
-	};
-
-	UHierarchicalInstancedStaticMeshComponent* Brush  = Make(TEXT("Emberbrush"),  Hub->Sphere, FLinearColor(0.86f, 0.32f, 0.10f), false, XeniaObj::K_Plant);
-	UHierarchicalInstancedStaticMeshComponent* Tree   = Make(TEXT("SpindleTree"), Hub->Sphere, FLinearColor(0.20f, 0.36f, 0.22f), true,  XeniaObj::K_Tree, 40000.f, true);
-	UHierarchicalInstancedStaticMeshComponent* Reed   = Make(TEXT("GlassReed"),   Hub->Cone,   FLinearColor(0.42f, 0.62f, 0.60f), false, XeniaObj::K_Crystal);
-	UHierarchicalInstancedStaticMeshComponent* Stones = Hub->Rocks.Num() ? Make(TEXT("LooseRock"), Hub->Rocks[0].Get(), FLinearColor(0.50f, 0.38f, 0.30f), true, XeniaObj::K_Rock, 30000.f) : nullptr;
-
-	struct FD { float Brush, Tree, Reed, Rock; };
-	auto Dens = [](EXeniaBiome K) -> FD
-	{
-		switch (K)
-		{
-		case EXeniaBiome::AshDunes:        return { 0.22f, 0.03f, 0.00f, 0.06f };
-		case EXeniaBiome::RustBadlands:    return { 0.14f, 0.08f, 0.00f, 0.12f };
-		case EXeniaBiome::SaltFlats:       return { 0.03f, 0.00f, 0.05f, 0.04f };
-		case EXeniaBiome::BasaltHighlands: return { 0.10f, 0.12f, 0.00f, 0.14f };
-		case EXeniaBiome::ShaleFen:        return { 0.32f, 0.15f, 0.02f, 0.05f };
-		case EXeniaBiome::GlassBarrens:    return { 0.02f, 0.00f, 0.38f, 0.08f };
-		case EXeniaBiome::BoneIsles:       return { 0.20f, 0.10f, 0.00f, 0.08f };
-		case EXeniaBiome::EmberSteppe:     return { 0.30f, 0.10f, 0.02f, 0.09f };
-		default:                           return { 0.00f, 0.00f, 0.00f, 0.00f };
-		}
-	};
-
-	FRandomStream Fs(XeniaWorld::GetSeed() ^ 0x210021);
-	int32 N[4] = { 0, 0, 0, 0 };
-	for (int32 k = 0; k < 15000; ++k)
-	{
-		const float A = Fs.FRandRange(0.f, 2.f * PI);
-		const float Rr = FMath::Sqrt(Fs.FRandRange(0.f, 1.f)) * WorldHalf * 0.97f;
-		const float X = FMath::Cos(A) * Rr, Y = FMath::Sin(A) * Rr;
-		const float Roll = Fs.FRand(), Yaw = Fs.FRandRange(0.f, 360.f), S1 = Fs.FRand(), S2 = Fs.FRand();
-		const EXeniaBiome B = BiomeAt(X, Y);
-		const FD D = Dens(B);
-		if (D.Brush + D.Tree + D.Reed + D.Rock <= 0.f) continue;
-		const float Z = LandZ(X, Y);
-		if (Z < SeaZ(X, Y) + 40.f) continue;
-		if (FMath::Abs(LandZ(X + 250.f, Y) - Z) > 160.f) continue;
-
-		float Acc = D.Brush;
-		if (Roll < Acc)
-		{
-			const float S = FMath::Lerp(1.1f, 2.4f, S1);
-			Brush->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 20.f * S), FVector(S, S * FMath::Lerp(0.8f, 1.2f, S2), S * 0.6f)), true);
-			++N[0]; continue;
-		}
-		Acc += D.Tree;
-		if (Roll < Acc)
-		{
-			const float S = FMath::Lerp(0.9f, 1.6f, S1), Hh = FMath::Lerp(3.5f, 7.f, S2);
-			Tree->AddInstance(FTransform(FRotator(0, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 40.f), FVector(S * 1.15f, S * 1.15f, Hh)), true);
-			++N[1]; continue;
-		}
-		Acc += D.Reed;
-		if (Roll < Acc)
-		{
-			const float Hh = FMath::Lerp(1.4f, 3.2f, S1);
-			Reed->AddInstance(FTransform(FRotator(S2 * 12.f - 6.f, Yaw, 0), FVector(X, Y, Z + 50.f * Hh - 10.f), FVector(0.22f, 0.22f, Hh)), true);
-			++N[2]; continue;
-		}
-		Acc += D.Rock;
-		if (Roll < Acc && Stones)
-		{
-			const float S = FMath::Lerp(0.7f, 2.4f, S1 * S1);
-			Stones->AddInstance(FTransform(FRotator(S2 * 25.f, Yaw, 0), FVector(X, Y, Z - 20.f * S), FVector(S)), true);
-			++N[3];
-		}
-	}
-	UE_LOG(LogXeniaPlanet, Log, TEXT("XeniaWorld procedural flora brush=%d trees=%d reeds=%d rocks=%d"), N[0], N[1], N[2], N[3]);
 }
 
 void AXeniaPlanet::BuildWater()

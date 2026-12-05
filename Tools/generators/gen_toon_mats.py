@@ -110,6 +110,7 @@ def custom(m, code, inputs, out=unreal.CustomMaterialOutputType.CMOT_FLOAT3):
 
 
 def finish(m, name):
+    m.set_editor_property('used_with_instanced_static_meshes', True)   # instanced plants and rocks
     MEL.recompile_material(m)
     EAL.save_loaded_asset(m)
     log('saved ' + name)
@@ -128,7 +129,8 @@ col *= lerp(0.9, 1.08, big);
 // the Salt Flats: palettes past neutral turn to a white salt crust
 float wh = saturate(((VC.r + VC.g + VC.b) * 0.5 - 1.1) * 3.0) * UseVC;
 col = lerp(col, float3(0.9, 0.91, 0.94) * lerp(0.92, 1.0, big), wh);
-return col;
+float hot = saturate((VC.r - 2.0 * (VC.g + VC.b) - 0.55) * 5.0) * UseVC;   // LAVA: the mesher marks lava rivers strong red
+return lerp(col, float3(0.9, 0.22, 0.03), hot);
 """
 LAND_ROUGH = r"""
 float wet = (1.0 - saturate(VCA)) * UseVC;
@@ -150,6 +152,13 @@ def land(name, cave):
     rough = custom(m, LAND_ROUGH, [('VCA', vc, 'A'), ('UseVC', usevc, '')], unreal.CustomMaterialOutputType.CMOT_FLOAT1)
     MEL.connect_material_property(col, '', MP.MP_BASE_COLOR)
     MEL.connect_material_property(rough, '', MP.MP_ROUGHNESS)
+    if not cave:
+        # the Cinder Wastes' lava rivers glow (same marker as the base colour)
+        lava = custom(m, r'''float hot = saturate((VC.r - 2.0 * (VC.g + VC.b) - 0.55) * 5.0) * UseVC;
+float f = 0.75 + 0.25 * sin(T * 1.7 + WP.x * 0.004 + WP.y * 0.003);
+return hot * float3(2.4, 0.5, 0.05) * f;''',
+                      [('VC', vc, ''), ('WP', wp, ''), ('T', expr(m, unreal.MaterialExpressionTime), ''), ('UseVC', usevc, '')])
+        MEL.connect_material_property(lava, '', MP.MP_EMISSIVE_COLOR)
     MEL.connect_material_property(const(m, 0.2), '', MP.MP_SPECULAR)
     if cave:
         ao = custom(m, r'return lerp(1.0, 0.03, smoothstep(150.0, 900.0, -WP.z));', [('WP', wp, '')], unreal.CustomMaterialOutputType.CMOT_FLOAT1)

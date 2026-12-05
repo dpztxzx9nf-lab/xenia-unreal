@@ -49,4 +49,9 @@ private:
 	float FrontT = 0.f, ThinkT = 0.f, DouseT = 0.f;
 	int32 FrontI = -1;
 	UPROPERTY() TArray<TObjectPtr<class UStaticMeshComponent>> Drops;
+	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> DropMats;
+	// epic biomes: what falls through the air where you stand (0 rain, 1 snow, 2 ash and embers, 3 spores)
+	uint8 AirFx = 0, AirFxShown = 255;
+	bool bAirUnder = false;
+	float AirFxScanT = 0.f;
 };

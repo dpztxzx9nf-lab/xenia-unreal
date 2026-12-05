@@ -15,6 +15,7 @@
 #include "XeniaIcons.h"
 #include "XeniaBag.h"
 #include "XeniaGameMode.h"
+#include "XeniaFlora.h"
 #include "Misc/Paths.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/StaticMeshComponent.h"
@@ -24,6 +25,11 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/HUD.h"
+#include "UnrealClient.h"
+#include "XeniaPlayerController.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogXeniaTest10, Log, All);
 
@@ -47,7 +53,7 @@ void AXeniaPlanetTest::Tick(float Dt)
 	T += Dt; Wait -= Dt;
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	AXeniaCharacter* P = PC ? Cast<AXeniaCharacter>(PC->GetPawn()) : nullptr;
-	if (T > 60.f && Step < 1000) { Check(TEXT("timeout"), false, FString::Printf(TEXT("step=%d"), Step)); Step = 1000; }
+	if (T > (Step >= 100 ? 400.f : 60.f) && Step < 1000) { Check(TEXT("timeout"), false, FString::Printf(TEXT("step=%d"), Step)); Step = 1000; }
 	if (Step < 1000 && (!P || P->bDead || T < 3.f || Wait > 0.f)) return;
 	if (Step == 1000)
 	{
@@ -314,7 +320,150 @@ void AXeniaPlanetTest::Tick(float Dt)
 			if (IsValid(B)) B->Destroy();
 		}
 		P->Inv = SaveInv; P->Pouch = SavePouch; P->bItems = bWasItems;
+		Step = 4;
+		break;
+	}
+	case 4:
+	{
+		// epic biomes: a survey of the whole world on a 100 m grid
+		using namespace XeniaWorld;
+		int32 Count[NumBiomes] = {}; double WildSum[NumBiomes] = {}; int32 Land = 0;
+		for (float Y = -WorldHalf; Y <= WorldHalf; Y += 10000.f)
+			for (float X = -WorldHalf; X <= WorldHalf; X += 10000.f)
+			{
+				if (FVector2D(X, Y).Size() > WorldHalf * 0.97f) continue;
+				const EXeniaBiome B = BiomeAt(X, Y);
+				++Count[(int32)B]; WildSum[(int32)B] += Wildness(X, Y);
+				if (B != EXeniaBiome::Ocean) ++Land;
+			}
+		FString Share; int32 Present = 0, Biggest = 0;
+		for (int32 b = 1; b < NumBiomes; ++b)
+		{
+			Share += FString::Printf(TEXT("%s=%.1f%% "), BiomeInfoByIndex(b).Name, Land ? 100.f * Count[b] / Land : 0.f);
+			if (Count[b] * 200 >= Land) ++Present;   // at least half a percent of the land
+			Biggest = FMath::Max(Biggest, Count[b]);
+		}
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaPlanetTest biome_share %s"), *Share);
+		Check(TEXT("biomes_every_one_in_the_world"), Present >= NumBiomes - 2, FString::Printf(TEXT("present=%d of %d land biomes"), Present, NumBiomes - 1));
+		Check(TEXT("biomes_no_endless_desert"), Land > 0 && Biggest * 100 <= Land * 35
+			&& (Count[(int32)EXeniaBiome::AshDunes] + Count[(int32)EXeniaBiome::RustBadlands] + Count[(int32)EXeniaBiome::SaltFlats]) * 100 <= Land * 40,
+			FString::Printf(TEXT("biggest=%.1f%% deserts=%.1f%%"), Land ? 100.f * Biggest / Land : 0.f,
+				Land ? 100.f * (Count[(int32)EXeniaBiome::AshDunes] + Count[(int32)EXeniaBiome::RustBadlands] + Count[(int32)EXeniaBiome::SaltFlats]) / Land : 0.f));
+		auto AvgWild = [&](std::initializer_list<EXeniaBiome> Bs) { double S = 0; int32 N = 0; for (EXeniaBiome B : Bs) { S += WildSum[(int32)B]; N += Count[(int32)B]; } return N ? S / N : 0.0; };
+		const double Calm = AvgWild({ EXeniaBiome::EmberSteppe, EXeniaBiome::AshDunes, EXeniaBiome::Coast });
+		const double Wild = AvgWild({ EXeniaBiome::Volcanic, EXeniaBiome::FrozenPeaks, EXeniaBiome::CrystalForest });
+		Check(TEXT("biomes_wildest_farthest_out"), Wild > Calm + 0.2, FString::Printf(TEXT("calm=%.2f wild=%.2f"), Calm, Wild));
+		// each land biome looks like its own world: its ground color differs from every other one, and it has plants
+		float MinD = 99.f; FString Close;
+		for (int32 a = 1; a < NumBiomes; ++a)
+			for (int32 b = a + 1; b < NumBiomes; ++b)
+			{
+				const FLinearColor Ca = BiomeInfoByIndex(a).Palette, Cb = BiomeInfoByIndex(b).Palette;
+				const float D = FMath::Abs(Ca.R - Cb.R) + FMath::Abs(Ca.G - Cb.G) + FMath::Abs(Ca.B - Cb.B);
+				if (D < MinD) { MinD = D; Close = FString::Printf(TEXT("%s/%s"), BiomeInfoByIndex(a).Name, BiomeInfoByIndex(b).Name); }
+			}
+		Check(TEXT("biomes_each_its_own_ground"), MinD > 0.12f, FString::Printf(TEXT("closest=%s d=%.2f"), *Close, MinD));
+		int32 WithPlants = 0; TArray<AXeniaFlora::FSpawn> Sp;
+		for (int32 b = 1; b < NumBiomes; ++b) { AXeniaFlora::SpawnsFor((EXeniaBiome)b, Sp); WithPlants += Sp.Num() > 0; }
+		Check(TEXT("biomes_each_has_plants"), WithPlants == NumBiomes - 1, FString::Printf(TEXT("with_plants=%d"), WithPlants));
+		// the Cinder Wastes carry rivers of molten Emberite you can see (and that burn), and only there
+		{
+			int32 VolcN = 0, LavaN = 0, LavaElsewhere = 0;
+			double DWild = 0.0, DCalm = 0.0; int32 NWild = 0, NCalm = 0;
+			for (float Y = -WorldHalf; Y <= WorldHalf; Y += 1700.f)
+				for (float X = -WorldHalf; X <= WorldHalf; X += 1700.f)
+				{
+					if (FVector2D(X, Y).Size() > WorldHalf * 0.95f) continue;
+					const bool bVolc = BiomeAt(X, Y) == EXeniaBiome::Volcanic, bLava = LavaAt(X, Y);
+					VolcN += bVolc; LavaN += bVolc && bLava; LavaElsewhere += !bVolc && bLava;
+					const EXeniaBiome Bh = BiomeAt(X, Y);
+					if (Bh == EXeniaBiome::Volcanic || Bh == EXeniaBiome::FrozenPeaks) { DWild += BiomeDanger(X, Y); ++NWild; }
+					else if (Bh == EXeniaBiome::EmberSteppe || Bh == EXeniaBiome::Coast) { DCalm += BiomeDanger(X, Y); ++NCalm; }
+				}
+			const float LavaShare = VolcN ? 100.f * LavaN / VolcN : 0.f;
+			Check(TEXT("lava_rivers_in_cinder_wastes"), LavaShare > 3.f && LavaShare < 25.f && LavaElsewhere == 0, FString::Printf(TEXT("lava=%.1f%% of cinder wastes elsewhere=%d"), LavaShare, LavaElsewhere));
+			const double AW = NWild ? DWild / NWild : 0.0, AC = NCalm ? DCalm / NCalm : 1.0;
+			Check(TEXT("biomes_danger_differs"), AW > 0.6 && AC < 0.2, FString::Printf(TEXT("wild=%.2f calm=%.2f"), AW, AC));
+		}
+		// the plants stream in around the player, and they are real world objects
+		if (AXeniaFlora* Fl = AXeniaFlora::Get(GetWorld()))
+		{
+			Fl->BuildAround(P->GetActorLocation(), 30000.f);
+			const int32 Near = Fl->CountNear(P->GetActorLocation(), 30000.f);
+			Check(TEXT("flora_streams_around_player"), Fl->NumCells() > 4 && Near > 0, FString::Printf(TEXT("cells=%d plants_300m=%d biome=%s"), Fl->NumCells(), Near, *AreaName(P->GetActorLocation())));
+		}
+		else Check(TEXT("flora_streams_around_player"), false, TEXT("no flora actor"));
 		Step = 1000;
+		if (FParse::Param(FCommandLine::Get(), TEXT("XeniaShots")) && Planet)
+		{
+			// one spot deep inside each land biome (the strongest weight, nearest the middle), on dry land
+			for (int32 b = 1; b < NumBiomes; ++b)
+			{
+				FVector Best = FVector::ZeroVector, BestLook = FVector::ZeroVector; float BestS = -1.f;
+				for (float Y = -WorldHalf; Y <= WorldHalf; Y += 8000.f)
+					for (float X = -WorldHalf; X <= WorldHalf; X += 8000.f)
+					{
+						if (FVector2D(X, Y).Size() > WorldHalf * 0.9f || BiomeAt(X, Y) != (EXeniaBiome)b) continue;
+						if (Planet->LandZ(X, Y) < Planet->SeaZ(X, Y) + 100.f) continue;
+						float Wt[NumBiomes]; BiomeWeights(X, Y, Wt);
+						float S = Wt[b] - 0.05f * FVector2D(X, Y).Size() / WorldHalf;
+						// the Cinder Wastes shot stands beside a lava river
+						FVector Look(X, Y, Planet->LandZ(X, Y));
+						if ((EXeniaBiome)b == EXeniaBiome::Volcanic && Wt[b] > 0.7f) { bool bLava = false; for (int32 a = 0; a < 12 && !bLava; ++a) { const float Lx = X + 2500.f * FMath::Cos(a * 0.5236f), Ly = Y + 2500.f * FMath::Sin(a * 0.5236f); bLava = LavaAt(Lx, Ly); if (bLava) Look = FVector(Lx, Ly, Planet->LandZ(Lx, Ly)); } S += bLava ? 0.5f : 0.f; }
+						if (S > BestS) { BestS = S; Best = FVector(X, Y, Planet->LandZ(X, Y)); BestLook = Look; }
+					}
+				if (BestS < 0.f) continue;
+				ShotAt.Add(Best); ShotLook.Add(BestLook); ShotName.Add(FString::Printf(TEXT("biome_%02d_%s"), b, BiomeInfoByIndex(b).Name).Replace(TEXT(" "), TEXT("_")).Replace(TEXT("'"), TEXT(""))); ShotNight.Add(false);
+				if ((EXeniaBiome)b == EXeniaBiome::GlowJungle || (EXeniaBiome)b == EXeniaBiome::CrystalForest || (EXeniaBiome)b == EXeniaBiome::Volcanic)
+				{ ShotAt.Add(Best); ShotLook.Add(BestLook); ShotName.Add(ShotName.Last() + TEXT("_night")); ShotNight.Add(true); }
+			}
+			ShotI = 0; Step = 100;
+		}
+		break;
+	}
+	case 100:   // place the camera at the next biome and let the ground and plants come in
+	{
+		if (!ShotAt.IsValidIndex(ShotI)) { Step = 1000; if (Cam) Cam->Destroy(); if (PC) PC->SetViewTarget(P); if (AXeniaPlayerController* XPC = Cast<AXeniaPlayerController>(PC)) XPC->XDark(-1.f); break; }
+		const FVector At = ShotAt[ShotI];
+		P->SetActorHiddenInGame(true);
+		P->TeleportTo(At + FVector(0, 0, 400.f), FRotator::ZeroRotator, false, true);
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(GetWorld())) VF->EnsureLoadedAround(At, 6000.f);
+		if (AXeniaFlora* Fl = AXeniaFlora::Get(GetWorld())) Fl->BuildAround(At, 40000.f);
+		// stand back 45 m and a little up, looking across the biome
+		const FVector Look = ShotLook.IsValidIndex(ShotI) ? ShotLook[ShotI] : At;
+		// from 45 m off, clear of the slope and looking a little down; of eight directions, the one with the clearest view
+		FVector From = Look; float BestClear = -1e9f;
+		for (int32 d = 0; d < 8; ++d)
+		{
+			const FVector Dir(FMath::Cos(d * 0.785f), FMath::Sin(d * 0.785f), 0.f);
+			FVector F = Look - Dir * 4500.f;
+			F.Z = FMath::Max3(Planet->LandZ(F.X, F.Y), Planet->SeaZ(F.X, F.Y), (float)Look.Z) + 900.f;
+			const FVector Tg = Look + FVector(0, 0, 300.f);
+			float Clear = 1e9f;
+			for (int32 s = 1; s < 12; ++s) { const FVector Q = FMath::Lerp(F, Tg, s / 12.f); Clear = FMath::Min(Clear, (float)Q.Z - FMath::Max(Planet->LandZ(Q.X, Q.Y), Planet->SeaZ(Q.X, Q.Y))); }
+			if (Clear > BestClear) { BestClear = Clear; From = F; }
+			if (Clear > 250.f) break;
+		}
+		if (!Cam)
+		{
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			Cam = GetWorld()->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform::Identity, SP);
+			if (PC && PC->GetHUD()) PC->GetHUD()->bShowHUD = false;
+			Cam->GetCameraComponent()->PostProcessSettings = P->Cam->PostProcessSettings;
+			Cam->GetCameraComponent()->PostProcessBlendWeight = 1.f;
+			if (PC) PC->SetViewTarget(Cam);
+		}
+		Cam->SetActorLocationAndRotation(From, (Look + FVector(0, 0, 300.f) - From).Rotation());
+		Cam->GetCameraComponent()->SetFieldOfView(80.f);
+		if (AXeniaPlayerController* XPC = Cast<AXeniaPlayerController>(PC)) XPC->XDark(ShotNight[ShotI] ? 1.f : 0.f);
+		Step = 101; Wait = 5.f;
+		break;
+	}
+	case 101:
+	{
+		FScreenshotRequest::RequestScreenshot(ShotName[ShotI] + TEXT(".png"), false, false);
+		XENIA_TLOG(LogXeniaTest10, Log, TEXT("XeniaPlanetTest SHOT %s at=%s biome=%s"), *ShotName[ShotI], *ShotAt[ShotI].ToCompactString(), *XeniaWorld::AreaName(ShotAt[ShotI]));
+		++ShotI; Step = 100; Wait = 1.5f;
 		break;
 	}
 	default:

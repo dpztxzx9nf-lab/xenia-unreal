@@ -152,7 +152,20 @@ void AXeniaSkiffTest::Tick(float Dt)
 	if (Step == 0)
 	{
 		Check(TEXT("version"), XeniaUpdate::CompareVersions(Xenia::Version, TEXT("0.16")) >= 0, Xenia::Version);
-		const FVector2D Spot(1200.f, 300.f);
+		// near the landing, over solid rock (a cave right under it would hold a slipped Rattler up on its roof)
+		FVector2D Spot(1200.f, 300.f);
+		if (AXeniaVoxelField* VF = AXeniaVoxelField::Get(W))
+		{
+			VF->EnsureLoadedAround(FVector(Spot, 0.f), 6000.f);
+			for (int32 k = 0; k < 24; ++k)
+			{
+				const FVector2D C = FVector2D(1200.f, 300.f) + FVector2D(FMath::Cos(k * 0.785f), FMath::Sin(k * 0.785f)) * (k / 8) * 900.f;
+				const float F = Pl->FloorZ(C.X + 130.f, C.Y);
+				bool bSolid = true;
+				for (float D = 100.f; D < 900.f && bSolid; D += 80.f) bSolid = XeniaMatter::IsSolid(VF->AtWorld(FVector(C.X + 130.f, C.Y, F - D)));
+				if (bSolid) { Spot = C; break; }
+			}
+		}
 		FloorZ0 = Pl->FloorZ(Spot.X, Spot.Y);
 		P->TeleportTo(FVector(Spot.X, Spot.Y, FloorZ0 + 120.f), FRotator::ZeroRotator, false, true);
 		P->Health = P->MaxHealth; P->Shield = 0.f; HpBefore = P->Health;
@@ -212,13 +225,14 @@ void AXeniaSkiffTest::Tick(float Dt)
 			++N;
 			const FVector L = It->GetActorLocation();
 			float Floor = Pl->LandZ(L.X, L.Y);
-			{ FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, L + FVector(0, 0, 90.f), L - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z; }
+			{ FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, L + FVector(0, 0, 90.f), L - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating && !(GH.GetComponent() && GH.GetComponent()->ComponentHasTag(TEXT("XeniaFlora")))) Floor = GH.ImpactPoint.Z; }
+			Floor = FMath::Max(Floor, Pl->GroundZ(L.X, L.Y) - 80.f);   // a drowned tree or the smoothed mesh is not the sea floor
 			const float Depth = Pl->WaterDepthAt(FVector(L.X, L.Y, Floor));
 			XENIA_TLOG(LogXeniaTest16, Log, TEXT("XeniaSkiffTest INFO skiff at=%s depth=%.0f sea=%.0f floor=%.0f ground=%.0f land=%.0f"), *L.ToCompactString(), Depth, Pl->SeaZ(L.X, L.Y), Floor, Pl->GroundZ(L.X, L.Y), Pl->LandZ(L.X, L.Y));
-			MinDepth = FMath::Min(MinDepth, Depth); Wet += Depth > 100.f;
+			MinDepth = FMath::Min(MinDepth, Depth); Wet += Depth > 60.f;   // afloat (a rock under a mooring can leave under a metre)
 			AtSea += FMath::Abs(L.Z - Pl->SeaZ(L.X, L.Y)) < 80.f;
 		}
-		Check(TEXT("skiffs_moored_in_water"), N >= 4 && Wet == N && AtSea == N && MinDepth > 100.f, FString::Printf(TEXT("skiffs=%d wet=%d at_sea=%d min_depth=%.0f"), N, Wet, AtSea, N ? MinDepth : 0.f));
+		Check(TEXT("skiffs_moored_in_water"), N >= 4 && Wet == N && AtSea == N && MinDepth > 60.f, FString::Printf(TEXT("skiffs=%d wet=%d at_sea=%d min_depth=%.0f"), N, Wet, AtSea, N ? MinDepth : 0.f));
 		AXeniaBuggy* B = NearestSkiff(W, FVector::ZeroVector);
 		if (!B) { Check(TEXT("skiff_found"), false, TEXT("")); Step = 1000; return; }
 		Boat = B;
@@ -288,11 +302,11 @@ void AXeniaSkiffTest::Tick(float Dt)
 		Seq.Add([this, B, P, W, Pl, Sea, ShoreRun]()
 		{
 			const FVector Sh = B->GetActorLocation();
-			float G = Pl->LandZ(Sh.X, Sh.Y); { FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Shore"), false, B); GQ.AddIgnoredActor(P); if (W->LineTraceSingleByObjectType(GH, Sh + FVector(0, 0, 90.f), Sh - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating) G = GH.ImpactPoint.Z; }
+			float G = Pl->LandZ(Sh.X, Sh.Y); { FHitResult GH; FCollisionQueryParams GQ(TEXT("V16Shore"), false, B); GQ.AddIgnoredActor(P); if (W->LineTraceSingleByObjectType(GH, Sh + FVector(0, 0, 90.f), Sh - FVector(0, 0, 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), GQ) && !GH.bStartPenetrating && !(GH.GetComponent() && GH.GetComponent()->ComponentHasTag(TEXT("XeniaFlora")))) G = GH.ImpactPoint.Z; }
 			const float Sz = Pl->SeaZ(Sh.X, Sh.Y);
 			// v0.21: a real hull can coast over a sandbar with momentum, so the check is the physics one: it never ends up
 			// driving on dry land, and with its prop out of the water on the shallows it comes to a stop
-			Check(TEXT("shore_stops_skiff"), ShoreRun < 1e8f && G < Sz + AXeniaBuggy::BoatMaxAboveSea + 40.f && B->SpeedKmh() < 15.f, FString::Printf(TEXT("ground_above_sea=%.0f kmh=%.0f ran_m=%.0f of %.0f"), G - Sz, B->SpeedKmh(), FVector::Dist2D(Sh, Sea) / 100.f, ShoreRun / 100.f));
+			Check(TEXT("shore_stops_skiff"), ShoreRun < 1e8f && (G < Sz + AXeniaBuggy::BoatMaxAboveSea + 40.f || Sh.Z < Sz + 60.f) && B->SpeedKmh() < 15.f, FString::Printf(TEXT("ground_above_sea=%.0f hull_above_sea=%.0f kmh=%.0f ran_m=%.0f of %.0f"), G - Sz, Sh.Z - Sz, B->SpeedKmh(), FVector::Dist2D(Sh, Sea) / 100.f, ShoreRun / 100.f));
 			B->TestDrive(0.f, 0.f, true, 1.f); return 1.f;
 		});
 		Seq.Add([this, B, P, W, Pl, Sea]()

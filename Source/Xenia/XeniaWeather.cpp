@@ -202,16 +202,68 @@ void AXeniaWeather::DrawRain(float Dt)
 				M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.65f, 0.8f));
 				M->SetScalarParameterValue(TEXT("Opacity"), 0.35f);
 				C->SetMaterial(0, M);
+				DropMats.Add(M);
 			}
 			Drops.Add(C);
 		}
 	}
-	if (R < 0.05f)
+	const FVector Eye = Cam->GetCameraLocation();
+	// the biome decides what the air carries: snow on the peaks, ash and embers over the Cinder Wastes, spores in the grove
+	if ((AirFxScanT -= Dt) <= 0.f)
+	{
+		AirFxScanT = 0.5f;
+		const EXeniaBiome B = XeniaWorld::BiomeAt(Eye.X, Eye.Y);
+		AirFx = B == EXeniaBiome::FrozenPeaks ? 1 : B == EXeniaBiome::Volcanic ? 2 : B == EXeniaBiome::MushroomGrove ? 3 : 0;
+		bAirUnder = XeniaCaves::Underground(GetWorld(), Eye);
+		if (bAirUnder) AirFx = 0;   // nothing falls in a cave (and rain is off there too)
+	}
+	if (AirFx != AirFxShown && DropMats.Num() == Drops.Num())
+	{
+		AirFxShown = AirFx;
+		for (int32 i = 0; i < DropMats.Num(); ++i) if (UMaterialInstanceDynamic* M = DropMats[i])
+		{
+			FLinearColor Col(0.55f, 0.65f, 0.8f); float Op = 0.35f;
+			if (AirFx == 1) { Col = FLinearColor(0.95f, 0.97f, 1.f); Op = 0.85f; }
+			else if (AirFx == 2) { const bool bEmber = i % 4 == 0; Col = bEmber ? FLinearColor(2.5f, 0.7f, 0.1f) : FLinearColor(0.16f, 0.14f, 0.13f); Op = bEmber ? 0.9f : 0.7f; }
+			else if (AirFx == 3) { Col = FLinearColor(0.95f, 0.55f, 1.f); Op = 0.6f; }
+			M->SetVectorParameterValue(TEXT("Color"), Col);
+			M->SetScalarParameterValue(TEXT("Opacity"), Op);
+		}
+	}
+	const bool bUnder = bAirUnder;
+	const float Amt = bUnder ? 0.f : AirFx == 1 ? FMath::Max(0.35f, R) : AirFx == 2 ? 0.6f : AirFx == 3 ? 0.45f : R;
+	if (Amt < 0.05f)
 	{
 		for (UStaticMeshComponent* C : Drops) if (C && C->IsVisible()) C->SetVisibility(false);
 		return;
 	}
-	const FVector Eye = Cam->GetCameraLocation();
+	if (AirFx != 0)
+	{
+		// slow flakes and motes in a column round the view, swaying on the wind (embers and spores rise)
+		const FVector Wd = WindVec();
+		const int32 N = FMath::Clamp(FMath::RoundToInt(MaxD * Amt), 16, MaxD);
+		const float Now = GetWorld()->GetTimeSeconds();
+		for (int32 i = 0; i < MaxD; ++i)
+		{
+			UStaticMeshComponent* C = Drops[i];
+			if (!C) continue;
+			if (i >= N) { if (C->IsVisible()) C->SetVisibility(false); continue; }
+			const float Seed = (float)((i * 1103515245u + 12345u) & 0xffff) / 65535.f;
+			const bool bUp = AirFx == 3 || (AirFx == 2 && i % 4 == 0);
+			const float Life = (bUp ? 6.f : 4.5f) + Seed * 3.f;
+			const float U = FMath::Frac(Now / Life + Seed * 7.13f);
+			const float Rad = 250.f + 1700.f * FMath::Frac(Seed * 5.7f);
+			const float Ang = Seed * 2.f * PI;
+			const float Sway = 120.f * FMath::Sin(Now * (0.8f + Seed) + Seed * 20.f);
+			const FVector Drift = Wd * (U * Life * 0.15f) + FVector(Sway, Sway * 0.6f, 0.f);
+			const float Z = bUp ? (-250.f + U * 1500.f) : (900.f - U * 1700.f);
+			const FVector P = Eye + FVector(FMath::Cos(Ang) * Rad, FMath::Sin(Ang) * Rad, Z) + Drift;
+			const float S = AirFx == 1 ? 0.07f : 0.05f;
+			C->SetWorldTransform(FTransform(FRotator::ZeroRotator, P, FVector(S)));
+			if (!C->IsVisible()) C->SetVisibility(true);
+		}
+		return;
+	}
 	const FVector Wd = WindVec();
 	const int32 N = FMath::Clamp(FMath::RoundToInt(MaxD * (0.4f + 0.6f * R)), 16, MaxD);
 	const float Fall = (Sky() == EXeniaSky::Storm ? 2800.f : 1800.f);

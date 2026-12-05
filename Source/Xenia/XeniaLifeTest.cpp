@@ -84,8 +84,8 @@ void AXeniaLifeTest::Tick(float Dt)
 		if (V) V->DouseAt(FVector(1800.f, 800.f, V->SurfaceZ(1800.f, 800.f)), 600.f);
 		XeniaWeather::Force(W, EXeniaSky::Clear, 0.f);
 		const uint8 Dunes = XeniaWorld::BiomeInfo(EXeniaBiome::AshDunes).SurfaceMat;
-		const uint8 Fen = XeniaWorld::BiomeInfo(EXeniaBiome::ShaleFen).SurfaceMat;
-		const uint8 High = XeniaWorld::BiomeInfo(EXeniaBiome::BasaltHighlands).SurfaceMat;
+		const uint8 Fen = XeniaWorld::BiomeInfo(EXeniaBiome::Swamp).SurfaceMat;
+		const uint8 High = XeniaWorld::BiomeInfo(EXeniaBiome::Volcanic).SurfaceMat;
 		Check(TEXT("region_ground_materials"), Dunes == XeniaMatter::Sand && Fen == XeniaMatter::Brush && High == XeniaMatter::Stone,
 			FString::Printf(TEXT("dunes=%d fen=%d high=%d"), (int32)Dunes, (int32)Fen, (int32)High));
 		const int32 Kites = AXeniaWildlife::CountAlive(W, (int32)EXeniaSpecies::Windkite);

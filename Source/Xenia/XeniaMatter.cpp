@@ -19,6 +19,8 @@ namespace
 		{ TEXT("Brush"),   40,   0.25f, true,  true,  true,  3.f,  Xenia::IT_Wood,    1, -1, FLinearColor(0.95f, 0.45f, 0.12f) },
 		{ TEXT("Metal"),  320,   4.20f, true,  true,  false, 0.f,  Xenia::IT_Cobaltine,1,  1, FLinearColor(0.60f, 0.62f, 0.66f) },
 		{ TEXT("Crystal"),300,   2.80f, true,  true,  false, 0.f,  Xenia::IT_Voidstone,1,  3, FLinearColor(0.30f, 0.90f, 1.00f) },
+		{ TEXT("Snow"),    30,   0.50f, true,  true,  false, 0.f,  0,                 0, -1, FLinearColor(0.92f, 0.96f, 1.00f) },
+		{ TEXT("Ice"),    120,   0.92f, true,  true,  false, 0.f,  0,                 0, -1, FLinearColor(0.55f, 0.80f, 0.95f) },
 	};
 }
 
@@ -47,9 +49,9 @@ int32 XeniaMatter::ToolTier(uint8 M)
 {
 	switch (M)
 	{
-	case Stone: case Ferrite: return 1;
+	case Stone: case Ferrite: case Ice: return 1;
 	case Cobaltine: case Metal: return 2;
 	case Emberite: case Voidstone: case Crystal: return 3;
-	default: return 0;   // dirt, sand, brush, wood
+	default: return 0;   // dirt, sand, brush, wood, snow
 	}
 }

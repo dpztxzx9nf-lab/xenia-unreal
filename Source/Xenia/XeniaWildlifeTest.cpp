@@ -160,9 +160,11 @@ void AXeniaWildlifeTest::Tick(float Dt)
 			for (const AXeniaWildlife::FHerd& H : Wild->Herds)
 			{
 				if (H.Species != EXeniaSpecies::Dunehorn && H.Species != EXeniaSpecies::Glassback && H.Species != EXeniaSpecies::FenStrider) continue;
-				const EXeniaBiome Bm = XeniaWorld::BiomeAt(H.Home.X, H.Home.Y);
-				const EXeniaSpecies Want = (Bm == EXeniaBiome::SaltFlats || Bm == EXeniaBiome::GlassBarrens || Bm == EXeniaBiome::BasaltHighlands) ? EXeniaSpecies::Glassback
-					: (Bm == EXeniaBiome::ShaleFen || Bm == EXeniaBiome::BoneIsles) ? EXeniaSpecies::FenStrider : EXeniaSpecies::Dunehorn;
+				// the biome the herd was placed for (its home may sit just over an edge after moving to flat dry ground)
+				EXeniaBiome Bm = XeniaWorld::BiomeAt(H.Home.X, H.Home.Y);
+				for (int32 b = 0; b < XeniaWorld::NumBiomes; ++b) if (H.Where == XeniaWorld::BiomeInfoByIndex(b).Name) Bm = (EXeniaBiome)b;
+				const EXeniaSpecies Want = (Bm == EXeniaBiome::SaltFlats || Bm == EXeniaBiome::CrystalForest || Bm == EXeniaBiome::Volcanic || Bm == EXeniaBiome::FrozenPeaks) ? EXeniaSpecies::Glassback
+					: (Bm == EXeniaBiome::Swamp || Bm == EXeniaBiome::Coast || Bm == EXeniaBiome::GlowJungle || Bm == EXeniaBiome::MushroomGrove) ? EXeniaSpecies::FenStrider : EXeniaSpecies::Dunehorn;
 				int32 N = 0;
 				for (const TWeakObjectPtr<AXeniaCreature>& C : Wild->All) if (C.IsValid() && C->Species == H.Species && FVector2D::Distance(FVector2D(C->GetActorLocation()), FVector2D(H.Home)) < 20000.f) ++N;
 				const bool bOk = H.Species == Want && N >= 4;

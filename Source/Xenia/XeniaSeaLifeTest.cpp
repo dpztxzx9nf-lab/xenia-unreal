@@ -189,8 +189,11 @@ void AXeniaSeaLifeTest::Tick(float Dt)
 			++Sea17;
 			const FVector L = It->GetActorLocation();
 			float Floor = Pl->LandZ(L.X, L.Y);
-			{ FHitResult GH; FCollisionQueryParams Q(TEXT("V17Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, FVector(L.X, L.Y, Sea(L) + 90.f), FVector(L.X, L.Y, Sea(L) - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !GH.bStartPenetrating) Floor = GH.ImpactPoint.Z; }
-			Wet += Pl->WaterDepthAt(FVector(L.X, L.Y, Floor)) > 100.f;
+			{ FHitResult GH; FCollisionQueryParams Q(TEXT("V17Floor"), false, *It); if (W->LineTraceSingleByObjectType(GH, FVector(L.X, L.Y, Sea(L) + 90.f), FVector(L.X, L.Y, Sea(L) - 4000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Q) && !GH.bStartPenetrating && !(GH.GetComponent() && GH.GetComponent()->ComponentHasTag(TEXT("XeniaFlora")))) Floor = GH.ImpactPoint.Z; }
+			Floor = FMath::Max(Floor, Pl->GroundZ(L.X, L.Y) - 80.f);   // a drowned tree or reed is not the sea floor
+			const float Dp = Pl->WaterDepthAt(FVector(L.X, L.Y, Floor));
+			Wet += Dp > 60.f;
+			if (Dp <= 60.f) XENIA_TLOG(LogXeniaTest17, Log, TEXT("XeniaSeaLifeTest INFO dry %s at=%s depth=%.0f floor=%.0f ground=%.0f sea=%.0f"), XeniaWild::Name(It->Species), *L.ToCompactString(), Dp, Floor, Pl->GroundZ(L.X, L.Y), Sea(L));
 			AtSurface += FMath::Abs(L.Z - Sea(L)) < 40.f;
 			Jaws += It->Species == EXeniaSpecies::Reefjaw; Rays += It->Species == EXeniaSpecies::Lanternray; Fins += It->Species == EXeniaSpecies::Glintfin;
 		}

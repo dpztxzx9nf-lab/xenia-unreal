@@ -324,38 +324,6 @@ def item_horn():
     finish(img, "item_horn")
 
 
-def item_wood():
-    # v0.22 wood: two cut logs with rings
-    img = canvas(); d = ImageDraw.Draw(img)
-    for (y, x0, x1) in ((150, 40, 200), (96, 66, 214)):
-        rect(d, x0, y - 30, x1, y + 30, fill=(150, 92, 48, 255), r=8)
-        d.line([S(x0 + 20), S(y - 12), S(x1 - 30), S(y - 12)], fill=(110, 64, 30, 255), width=S(3))
-        d.line([S(x0 + 34), S(y + 10), S(x1 - 20), S(y + 10)], fill=(110, 64, 30, 255), width=S(3))
-        ell(d, x1 - 30, y - 30, x1 + 30, y + 30, fill=(222, 176, 120, 255))
-        ell(d, x1 - 16, y - 16, x1 + 16, y + 16, fill=(196, 146, 90, 255), w=2)
-    finish(img, "item_wood")
-
-
-def item_stone():
-    # v0.22 stone: a few rough grey blocks
-    img = canvas(); d = ImageDraw.Draw(img)
-    poly(d, [(46, 200), (60, 128), (118, 110), (134, 200)], fill=(128, 124, 132, 255))
-    poly(d, [(112, 204), (124, 92), (184, 80), (212, 204)], fill=(168, 164, 172, 255))
-    poly(d, [(84, 136), (100, 66), (152, 56), (160, 120), (118, 134)], fill=(146, 142, 150, 255))
-    rect(d, 40, 200, 220, 214, fill=MID, r=4)
-    finish(img, "item_stone")
-
-
-def item_water():
-    # v0.22 water flask: a round bottle of water, thrown to put fires out
-    img = canvas(); d = ImageDraw.Draw(img)
-    rect(d, 108, 30, 148, 70, fill=MID, r=6)
-    ell(d, 52, 62, 204, 222, fill=(206, 226, 240, 255))
-    d.chord([S(58), S(68), S(198), S(216)], 12, 168, fill=(60, 150, 230, 255))
-    ell(d, 84, 92, 116, 124, fill=(255, 255, 255, 255), w=0)
-    finish(img, "item_water")
-
-
 def ore(name, col):
     img = canvas(); d = ImageDraw.Draw(img)
     c = tuple(col) + (255,)
@@ -372,7 +340,7 @@ def main():
               ammo_light, ammo_heavy, ammo_shells, ammo_cells, ammo_rockets,
               item_medkit, item_stim, item_shield, item_grenade, item_cover,
               item_smoke, item_mine, item_turret, item_part, item_bedroll,
-              item_meat, item_hide, item_shard, item_horn, item_wood, item_stone, item_water):
+              item_meat, item_hide, item_shard, item_horn):
         f()
     ore("ore_ferrite", (150, 150, 160))
     ore("ore_cobaltine", (60, 120, 230))

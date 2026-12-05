@@ -100,6 +100,7 @@ def custom(m, code, inputs, out=unreal.CustomMaterialOutputType.CMOT_FLOAT3):
 
 
 def finish(m, name):
+    m.set_editor_property('used_with_instanced_static_meshes', True)   # instanced plants and rocks
     MEL.recompile_material(m)
     EAL.save_loaded_asset(m)
     log('saved ' + name)
@@ -128,7 +129,8 @@ col *= lerp(float3(1, 1, 1), VC.rgb * 1.5, UseVC);   // v0.13: biome palettes (v
 // v0.14: palettes brighter than neutral (the Salt Flats) turn to a white salt crust instead of bright tan
 float wh = saturate(((VC.r + VC.g + VC.b) * 0.5 - 1.1) * 3.0) * UseVC;
 col = lerp(col, float3(0.86, 0.87, 0.9) * lerp(0.86, 1.0, big), wh);
-return col;
+float hot = saturate((VC.r - 2.0 * (VC.g + VC.b) - 0.55) * 5.0) * UseVC;   // LAVA: the mesher marks lava rivers strong red
+return lerp(col, float3(0.9, 0.22, 0.03), hot);
 '''
 
 LAND_NORMAL = LAND + r'''
@@ -172,6 +174,13 @@ def land(name, cave):
     MEL.connect_material_property(col, '', MP.MP_BASE_COLOR)
     MEL.connect_material_property(nrm, '', MP.MP_NORMAL)
     MEL.connect_material_property(rough, '', MP.MP_ROUGHNESS)
+    if not cave:
+        # the Cinder Wastes' lava rivers glow (same marker as the base colour)
+        lava = custom(m, r'''float hot = saturate((VC.r - 2.0 * (VC.g + VC.b) - 0.55) * 5.0) * UseVC;
+float f = 0.75 + 0.25 * sin(T * 1.7 + WP.x * 0.004 + WP.y * 0.003);
+return hot * float3(2.4, 0.5, 0.05) * f;''',
+                      [('VC', vc, ''), ('WP', wp, ''), ('T', expr(m, unreal.MaterialExpressionTime), ''), ('UseVC', usevc, '')])
+        MEL.connect_material_property(lava, '', MP.MP_EMISSIVE_COLOR)
     MEL.connect_material_property(const(m, 0.3), '', MP.MP_SPECULAR)
     if cave:
         # caves: no sky. Material AO only darkens sky/ambient light, so crystals and lamps still light the walls

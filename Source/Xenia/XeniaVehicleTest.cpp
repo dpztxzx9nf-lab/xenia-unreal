@@ -135,7 +135,7 @@ void AXeniaVehicleTest::Tick(float Dt)
 		const float Wh = FMath::Clamp(((Sp.R + Sp.G + Sp.B) * 0.5f - 1.1f) * 3.f, 0.f, 1.f);
 		Check(TEXT("salt_flats_white"), Wh >= 0.99f, FString::Printf(TEXT("palette=%s white=%.2f"), *Sp.ToString(), Wh));
 		float Other = 0.f;
-		for (int32 s = 0; s < XeniaWorld::NumBiomes; ++s) if (s != (int32)EXeniaBiome::SaltFlats)
+		for (int32 s = 0; s < XeniaWorld::NumBiomes; ++s) if (s != (int32)EXeniaBiome::SaltFlats && s != (int32)EXeniaBiome::FrozenPeaks && s != (int32)EXeniaBiome::Coast)   // snowfields and the white-sand coast are white too
 		{
 			const FLinearColor C = XeniaWorld::BiomeInfoByIndex(s).Palette;
 			Other = FMath::Max(Other, FMath::Clamp(((C.R + C.G + C.B) * 0.5f - 1.1f) * 3.f, 0.f, 1.f));
@@ -157,7 +157,7 @@ void AXeniaVehicleTest::Tick(float Dt)
 		FLinearColor Tint = FLinearColor::Black;
 		if (UMaterialInterface* Tm = XeniaFeel::LookMat(TEXT("M_XTerrain"))) Tm->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Tint")), Tint);
 		Check(TEXT("desert_warm_saturated"), Tint.R > Tint.G * 1.6f && SatOf(Tint) > 0.6f, Tint.ToString());
-		const FLinearColor Rust = XeniaWorld::BiomeInfo(EXeniaBiome::RustBadlands).Palette, Glass = XeniaWorld::BiomeInfo(EXeniaBiome::GlassBarrens).Palette;
+		const FLinearColor Rust = XeniaWorld::BiomeInfo(EXeniaBiome::RustBadlands).Palette, Glass = XeniaWorld::BiomeInfo(EXeniaBiome::CrystalForest).Palette;
 		Check(TEXT("regions_bold"), SatOf(Rust) > 0.7f && Glass.B > Glass.R * 1.8f, FString::Printf(TEXT("rust=%s glass=%s"), *Rust.ToString(), *Glass.ToString()));
 		Check(TEXT("camera_not_muted"), P->Cam->PostProcessSettings.ColorSaturation.X >= 1.f, FString::Printf(TEXT("sat=%.2f"), P->Cam->PostProcessSettings.ColorSaturation.X));
 		int32 Puffs = 0;

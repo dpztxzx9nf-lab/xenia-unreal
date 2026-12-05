@@ -299,7 +299,7 @@ void AXeniaWorldTest::Tick(float Dt)
 	auto YieldSum = [&]() { return OreSum() + (P ? P->WoodCount + P->StoneCount : 0) + ItemCount(Xenia::IT_Stone) + ItemCount(Xenia::IT_Wood); };
 	if (Step == 30)
 	{
-		Check(TEXT("world_objects_registered"), O && O->NumSets() >= 20 && O->NumInstances() >= 3000,
+		Check(TEXT("world_objects_registered"), O && O->NumSets() >= 20 && O->NumInstances() >= 1000,   // plants stream in round you now (epic biomes), not the whole planet at once
 			FString::Printf(TEXT("sets=%d instances=%d"), O ? O->NumSets() : 0, O ? O->NumInstances() : 0));
 		// the nearest loose rock to the landing: stand beside it and mine it with a real trace
 		UInstancedStaticMeshComponent* C = O ? O->FindSet(XeniaObj::K_Rock, 50) : nullptr;

@@ -558,7 +558,16 @@ void AXeniaVoxelField::BuildChunk(const FXeniaBuildCtx& Ctx, int32 CX, int32 CY,
 		const FVector Wp = P + Ctx.ActorLoc;
 		FLinearColor Col;
 		auto MatCol = [](uint8 Mx) { FLinearColor C = XeniaMatter::Color(Mx); C.R /= 1.15f; C.G /= 1.18f; C.B /= 1.22f; return C; };   // v0.24: richer, less muddy ground
-		if (M == Dirt) { Col = XeniaWorld::Palette(Wp.X, Wp.Y); if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, MatCol(Stone) * 1.3f, 0.55f); }
+		if (M == Dirt) { Col = XeniaWorld::Palette(Wp.X, Wp.Y); if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, XeniaWorld::CliffColor(Wp.X, Wp.Y) * 1.2f, 0.6f); }   // epic biomes: each biome's own cliff rock
+		else if (M == Stone)
+		{
+			// flat stone takes the biome's ground colour; a dark palette (the Cinder Wastes' basalt) takes over almost wholly
+			const FLinearColor Pal = XeniaWorld::Palette(Wp.X, Wp.Y);
+			const float Dk = 1.f - FMath::Clamp(Pal.GetLuminance() / 0.25f, 0.f, 1.f);
+			Col = Nn.Z < 0.55f ? XeniaWorld::CliffColor(Wp.X, Wp.Y) * 1.15f : FMath::Lerp(MatCol(Stone) * 1.1f, Pal, 0.45f + 0.5f * Dk);
+		}
+		else if (M == XeniaMatter::Snow) Col = Nn.Z < 0.6f ? FMath::Lerp(MatCol(XeniaMatter::Ice), XeniaWorld::CliffColor(Wp.X, Wp.Y), 0.5f) : MatCol(XeniaMatter::Snow);
+		else if (M == Emberite && XeniaWorld::LavaAt(Wp.X, Wp.Y)) Col = FLinearColor(1.f, 0.05f, 0.f);   // a lava river: pure red marks it for M_XTerrain (paints molten rock, glows)
 		else if (M == Sand) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Sand), 0.3f);
 		else if (M == Brush) Col = FMath::Lerp(XeniaWorld::Palette(Wp.X, Wp.Y), MatCol(Brush), 0.25f);
 		else if (M == Crystal) Col = FMath::Lerp(MatCol(Stone), MatCol(Crystal), 0.55f);
@@ -1063,7 +1072,8 @@ static void AddGroundPatch(const AXeniaVoxelField* F, FGroundBuild& B, int32 X0,
 			const float Dx = Hi(i + 1, j) - Hi(i - 1, j), Dy = Hi(i, j + 1) - Hi(i, j - 1);
 			const FVector Nn = FVector(-Dx / (2.f * Step * S), -Dy / (2.f * Step * S), 1.f).GetSafeNormal();
 			FLinearColor Col = XeniaWorld::Palette(Wp.X, Wp.Y);
-			if (Nn.Z < 0.55f) { FLinearColor St = XeniaMatter::Color(XeniaMatter::Stone); St.R /= 1.15f; St.G /= 1.18f; St.B /= 1.22f; Col = FMath::Lerp(Col, St * 1.3f, 0.55f); }
+			if (Nn.Z < 0.55f) Col = FMath::Lerp(Col, XeniaWorld::CliffColor(Wp.X, Wp.Y) * 1.2f, 0.6f);   // epic biomes: each biome's own cliff rock
+			if (XeniaWorld::LavaAt(Wp.X, Wp.Y)) Col = FLinearColor(1.f, 0.05f, 0.f);   // lava rivers glow from afar too (same marker)
 			Col.A = 1.f;
 			if (Pl)
 			{

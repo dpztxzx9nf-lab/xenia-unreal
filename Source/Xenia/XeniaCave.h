@@ -15,6 +15,8 @@ namespace XeniaCaves
 	XENIA_API void ApplyAmbience(UWorld* W, float B, float Night = 0.f, float Dark = 0.f);   // B: underground blend, Night: Rattler night (raids), Dark: real night
 	// v0.11 day and night: 0 day .. 1 full night (a 48-minute day with 14 minutes of night)
 	XENIA_API float DarkOf(const UWorld* W);
+	// local player only: the air of the biome you stand in (fog colour, thickness x the level fog), eased in by ApplyAmbience
+	XENIA_API void SetBiomeAir(const FLinearColor& Tint, float Density);
 	extern XENIA_API float ForceDark;   // tests: >= 0 forces the darkness
 	constexpr float DayLength = 2880.f, NightLength = 840.f;
 }

@@ -65,7 +65,7 @@ bool AXeniaCaveTest::SearchSome(int32 Budget)
 		if (!bOpen) continue;
 		++Mouths;
 		if (PathFrom(FVector(X, Y, S))) return true;
-		if (Mouths >= 60) { SearchR = SearchMax + 1.f; break; }
+		if (Mouths >= 400) { SearchR = SearchMax + 1.f; break; }
 	}
 	return false;
 }

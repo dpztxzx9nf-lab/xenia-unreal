@@ -520,25 +520,64 @@ void AXeniaGameMode::SpawnRattler(bool bFar)
 {
 	TArray<AXeniaCharacter*> Humans;
 	for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bIsBot && !It->bDead) Humans.Add(*It);
-	const FVector Center = Humans.Num() ? Humans[FMath::RandRange(0, Humans.Num() - 1)]->GetActorLocation() : FVector::ZeroVector;
+	FVector Center = Humans.Num() ? Humans[FMath::RandRange(0, Humans.Num() - 1)]->GetActorLocation() : FVector::ZeroVector;
+	if (bFar && Humans.Num())
+	{
+		// DESIGN item 1: the player with the most room under their own cap gets the next roamer, so the ones far out
+		// draw more of them than the ones near town
+		int32 Best = -1, BestRoom = 0;
+		for (int32 h = 0; h < Humans.Num(); ++h)
+		{
+			int32 Near = 0;
+			for (TActorIterator<AXeniaRattler> It(GetWorld()); It; ++It)
+				if (It->CampIndex < 0 && !It->IsPosted() && FVector::DistSquared2D(It->GetActorLocation(), Humans[h]->GetActorLocation()) < FMath::Square(9000.f)) ++Near;
+			const int32 Room = RoamerCap(Humans[h]->GetActorLocation()) - Near;
+			if (Room > BestRoom) { BestRoom = Room; Best = h; }
+		}
+		if (Best < 0) return;
+		Center = Humans[Best]->GetActorLocation();
+	}
+	auto SpawnOne = [&](const FVector& G, ERattlerKind K, float Scale)
+	{
+		const FTransform T(FRotator(0, FMath::FRand() * 360, 0), G + FVector(0, 0, 80));
+		if (AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding))
+		{
+			R->Setup(K, Scale, nullptr, -1);
+			R->FinishSpawning(T);
+			return !R->IsPendingKillPending();
+		}
+		return false;
+	};
 	for (int32 Try = 0; Try < 10; ++Try)
 	{
 		const FVector2D XY = bFar
 			? FVector2D(Center) + FVector2D(FRotator(0, FMath::FRand() * 360, 0).Vector()) * FMath::FRandRange(3500.f, 6000.f)
 			: FVector2D(FMath::FRandRange(-9000.f, 9000.f), FMath::FRandRange(-9000.f, 9000.f));
-		if (FMath::Abs(XY.X) > 11000 || FMath::Abs(XY.Y) > 11000) continue;
+		if (bFar ? XY.Size() > XeniaWorld::WorldHalf * 0.97f : (FMath::Abs(XY.X) > 11000 || FMath::Abs(XY.Y) > 11000)) continue;
 		if (!bFar && FVector2D::Distance(XY, FVector2D(Center)) < 3500.f) continue;
 		FVector G;
 		if (!GroundAt(XY, G)) continue;
-		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
-		const FTransform T(FRotator(0, FMath::FRand() * 360, 0), G + FVector(0, 0, 80));
-		if (AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding))
+		// DESIGN item 1: farther from town they are tougher, more often Spitters, and come in packs
+		const float FarK = bFar ? FMath::Min(1.f, AXeniaSite::FarOut(GetWorld(), G) + 0.4f * XeniaWorld::BiomeDanger(G.X, G.Y)) : 0.f;   // and in the dangerous biomes
+		const float Scale = RattlerScale() * (1.f + 0.6f * FarK);
+		const ERattlerKind K = FMath::FRand() < 0.1f + 0.35f * FarK ? ERattlerKind::Spitter : ERattlerKind::Biter;
+		if (!SpawnOne(G, K, Scale)) continue;
+		const int32 Pack = (FarK > 0.4f ? 1 : 0) + (FarK > 0.8f ? 1 : 0);
+		for (int32 m = 0; m < Pack; ++m)
 		{
-			R->Setup(ERattlerKind::Biter, RattlerScale(), nullptr, -1);
-			R->FinishSpawning(T);
-			if (!R->IsPendingKillPending()) return;
+			FVector GM;
+			if (GroundAt(FVector2D(G) + FVector2D(FRotator(0, FMath::FRand() * 360, 0).Vector()) * FMath::FRandRange(300.f, 600.f), GM)) SpawnOne(GM, ERattlerKind::Biter, Scale);
 		}
+		UE_LOG(LogXenia, Log, TEXT("XeniaRoamer far=%.2f kind=%d scale=%.2f pack=%d"), FarK, (int32)K, Scale, 1 + Pack);
+		return;
 	}
+}
+
+// DESIGN item 1: how many roamers may be around a player at this spot: 3 next to town, up to 9 far out
+int32 AXeniaGameMode::RoamerCap(const FVector& At) const
+{
+	// distance from town, plus the biome's own danger (the Cinder Wastes are deadly even near the edge of town's reach)
+	return 3 + FMath::RoundToInt(6.f * AXeniaSite::FarOut(GetWorld(), At) + 3.f * XeniaWorld::BiomeDanger(At.X, At.Y));
 }
 
 void AXeniaGameMode::StartPlay()
@@ -758,7 +797,12 @@ void AXeniaGameMode::Tick(float Dt)
 	if (bCaveTest) return;   // -XeniaCaveTest: AXeniaCaveTest drives the player (XeniaCaveTest.cpp)
 	if (bDemo) { TickDemo(Dt); return; }
 	if (AXeniaGameState* GS = XGS()) GS->Humans = HumanCount();
-	TargetRattlers = Mode == EXeniaMode::Menu || bQuietTest || (bServerWorld && RealHumans() == 0) ? 0 : 6 + 4 * (HumanCount() - 1);
+	if (Mode == EXeniaMode::Menu || bQuietTest || (bServerWorld && RealHumans() == 0)) TargetRattlers = 0;
+	else   // DESIGN item 1: each player adds their own cap, bigger the farther they are from town
+	{
+		TargetRattlers = 0;
+		for (TActorIterator<AXeniaCharacter> It(GetWorld()); It; ++It) if (!It->bIsBot && !It->bDead && It->IsPlayerControlled()) TargetRattlers += RoamerCap(It->GetActorLocation());
+	}
 	if (Phase == EPhase::Off || Phase == EPhase::Done)
 	{
 		if (Phase == EPhase::Off)

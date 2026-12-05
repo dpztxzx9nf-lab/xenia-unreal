@@ -90,7 +90,7 @@ public:
 	// which generated world the world-tied data above (VoxelWorld, WorldObjects, Bedrolls, Base) belongs to.
 	// A save from an older world drops that data on load; accounts, ledgers, inventories and stashes are kept.
 	UPROPERTY() int32 WorldVersion = 0;
-	static constexpr int32 CurrentWorldVersion = 1;   // 1: gemini-work Step 1, one procedural planet generator
+	static constexpr int32 CurrentWorldVersion = 2;   // 1: gemini-work Step 1, one procedural planet generator; 2: epic biomes (new terrain)
 	bool bWorldReset = false;   // this session: world-tied data from an older world was dropped on load
 	bool bTampered = false;   // this session: the loaded file failed its seal
 	FXeniaProfileClaim MakeClaim() const;          // what a joining client tells the host

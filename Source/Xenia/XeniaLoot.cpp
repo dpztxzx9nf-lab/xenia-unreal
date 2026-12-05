@@ -1,5 +1,6 @@
 #include "XeniaLoot.h"
 #include "XeniaVoxels.h"
+#include "XeniaSites.h"
 #include "XeniaBase.h"
 #include "XeniaAssetHub.h"
 #include "XeniaCharacter.h"
@@ -213,6 +214,10 @@ int32 AXeniaLootDrop::LiveCount(UWorld* W)
 void AXeniaLootDrop::DropFor(UWorld* W, const FVector& Loc, int32 MinRarity, int32 Luck, float Chance, const TCHAR* Why)
 {
 	if (!W) return;
+	// DESIGN item 1: rarer the farther from town (never better next to it): a floor of Uncommon from ~1.5 km, Rare
+	// near 3.2 km, and up to three more luck rolls
+	const float FarK = AXeniaSite::FarOut(W, Loc);
+	FarRoll(FarK, MinRarity, Luck);
 	static FRandomStream R(FPlatformTime::Cycles());
 	TArray<AXeniaCharacter*> Humans;
 	for (TActorIterator<AXeniaCharacter> It(W); It; ++It) if (!It->bIsBot && It->IsPlayerControlled()) Humans.Add(*It);
@@ -242,7 +247,7 @@ void AXeniaLootDrop::DropFor(UWorld* W, const FVector& Loc, int32 MinRarity, int
 			D->bOnlyRelevantToOwner = true;
 		}
 		D->FinishSpawning(FTransform(At));
-		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot drop why=%s rarity=%s gun=%s perk=%s for=%s"), Why, Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), *H->DisplayName());
+		UE_LOG(LogXeniaLoot, Log, TEXT("XeniaLoot drop why=%s far=%.2f rarity=%s gun=%s perk=%s for=%s"), Why, FarK, Xenia::RarityName(G.Rarity), *Xenia::GunName(G), Xenia::GunPerkName(G.Perk), *H->DisplayName());
 	}
 	// v0.8: a heal or gadget alongside (camps, Alphas, caches, raids)
 	DropItemFor(W, Loc + FVector(70, 0, 0), FMath::Min(1.f, 0.25f + Chance * 0.6f), Why);

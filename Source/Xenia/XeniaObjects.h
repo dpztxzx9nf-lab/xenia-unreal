@@ -88,6 +88,10 @@ public:
 	virtual bool IsTickable() const override { return !IsTemplate(); }
 
 	void Register(UInstancedStaticMeshComponent* C, uint8 Kind, const FString& StableName);
+	// epic biomes: streamed plant tiles come and go. Unregister keeps what was gathered (it is re-applied when the tile
+	// comes back); Link makes another component's instance i go and come back with this set's instance i.
+	void Unregister(UInstancedStaticMeshComponent* C);
+	void Link(UInstancedStaticMeshComponent* Main, UInstancedStaticMeshComponent* Extra);
 	bool Damage(UInstancedStaticMeshComponent* C, int32 Index, float Amount, AXeniaCharacter* By, bool bTool, const FVector& At, const FVector& Normal);
 	int32 Radial(const FVector& At, float Radius, float Amount, AXeniaCharacter* By);
 	FString Describe(UInstancedStaticMeshComponent* C, int32 Index) const;
@@ -113,7 +117,8 @@ public:
 	static void GiveMatter(class AXeniaCharacter* Who, uint8 Kind, int32 N);
 
 private:
-	struct FSet { TWeakObjectPtr<UInstancedStaticMeshComponent> C; uint8 Kind = 0; TMap<int32, FTransform> Orig; FString Name; };
+	struct FSet { TWeakObjectPtr<UInstancedStaticMeshComponent> C; uint8 Kind = 0; TMap<int32, FTransform> Orig; FString Name;
+		TArray<TWeakObjectPtr<UInstancedStaticMeshComponent>> Extra; TMap<int32, TArray<FTransform>> ExtraOrig; };   // Extra: parts that go with each instance (a tree's canopy)
 	struct FState { float Hp = 0.f, MaxHp = 0.f, Bank = 0.f; bool bGone = false; int64 RegrowUtc = 0; };
 	static uint64 Key(int32 Set, int32 I) { return (uint64(uint32(Set)) << 32) | uint32(I); }
 	int32 SetOf(const UInstancedStaticMeshComponent* C) const;

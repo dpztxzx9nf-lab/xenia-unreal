@@ -20,6 +20,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Why) override;
 	virtual void Tick(float Dt) override;
 	void TickWater(float Dt);
+	void TickLava(float Dt);   // the Cinder Wastes: standing in a lava river burns (server)
+	float LavaT = 0.f;
 	bool bWading = false, bSwimming = false;
 	virtual void SetupPlayerInputComponent(UInputComponent* IC) override;
 	virtual float TakeDamage(float Amount, struct FDamageEvent const& Ev, AController* Inst, AActor* Causer) override;
@@ -310,6 +312,7 @@ public:
 	int32 LastOreGain = 0, LastOreTier = 0;
 	float CaveT = 0.f;   // 0 outside .. 1 deep in a cave (local estimate, drives lamp/ambience)
 	float UnderT = 0.f;  // v0.24: 0 above water .. 1 underwater (local camera tint)
+	float AirScanT = 0.f; // epic biomes: when the local view last looked up the biome air
 	FVector LastHurtFrom = FVector::ZeroVector; float HurtDirT = 0.f;
 
 	bool bAiming() const { return bFiring || bBeam || bAds || AimHold > 0.f; }

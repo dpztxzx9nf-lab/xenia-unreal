@@ -26,12 +26,12 @@ Example for the Xenia laptop slice (do not reuse on other projects):
 
 ```
 UE_ROOT=C:\Program Files\Epic Games\UE_5.8
-UE_PROJECT=C:\path\to\work\Xenia
-UE_UPROJECT=C:\path\to\work\Xenia\Xenia.uproject
+UE_PROJECT=C:\Users\Golf\engine-test\unreal\Xenia
+UE_UPROJECT=C:\Users\Golf\engine-test\unreal\Xenia\Xenia.uproject
 UE_TARGET=XeniaEditor
 UE_GAME_TARGET=Xenia
 UE_MAP=/Game/XeniaSlice
-UE_WORK=C:\path\to\work
+UE_WORK=C:\Users\Golf\engine-test\unreal
 UE_READY_TOKEN=XeniaSliceReady
 ```
 

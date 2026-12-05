@@ -58,15 +58,13 @@ Press **H** in the game to see this list (you can rebind keys in Settings → Co
 
 ## What’s new in the latest release
 
-**v0.26: a new world.** This is the current version, and a fresh start on a whole new planet.
+**v0.27: epic biomes.** This is the current version. The world is no longer one endless desert.
 
-- **A brand-new planet, built by the world itself.** Hills, shores, caves, ore, water, towns, places, vehicles and creatures are all placed by the planet’s own rules, not by hand.
-- **No safe zone.** You land somewhere wild on real, dry ground and you’re part of the world from the first second.
-- **You start with bare hands.** Pull up brush, branches and soft ground to get going.
-- **One Plasma Tool, and you earn it.** Make a weak Mk I from wood and stone, then upgrade the same tool up to Mk IV. Each level cuts harder rock, reaches farther and makes both arcs stronger. Press **G** to switch between the cutting arc and the fusing arc.
-- **It drops when you die**, just like everything else, so guard it. If you already had a Plasma Tool, one is waiting in your stash.
-- **Fixes:** no more falling through caves, no more hitch while new ground loads, and mining next to a wall no longer flings you.
-- **New world, same you.** Your account, stash and items carry over. Ground you dug or built, your plot and your Sleeping Bags stayed with the old world.
+- **Eleven land biomes you can tell apart at a glance:** lava-veined Cinder Wastes, Frostspire Peaks with snow and ice, the Glowwood Jungle of giant trees, a Crystal Forest, the Sporecap Grove, the Gloom Mire swamp, the white-sand Teal Coast, and more. The wildest ones lie far from town.
+- **Plants everywhere.** Every biome is thick with its own plants, and each one can be cut down and gathered. Plants and rocks now show their real colours instead of flat grey.
+- **Lava that burns.** The Cinder Wastes have glowing lava rivers. Don’t walk in them. Snow falls on the peaks, ash and embers drift over the wastes, spores float in the grove, and every biome has its own fog.
+- **Farther out is harder.** The farther you go from town, and the harsher the biome, the more and tougher the creatures, and the rarer the loot.
+- **A fresh start again.** The world was reset. Your account, stash and items carry over. Bases and ground you dug or built from before were cleared.
 
 [Full release notes](https://github.com/dpztxzx9nf-lab/xenia-unreal/releases/latest)
 

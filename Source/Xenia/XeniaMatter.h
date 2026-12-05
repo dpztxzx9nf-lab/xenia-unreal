@@ -22,6 +22,8 @@ namespace XeniaMatter
 		Brush = 11,
 		Metal = 12,
 		Crystal = 13,
+		Snow = 14,      // epic biomes: frozen ground (dug by hand, yields nothing)
+		Ice = 15,       // epic biomes: frozen cliffs and ice caves (Mk I, yields nothing)
 		Num
 	};
 

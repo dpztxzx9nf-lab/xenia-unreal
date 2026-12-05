@@ -1241,6 +1241,14 @@ void AXeniaCharacter::TickCave(float Dt, bool bLocal)
 			}
 		}
 		Cam->PostProcessBlendWeight = 1.f;
+		if ((AirScanT -= Dt) <= 0.f)
+		{
+			AirScanT = 0.5f;
+			FVector At = GetActorLocation(); float D = 1.f;
+			if (const APlayerController* PCv = Cast<APlayerController>(GetController())) if (PCv->PlayerCameraManager) At = PCv->PlayerCameraManager->GetCameraLocation();   // the view, wherever it is
+			const FLinearColor A = XeniaWorld::BiomeAir(At.X, At.Y, D);
+			XeniaCaves::SetBiomeAir(A, D);
+		}
 		XeniaCaves::ApplyAmbience(GetWorld(), CaveT, NightT, DarkT);
 	}
 }
@@ -1615,6 +1623,7 @@ void AXeniaCharacter::Tick(float Dt)
 	if (Gun && Gun->IsVisible() != bHoldingGun) Gun->SetVisibility(bHoldingGun);
 	M->MaxWalkSpeed = (bAdsNow ? 330.f : (bAimNow ? 480.f : (bSprintNow ? 950.f : 600.f))) * SpeedMul;   // aiming down sights: slow and steady
 	if (!Vehicle) TickWater(Dt);
+	if (!Vehicle) TickLava(Dt);
 	TickDriving(Dt);
 
 	if (bLocal)
@@ -3828,4 +3837,19 @@ void AXeniaCharacter::TickUnbury(float Dt)
 	SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
 	GetCharacterMovement()->Velocity = FVector::ZeroVector;
 	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+}
+
+void AXeniaCharacter::TickLava(float Dt)
+{
+	if (!HasAuthority() || bDead) { LavaT = 0.f; return; }
+	const AXeniaPlanet* Planet = AXeniaPlanet::Get(GetWorld());
+	if (!Planet) return;
+	const FVector Feet = GetActorLocation() - FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	// on the molten surface itself, not in a cave under it or a bridge over it
+	const bool bIn = XeniaWorld::LavaAt(Feet.X, Feet.Y) && FMath::Abs(Feet.Z - Planet->LandZ(Feet.X, Feet.Y)) < 160.f;
+	if (!bIn) { LavaT = 0.f; return; }
+	LavaT += Dt;
+	if (LavaT < 0.25f) return;
+	LavaT -= 0.25f;
+	UGameplayStatics::ApplyDamage(this, 8.f, nullptr, nullptr, nullptr);   // 32 a second: run
 }

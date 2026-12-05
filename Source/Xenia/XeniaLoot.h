@@ -28,6 +28,8 @@ public:
 	static int32 LiveCount(UWorld* W);
 	// v0.8: heals and gadgets drop too (only for players on real items). Chance per player.
 	static void DropItemFor(UWorld* W, const FVector& Loc, float Chance, const TCHAR* Why);
+	// DESIGN item 1: rarer loot farther from town (Far from AXeniaSite::FarOut): raises the rarity floor and adds luck
+	static void FarRoll(float FarK, int32& MinRarity, int32& Luck) { MinRarity = FMath::Max(MinRarity, FMath::FloorToInt(FarK * 2.f + 0.25f)); Luck += FMath::RoundToInt(FarK * 3.f); }
 	bool IsTickAsleep() const { return !IsActorTickEnabled(); }
 	void ScanOverlaps();   // pickup from current overlaps (also used after a teleport in tests)
 	void TryPickup(class AXeniaCharacter* P);   // v0.23: public, the player's proximity scan calls it

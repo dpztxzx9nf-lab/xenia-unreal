@@ -67,6 +67,7 @@ private:
 	int32 SpawnIndex = 0;
 public:
 	void SpawnRattler(bool bFar);   // v0.16: public for the test
+	int32 RoamerCap(const FVector& At) const;   // DESIGN item 1: roamers allowed around a player here (3 by town .. 9 far out)
 private:
 	void WriteLagResults();
 

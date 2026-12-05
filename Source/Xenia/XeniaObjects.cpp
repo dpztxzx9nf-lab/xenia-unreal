@@ -130,6 +130,22 @@ void UXeniaObjects::Register(UInstancedStaticMeshComponent* C, uint8 Kind, const
 	Sets.Add(Id, S);
 	CompToSet.Add(C, Id);
 	C->ComponentTags.AddUnique(TEXT("XeniaObj"));
+	// a streamed set (a plant tile) can come back: hide again what is already gone in it
+	if (Authority()) { for (const auto& P : State) if ((int32)(P.Key >> 32) == Id && P.Value.bGone) Pending.Add(P.Key, true); }
+	else if (const FXeniaObjDeltas* D = Deltas()) { for (const FXeniaObjDelta& It : D->Items) if (It.Set == Id && It.bGone) Pending.Add(Key(Id, It.Index), true); }
+}
+
+void UXeniaObjects::Unregister(UInstancedStaticMeshComponent* C)
+{
+	const int32 Id = SetOf(C);
+	if (Id == INDEX_NONE) return;
+	Sets.Remove(Id);
+	CompToSet.Remove(C);
+}
+
+void UXeniaObjects::Link(UInstancedStaticMeshComponent* Main, UInstancedStaticMeshComponent* Extra)
+{
+	if (FSet* S = Sets.Find(SetOf(Main))) if (Extra) S->Extra.AddUnique(Extra);
 }
 
 int32 UXeniaObjects::SetOf(const UInstancedStaticMeshComponent* C) const
@@ -249,6 +265,14 @@ bool UXeniaObjects::ApplyVisual(int32 Set, int32 Index, bool bGone, bool bFx)
 		}
 		const FTransform Hidden(FQuat::Identity, T.GetLocation() - FVector(0, 0, 200000.f), FVector(0.001f));
 		C->UpdateInstanceTransform(Index, Hidden, false, true, true);
+		TArray<FTransform>& XO = S->ExtraOrig.FindOrAdd(Index); XO.Reset();
+		for (const TWeakObjectPtr<UInstancedStaticMeshComponent>& E : S->Extra)
+		{
+			FTransform XT = FTransform::Identity;
+			if (UInstancedStaticMeshComponent* X = E.Get()) if (Index < X->GetInstanceCount())
+			{ X->GetInstanceTransform(Index, XT, false); X->UpdateInstanceTransform(Index, FTransform(FQuat::Identity, XT.GetLocation() - FVector(0, 0, 200000.f), FVector(0.001f)), false, true, true); }
+			XO.Add(XT);
+		}
 	}
 	else
 	{
@@ -256,6 +280,10 @@ bool UXeniaObjects::ApplyVisual(int32 Set, int32 Index, bool bGone, bool bFx)
 		if (!T) return true;
 		C->UpdateInstanceTransform(Index, *T, false, true, true);
 		S->Orig.Remove(Index);
+		if (const TArray<FTransform>* XO = S->ExtraOrig.Find(Index))
+			for (int32 e = 0; e < S->Extra.Num() && e < XO->Num(); ++e)
+				if (UInstancedStaticMeshComponent* X = S->Extra[e].Get()) if (Index < X->GetInstanceCount()) X->UpdateInstanceTransform(Index, (*XO)[e], false, true, true);
+		S->ExtraOrig.Remove(Index);
 	}
 	return true;
 }

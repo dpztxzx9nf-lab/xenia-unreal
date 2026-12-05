@@ -10,11 +10,14 @@ enum class EXeniaBiome : uint8
 	AshDunes,
 	RustBadlands,
 	SaltFlats,
-	BasaltHighlands,
-	ShaleFen,
-	GlassBarrens,
-	BoneIsles,
-	EmberSteppe,
+	Volcanic,        // was Basalt Highlands: ash land, black cliffs, lava rivers, Emberite
+	Swamp,           // was Shale Fen
+	CrystalForest,   // was Glass Barrens
+	Coast,           // was Bone Isles
+	EmberSteppe,     // amber plains, the calm country around town
+	GlowJungle,      // epic biomes: giant trees, lights up at night
+	FrozenPeaks,     // epic biomes: snow, ice cliffs and ice caves
+	MushroomGrove,   // epic biomes: giant mushrooms
 	NumBiomes
 };
 
@@ -66,6 +69,14 @@ namespace XeniaWorld
 	XENIA_API FLinearColor Palette(float X, float Y);
 	XENIA_API uint8 GroundMat(float X, float Y);
 	XENIA_API FString AreaName(const FVector& P);
+	// epic biomes: cliff rock tint, how wild a spot is (0 the calm middle .. 1 the far rim), and lava channels
+	XENIA_API FLinearColor CliffColor(float X, float Y);
+	XENIA_API float Wildness(float X, float Y);
+	XENIA_API bool LavaAt(float X, float Y);
+	// the air of a place: fog colour and how thick it is (1 = the plain sky), blended across biome edges
+	XENIA_API FLinearColor BiomeAir(float X, float Y, float& OutDensity);
+	// how dangerous a biome is by itself, 0 calm (plains, coast) .. 1 (the Cinder Wastes), blended across edges
+	XENIA_API float BiomeDanger(float X, float Y);
 
 	// Unified 3D cave density (< 0 = carved cave air), fast solidity check, and layered material + ore-vein evaluation
 	XENIA_API float CaveDensityAt(float WX, float WY, float WZ, float SurfaceZ, float SeaZ);

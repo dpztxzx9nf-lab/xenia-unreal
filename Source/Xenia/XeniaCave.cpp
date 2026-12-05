@@ -86,6 +86,9 @@ float XeniaCaves::DarkOf(const UWorld* W)
 	return 1.f;
 }
 
+static FLinearColor GAirTint(-1.f, -1.f, -1.f, 1.f); static float GAirDens = 1.f;
+void XeniaCaves::SetBiomeAir(const FLinearColor& Tint, float Density) { GAirTint = Tint; GAirDens = FMath::Clamp(Density, 0.3f, 4.f); }
+
 void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night, float Dark)
 {
 	static TWeakObjectPtr<UWorld> ForWorld;
@@ -115,8 +118,15 @@ void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night, float Dark)
 	}
 	// where the light sits in the sky follows the clock alone (rain dims, it does not set the sun)
 	const float S = XeniaCaves::DarkOf(W);
-	if (FMath::Abs(B - Applied) < 0.01f && FMath::Abs(Night - AppliedN) < 0.01f && FMath::Abs(Dark - AppliedD) < 0.01f && FMath::Abs(S - AppliedS) < 0.003f) return;
-	Applied = B; AppliedN = Night; AppliedD = Dark; AppliedS = S;
+	// the biome air eases toward where you stand (about 4 s across an edge)
+	static FLinearColor AirNow(-1.f, -1.f, -1.f, 1.f); static float AirDNow = 1.f, AirAppliedD = -1.f; static double AirLast = 0.0; static FLinearColor AirApplied(-1.f, -1.f, -1.f, 1.f);
+	const double NowS = FPlatformTime::Seconds(); const float ADt = FMath::Clamp((float)(NowS - AirLast), 0.f, 0.5f); AirLast = NowS;
+	const FLinearColor AirWant = GAirTint.R < 0.f ? FogCol : GAirTint;
+	if (AirNow.R < 0.f) { AirNow = AirWant; AirDNow = GAirDens; }
+	AirNow = FMath::Lerp(AirNow, AirWant, FMath::Min(1.f, ADt * 0.6f)); AirDNow = FMath::Lerp(AirDNow, GAirDens, FMath::Min(1.f, ADt * 0.6f));
+	const bool bAirMoved = FMath::Abs(AirDNow - AirAppliedD) > 0.01f || FMath::Abs(AirNow.R - AirApplied.R) + FMath::Abs(AirNow.G - AirApplied.G) + FMath::Abs(AirNow.B - AirApplied.B) > 0.01f;
+	if (!bAirMoved && FMath::Abs(B - Applied) < 0.01f && FMath::Abs(Night - AppliedN) < 0.01f && FMath::Abs(Dark - AppliedD) < 0.01f && FMath::Abs(S - AppliedS) < 0.003f) return;
+	Applied = B; AppliedN = Night; AppliedD = Dark; AppliedS = S; AirApplied = AirNow; AirAppliedD = AirDNow;
 	// one shadowed light is the sun by day and the moon by night (a second unshadowed light would shine through rock into caves):
 	// at dusk it sinks to the horizon and the atmosphere does the sunset; then it rises on the far side as a pale, cool moon.
 	float Horizon = 1.f;
@@ -151,7 +161,7 @@ void XeniaCaves::ApplyAmbience(UWorld* W, float B, float Night, float Dark)
 	}
 	if (Fog.IsValid())
 	{
-		Fog->SetFogDensity(FogBase * (1.f - 0.8f * B) * (1.f + 1.5f * Night) * (1.f + 0.6f * Dark));
-		Fog->SetFogInscatteringColor(FMath::Lerp(FogCol, FLinearColor(0.2f, 0.1f, 0.17f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.6f * Dark));
+		Fog->SetFogDensity(FogBase * AirDNow * (1.f - 0.8f * B) * (1.f + 1.5f * Night) * (1.f + 0.6f * Dark));
+		Fog->SetFogInscatteringColor(FMath::Lerp(AirNow, FLinearColor(0.2f, 0.1f, 0.17f), 0.7f * Night) * (1.f - 0.9f * B) * (1.f - 0.6f * Dark));
 	}
 }

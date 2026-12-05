@@ -46,7 +46,7 @@ public:
 private:
 	void BuildAll();
 	void BuildLandmarks();
-	void BuildFlora();
+
 	void BuildWater();
 	void ApplyMat(UProceduralMeshComponent* Mesh, const FLinearColor& C, bool bGlow);
 

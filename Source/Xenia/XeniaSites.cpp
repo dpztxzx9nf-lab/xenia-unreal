@@ -74,6 +74,14 @@ AXeniaSite* AXeniaSite::Find(const UWorld* W, int32 K)
 	return nullptr;
 }
 
+float AXeniaSite::FarOut(const UWorld* W, const FVector& At)
+{
+	const AXeniaSite* Town = W ? Find(W, 1) : nullptr;
+	if (!Town) return 0.f;
+	const float D = FVector2D::Distance(FVector2D(At), FVector2D(Town->GetActorLocation()));
+	return FMath::Clamp((D - FarNear) / (FarFull - FarNear), 0.f, 1.f);
+}
+
 void AXeniaSite::B(UInstancedStaticMeshComponent* M, float X, float Y, float Z, float SX, float SY, float SZ, float Yaw, float Pitch, float Roll)
 {
 	XeniaKit::Box(M, FVector(X, Y, Z), FVector(SX, SY, SZ), FRotator(Pitch, Yaw, Roll));
@@ -315,7 +323,9 @@ void AXeniaSite::SpawnLoot()
 		D->SetLifeSpan(0.f);   // a loot drop normally times out after 150 s; a place's loot stays until it is taken
 		Loot.Add(D);
 	};
-	auto Gun = [&](const FVector& L, int32 MinRarity) { const FXeniaGun G = Xenia::RollGun(R, MinRarity, 1); Drop(L, FXeniaItem(), &G); };
+	// DESIGN item 1: a place far from town rolls rarer guns (the same rule as every other drop)
+	const float FarK = FarOut(GetWorld(), GetActorLocation());
+	auto Gun = [&](const FVector& L, int32 MinRarity) { int32 Luck = 1; AXeniaLootDrop::FarRoll(FarK, MinRarity, Luck); const FXeniaGun G = Xenia::RollGun(R, MinRarity, Luck); Drop(L, FXeniaItem(), &G); };
 	auto Item = [&](const FVector& L, int32 K, int32 N) { Drop(L, Xenia::MakeItem(K, N), nullptr); };
 	auto Part = [&](const FVector& L) { Drop(L, Xenia::MakePart(R.RandRange(0, Xenia::NumPartCodes - 1)), nullptr); };
 	if (Kind == 0)   // the Marigold: the captain's chest, the cargo, the pier
@@ -342,7 +352,7 @@ void AXeniaSite::SpawnLoot()
 		Gun(FVector(-300, -300, SpireFlights * RampRise + 60.f), 3); Part(FVector(350, -350, SpireFlights * RampRise + 40.f)); Part(FVector(-350, 350, SpireFlights * RampRise + 40.f));
 	}
 	++LootSpawns;
-	UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite %s loot spawn=%d drops=%d"), KindName(Kind), LootSpawns, Loot.Num());
+	UE_LOG(LogXeniaSite, Log, TEXT("XeniaSite %s loot spawn=%d drops=%d far=%.2f"), KindName(Kind), LootSpawns, Loot.Num(), FarK);
 }
 
 void AXeniaSite::Tick(float Dt)
@@ -494,7 +504,7 @@ void AXeniaSite::SpawnGuards()
 {
 	if (!HasAuthority()) return;
 	// local posts: hold the approaches and the loot rooms. Z is above the floor so they land on the plinth, deck or pier.
-	struct FPost { FVector L; int32 Kind; };
+	struct FPost { FVector L; int32 Kind; bool bOnGround = false; };
 	TArray<FPost> Posts;
 	if (Kind == 0)   // the Marigold: pier, open deck, just outside the cabin
 	{
@@ -511,15 +521,25 @@ void AXeniaSite::SpawnGuards()
 	{
 		Posts = { {FVector(0.f, -1400.f, 90.f), 0}, {FVector(1100.f, 200.f, 90.f), 1}, {FVector(SpireHalf, -SpireHalf, 5 * RampRise + 90.f), 0} };
 	}
+	// DESIGN item 1: a place far from town is held by more and tougher guards (up to three more, on a ring around it)
+	const float FarK = FarOut(GetWorld(), GetActorLocation());
+	const float GuardScale = 1.f + 0.6f * FarK;
+	if (Kind != 1)
+		for (int32 e = 0, NE = FMath::RoundToInt(FarK * 3.f); e < NE; ++e)
+		{
+			const float A = (e + 0.5f) * 2.f * PI / FMath::Max(1, NE);
+			Posts.Add({ FVector(FMath::Cos(A) * 1800.f, FMath::Sin(A) * 1800.f, 0.f), e % 2, true });
+		}
 	int32 N = 0;
 	for (const FPost& P : Posts)
 	{
 		FVector W = GetActorTransform().TransformPosition(P.L);
+		if (P.bOnGround) if (const AXeniaPlanet* Pl = AXeniaPlanet::Get(GetWorld())) W.Z = Pl->GroundZ(W.X, W.Y) + 90.f;   // the ring posts stand on the land itself
 		if (Xenia::InSafeZone(W)) continue;
 		const FTransform T(FRotator(0, FMath::FRand() * 360.f, 0), W);
 		AXeniaRattler* R = GetWorld()->SpawnActorDeferred<AXeniaRattler>(AXeniaRattler::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 		if (!R) continue;
-		R->Setup((ERattlerKind)P.Kind, 1.f, nullptr, -1, Kind, this);
+		R->Setup((ERattlerKind)P.Kind, GuardScale, nullptr, -1, Kind, this);
 		R->FinishSpawning(T);
 		++N;
 	}
@@ -580,7 +600,8 @@ int32 AXeniaSite::SpawnAll(UWorld* W)
 		{
 			const FVector2D C = Rand();
 			const EXeniaBiome B = XeniaWorld::BiomeAt(C.X, C.Y);
-			if (B == EXeniaBiome::Ocean || B == EXeniaBiome::GlassBarrens || B == EXeniaBiome::BasaltHighlands) continue;
+			if (B == EXeniaBiome::Ocean || B == EXeniaBiome::CrystalForest || B == EXeniaBiome::Volcanic || B == EXeniaBiome::FrozenPeaks || B == EXeniaBiome::MushroomGrove || B == EXeniaBiome::GlowJungle) continue;
+			if (k < 600 && XeniaWorld::Wildness(C.X, C.Y) > 0.35f) continue;   // epic biomes: the town grows in the calm middle (the wild ring is farther out)
 			if (!NearSea(C, 6500.f, nullptr) && !NearSea(C, 9000.f, nullptr)) continue;
 			const float S = Spread(C, 3200.f, 2800.f);
 			if (S < BestS) { BestS = S; Best = C; }

@@ -43,6 +43,11 @@ public:
 	// server: place all the sites in the world (called once, after the terrain exists)
 	static int32 SpawnAll(UWorld* W);
 	static AXeniaSite* Find(const UWorld* W, int32 K);
+	// DESIGN item 1: how far out a spot is, 0 within FarNear of the town (Gilder's Rest) up to 1 at FarFull and beyond.
+	// Loot gets rarer and danger higher with it. 0 when there is no town (the menu, some tests).
+	static float FarOut(const UWorld* W, const FVector& At);
+	static constexpr float FarNear = 40000.f;    // 400 m
+	static constexpr float FarFull = 360000.f;   // 3.6 km
 private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Wall;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Tin;
